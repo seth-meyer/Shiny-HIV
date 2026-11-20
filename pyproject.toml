@@ -1,0 +1,33 @@
+[project]
+name = "stif-app"
+version = "1.2.5"
+description = "STI Forecasting: county HIV/STI forecasts, a regional STI index with PDF reports, and a population & EHE dashboard (Shiny for Python)"
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [{ name = "Seth Meyer" }]
+dependencies = [
+    "shiny>=1.9,<2",            # Core API + modules; render.download_button needs 1.9
+    "plotly>=6,<7",             # 6.x: choroplethmap on MapLibre with the tile-free "white-bg" style
+    "pandas>=2.2",
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "scikit-learn>=1.5",
+    "pyarrow>=16",
+    "matplotlib>=3.9",          # PDF figures and the mathtext equations (also ships the DejaVu fonts)
+    "reportlab>=4.2",
+    "pillow>=10",
+]
+
+[dependency-groups]
+# Only scripts/build_reference.py and scripts/build_population.py need these (rebuilding data/ from the raw sources).
+build = ["geopandas>=1.0", "pyogrio>=0.9", "shapely>=2.0", "openpyxl>=3.1"]
+dev = ["pytest>=8", "playwright>=1.45", "pyflakes>=3"]
+
+[tool.uv]
+default-groups = ["dev"]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::FutureWarning", "ignore::RuntimeWarning"]

@@ -1,0 +1,758 @@
+#@@HEADER@@
+"""
+Reproduces the STI Index report: county and regional indexes, Tables 1-3, the 24 HIV-on-STI regressions with CR2
+and wild-cluster-bootstrap inference, robustness checks, the 2024 cross-section, the 2024 STI forecast and its
+back-test (Table A1), the index-performance check and the report's figures.
+
+Inputs : the parquet files in DATA_DIR (parquet_data/ inside this script's folder or beside it).
+Outputs: CSV tables and PNG figures in OUT_DIR.
+Needs  : Python >= 3.10, pandas, numpy, scipy, pyarrow, matplotlib.
+
+Every number in the PDF report comes from the functions below; the comments give the formula each one computes.
+The wild-cluster-bootstrap draws use numpy's default_rng(SEED) in the same order as the app, so this script
+reproduces the app's bootstrap p-values and intervals exactly.
+"""
+import hashlib
+import itertools
+import json
+import os
+import sys
+import warnings
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy import optimize, stats
+
+warnings.filterwarnings("ignore", category=RuntimeWarning)
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 0. Configuration (written by stif-app from the report's configuration record; edit to explore other choices)
+# ---------------------------------------------------------------------------------------------------------------------
+#@@CONFIG@@
+
+HERE = Path(__file__).resolve().parent
+DATA_DIR = Path(os.environ.get("STIF_DATA_DIR") or next(
+    (p for p in (HERE / "parquet_data", HERE.parent / "parquet_data") if p.is_dir()), HERE.parent / "parquet_data"))
+OUT_DIR = Path(os.environ.get("STIF_OUT_DIR", HERE / f"output_index_{CONFIG['state']}_python"))
+HIV = ["hiv_diagnoses", "hiv_prevalence"]
+STIS = ["chlamydia", "gonorrhea", "syphilis"]
+MEASURES = ["chlamydia", "gonorrhea", "syphilis", "hiv_diagnoses", "hiv_prevalence"]
+LABEL = {"chlamydia": "Chlamydia", "gonorrhea": "Gonorrhea", "syphilis": "Syphilis (P&S)",
+         "hiv_diagnoses": "HIV diagnoses", "hiv_prevalence": "HIV prevalence"}
+R2_LABEL = {"chlamydia": "R² chl.", "gonorrhea": "R² gon.", "syphilis": "R² syph."}
+WEBB = np.array([-np.sqrt(1.5), -1.0, -np.sqrt(0.5), np.sqrt(0.5), 1.0, np.sqrt(1.5)])
+MIN_CLUSTERS = 3                    # cluster-robust inference needs at least three counties
+REGIONS = [r for r in ["R1", "R2", "R3", "R4"] if CONFIG["assignment"].get(r)]
+REGION_OF = {f: r for r in REGIONS for f in CONFIG["assignment"][r]}
+
+
+def region_label(r):
+    n = CONFIG["region_names"].get(r, "")
+    return f"{r} {n}".strip() if n and n != r else r
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 1. Data: the AtlasPlus panel, denominators and the suppression mode
+# ---------------------------------------------------------------------------------------------------------------------
+def check_inputs():
+    for rel, md5 in CONFIG["data_md5"].items():
+        p = DATA_DIR / rel
+        if not p.exists():
+            sys.exit(f"Missing {p}. Unzip parquet_data.zip beside this script's folder or set STIF_DATA_DIR.")
+        if hashlib.md5(p.read_bytes()).hexdigest() != md5:
+            print(f"WARNING: {rel} differs from the file the report used (md5); results may differ.")
+
+
+def load_rates():
+    """Analysis rates for the state: rate_used = published rate, or k / pop13 x 1e5 for a suppressed HIV cell when the
+    suppression mode includes bounds (k = 1, 2.5 or 4). HIV 2008-2024, STIs 2000-2023."""
+    panel = pd.read_parquet(DATA_DIR / "atlas" / "atlas_county_panel.parquet")
+    pop = pd.read_parquet(DATA_DIR / "population" / "county_population.parquet")
+    for c in ("state", "fips", "county", "disease", "obs_status"):
+        panel[c] = panel[c].astype(str)
+    panel["year"] = panel["year"].astype(int)
+    den = (pop[pop["source"].isin(["atlas_total", "atlas_13plus"])]
+           .pivot_table(index=["fips", "year"], columns="source", values="population").reset_index()
+           .rename(columns={"atlas_total": "pop_total", "atlas_13plus": "pop13"}))
+    df = panel[panel["state"] == CONFIG["state"]].merge(den, on=["fips", "year"], how="left")
+    df["population"] = np.where(df["disease"].isin(HIV), df["pop13"], df["pop_total"])
+    df["rate_used"], df["is_bound"] = df["rate"].astype(float), False
+    if CONFIG["mode"] != "exclude":
+        k = CONFIG["suppression_cases"]
+        m = (df["obs_status"] == "suppressed") & df["disease"].isin(HIV) & df["rate"].isna() & (df["pop13"] > 0)
+        df.loc[m, "rate_used"] = k / df.loc[m, "pop13"] * 1e5
+        df.loc[m, "is_bound"] = True
+    df = df[df["disease"].isin(MEASURES)]
+    hiv = df["disease"].isin(HIV)
+    df = df[(hiv & df["year"].between(2008, 2024)) | (~hiv & df["year"].between(2000, 2023))]
+    out = df[["fips", "county", "disease", "year", "rate_used", "cases", "obs_status", "is_bound", "population"]]
+    out = out.rename(columns={"rate_used": "rate"}).assign(rate_lwr=np.nan, rate_upr=np.nan, is_estimate=False)
+    return out.reset_index(drop=True), pop[pop["state"] == CONFIG["state"]]
+
+
+def forecast_sti_2024(rates):
+    """Per STI, pooled over the state's counties: OLS rate_t = a + b rate_{t-1} on 2015-2023, predicted for 2024 from
+    2023 with a 95% prediction interval, floored at zero."""
+    rows = []
+    for j in STIS:
+        d = rates[rates["disease"] == j].sort_values(["fips", "year"])
+        d = d.assign(lag_rate=d.groupby("fips")["rate"].shift(1))
+        fit = d[(d["year"] >= CONFIG["sti_forecast_fit_start"]) & d["rate"].notna() & d["lag_rate"].notna()]
+        new = d[d["year"] == 2023]
+        if len(fit) < 3 or new.empty:
+            continue
+        X = np.column_stack([np.ones(len(fit)), fit["lag_rate"]])
+        beta, *_ = np.linalg.lstsq(X, fit["rate"].to_numpy(), rcond=None)
+        resid = fit["rate"].to_numpy() - X @ beta
+        dof = len(fit) - 2
+        s2 = resid @ resid / dof
+        XtXi = np.linalg.inv(X.T @ X)
+        x0 = np.column_stack([np.ones(len(new)), new["rate"]])
+        pred = x0 @ beta
+        se = np.sqrt(s2 * (1 + np.einsum("ij,jk,ik->i", x0, XtXi, x0)))
+        t = stats.t.ppf(0.975, dof)
+        rows.append(pd.DataFrame({
+            "fips": new["fips"].to_numpy(), "county": new["county"].to_numpy(), "disease": j, "year": 2024,
+            "rate": np.maximum(pred, 0), "rate_lwr": np.maximum(pred - t * se, 0),
+            "rate_upr": np.maximum(pred + t * se, 0), "cases": np.nan, "obs_status": "estimate",
+            "is_bound": False, "population": np.nan, "is_estimate": True}))
+    return pd.concat(rows, ignore_index=True) if rows else rates.iloc[:0]
+
+
+def pop_weights(pop, source, year):
+    """Fixed county weights P_i: the chosen source and year (nearest year if absent); AtlasPlus-implied totals for any
+    county the source lacks."""
+    src = pop[pop["source"] == source]
+    if src.empty:
+        src = pop[pop["source"] == "atlas_total"]
+    years = np.sort(src["year"].unique())
+    use = int(years[np.argmin(np.abs(years - year))])
+    w = src[src["year"] == use].set_index("fips")["population"]
+    fb = pop[pop["source"] == "atlas_total"]
+    fy = np.sort(fb["year"].unique())
+    fb = fb[fb["year"] == int(fy[np.argmin(np.abs(fy - year))])].set_index("fips")["population"]
+    missing = sorted(set(fb.index) - set(w.index))
+    if missing:
+        w = pd.concat([w, fb.loc[missing]])
+    return w.astype(float)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 2. Indexes: w_ijt = y_ijt / ybar_jR,b (own region's base-year mean), s_ijt = y_ijt / ybar_j,b (statewide base)
+# ---------------------------------------------------------------------------------------------------------------------
+def wmean(v, w=None):
+    ok = v.notna() if w is None else v.notna() & w.notna()
+    if not ok.any():
+        return np.nan
+    return float(v[ok].mean()) if w is None else float(np.average(v[ok], weights=w[ok]))
+
+
+def county_index(rates, P):
+    b = CONFIG["base_year"]
+    base_rows = rates[rates["year"] == b]
+    pw = None if P is None else base_rows["fips"].map(P)
+    state_base = {j: wmean(g["rate"], None if pw is None else pw.loc[g.index]) for j, g in base_rows.groupby("disease")}
+    ci = rates[rates["fips"].isin(REGION_OF)].copy()
+    ci["region"] = ci["fips"].map(REGION_OF)
+    ci["pw"] = ci["fips"].map(P) if P is not None else 1.0
+    bb = ci[ci["year"] == b]
+    base = {k: wmean(g["rate"], None if P is None else g["pw"]) for k, g in bb.groupby(["region", "disease"])}
+    ci["base"] = [base.get((r, j), np.nan) for r, j in zip(ci["region"], ci["disease"])]
+    ci["base_state"] = ci["disease"].map(state_base)
+    ci["w"] = ci["rate"] / ci["base"].where(ci["base"] > 0)            # a zero base leaves the index undefined
+    ci["w_state"] = ci["rate"] / ci["base_state"].where(ci["base_state"] > 0)
+    return ci.reset_index(drop=True)
+
+
+def region_index(ci, P):
+    rows = []
+    for (r, j, t), g in ci.groupby(["region", "disease", "year"]):
+        pw = None if P is None else g["pw"]
+        rows.append({"region": r, "disease": j, "year": int(t), "w_bar": wmean(g["w"], pw),
+                     "w_state_bar": wmean(g["w_state"], pw), "n_obs": int(g["w"].notna().sum()),
+                     "n_counties": len(g), "n_bound": int(g["is_bound"].sum()), "base": g["base"].iat[0],
+                     "base_state": g["base_state"].iat[0], "is_estimate": bool(g["is_estimate"].any())})
+    return pd.DataFrame(rows)
+
+
+def index_wide(ci):
+    """One row per county-year with a column of w per measure (county-years with no index at all are dropped)."""
+    return ci.pivot_table(index=["region", "fips", "county", "year"], columns="disease", values="w").reset_index()
+
+
+def get_panel(wide, region, hiv, sti, max_year, P):
+    if hiv not in wide or sti not in wide:
+        return pd.DataFrame(columns=["geography", "county", "year", "y", "x", "w"])
+    d = wide[(wide["region"] == region) & (wide["year"] <= max_year)]
+    d = pd.DataFrame({"geography": d["fips"], "county": d["county"], "year": d["year"], "y": d[hiv],
+                      "x": d[sti]}).dropna()
+    d["w"] = 1.0 if P is None else d["geography"].map(P)
+    d = d.dropna(subset=["w"])
+    if P is not None and len(d):
+        d["w"] = d["w"] / d["w"].mean()          # weights normalised to mean 1 within the design
+    return d.reset_index(drop=True)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 3. Regression w^HIV_it = a_t + b w^STI_it + e_it (year fixed effects; WLS with weights w when weighted)
+# ---------------------------------------------------------------------------------------------------------------------
+def demean(m, groups, w):
+    """Weighted within-group demeaning, column by column: m - (sum_g w m / sum_g w)[g]."""
+    m = np.asarray(m, dtype=float)
+    flat = m.ndim == 1
+    m2 = m[:, None] if flat else m
+    codes, uniq = pd.factorize(groups)
+    sw = np.bincount(codes, weights=w)
+    num = np.zeros((len(uniq), m2.shape[1]))
+    np.add.at(num, codes, w[:, None] * m2)
+    out = m2 - (num / sw[:, None])[codes]
+    return out[:, 0] if flat else out
+
+
+def ols_summary(d):
+    """Slope b = sum w x~ y~ / sum w x~^2 after weighted year-demeaning (Frisch-Waugh-Lovell); partial R^2; full R^2;
+    classical SE with n - 1 - (number of years) degrees of freedom."""
+    w = d["w"].to_numpy(float)
+    x, y, yr = d["x"].to_numpy(float), d["y"].to_numpy(float), d["year"].to_numpy()
+    G, n = d["geography"].nunique(), len(d)
+    if G > 1:
+        xt, yt = demean(x, yr, w), demean(y, yr, w)
+        p = 1 + len(np.unique(yr))
+    else:
+        xt, yt = x - np.average(x, weights=w), y - np.average(y, weights=w)
+        p = 2
+    D = np.sum(w * xt * xt)
+    b = np.sum(w * xt * yt) / D
+    e = yt - b * xt
+    ssr = np.sum(w * e * e)
+    sst = np.sum(w * (y - np.average(y, weights=w)) ** 2)
+    se = np.sqrt(ssr / max(n - p, 1) / D)
+    pval = 2 * stats.t.sf(abs(b / se), max(n - p, 1)) if se > 0 else np.nan
+    r2p = np.sum(w * xt * yt) ** 2 / (D * np.sum(w * yt * yt)) if np.sum(w * yt * yt) > 0 else np.nan
+    return {"n": n, "counties": G, "slope": b, "r2_partial": r2p, "r2_full": 1 - ssr / sst if sst > 0 else np.nan,
+            "se_ols": se, "p_ols": pval}
+
+
+def inv_sqrt_psd(A, tol=1e-10):
+    vals, vecs = np.linalg.eigh((A + A.T) / 2)
+    inv = np.where(vals > tol, 1.0 / np.sqrt(np.clip(vals, tol, None)), 0.0)
+    return (vecs * inv) @ vecs.T
+
+
+def cr2_inference(d, level=0.95):
+    """CR2 (Bell-McCaffrey) variance V = sum_g (p_g' e_g)^2, p_g = A_g X_g M c, A_g = (I - X_g M X_g')^(-1/2);
+    Satterthwaite df = (tr Q)^2 / ||Q||_F^2 with Q_gh = 1[g=h] p_g'p_g - r_g' M r_h, r_g = X_g' p_g."""
+    if d["geography"].nunique() < MIN_CLUSTERS:     # two clusters + year effects: variance is identically 0
+        return {"se": np.nan, "df": np.nan, "p": np.nan, "ci_l": np.nan, "ci_u": np.nan}
+    sw = np.sqrt(d["w"].to_numpy(float))
+    dummies = pd.get_dummies(pd.Categorical(d["year"]), drop_first=True).to_numpy(dtype=float)
+    X = np.column_stack([d["x"].to_numpy(float), np.ones(len(d)), dummies]) * sw[:, None]
+    y = d["y"].to_numpy(float) * sw
+    M = np.linalg.pinv(X.T @ X)
+    beta = M @ X.T @ y
+    e = y - X @ beta
+    c = np.zeros(X.shape[1])
+    c[0] = 1.0
+    Mc = M @ c
+    cl = pd.factorize(d["geography"])[0]
+    G = cl.max() + 1
+    P, R, V = [], np.zeros((X.shape[1], G)), 0.0
+    for g in range(G):
+        idx = np.nonzero(cl == g)[0]
+        Xg = X[idx]
+        pg = inv_sqrt_psd(np.eye(len(idx)) - Xg @ M @ Xg.T) @ (Xg @ Mc)
+        V += float(pg @ e[idx]) ** 2
+        P.append(pg)
+        R[:, g] = Xg.T @ pg
+    Q = -R.T @ M @ R
+    Q[np.diag_indices(G)] += np.array([pg @ pg for pg in P])
+    df = np.trace(Q) ** 2 / np.sum(Q * Q)
+    se = np.sqrt(V)
+    crit = stats.t.ppf(0.5 + level / 2, df)
+    return {"se": se, "df": df, "p": 2 * stats.t.sf(abs(beta[0] / se), df), "ci_l": beta[0] - crit * se,
+            "ci_u": beta[0] + crit * se}
+
+
+def wcb_setup(d):
+    """Closed form of the restricted wild cluster bootstrap-t: with u_r = y~ - b0 x~ and Webb weights v_g,
+    b* - b0 = sum_g v_g a_g / D, a_g = sum_{i in g} w x~ demean(u_r 1[cluster g]); scores need A = A_y - b0 A_x."""
+    w = d["w"].to_numpy(float)
+    cl = pd.factorize(d["geography"])[0]
+    G = cl.max() + 1
+    yr = d["year"].to_numpy()
+    x_t, y_t = demean(d["x"].to_numpy(float), yr, w), demean(d["y"].to_numpy(float), yr, w)
+    D = np.sum(w * x_t * x_t)
+    b = np.sum(w * x_t * y_t) / D
+    scores = np.bincount(cl, weights=w * x_t * (y_t - b * x_t), minlength=G)
+
+    def a_matrix(z):
+        U = np.zeros((len(z), G))
+        U[np.arange(len(z)), cl] = z
+        A = np.zeros((G, G))
+        np.add.at(A, cl, (w * x_t)[:, None] * demean(U, yr, w))
+        return A
+
+    return {"G": G, "D": D, "b": b, "A_y": a_matrix(y_t), "A_x": a_matrix(x_t),
+            "cc": np.bincount(cl, weights=w * x_t * x_t, minlength=G), "se0": np.sqrt(np.sum(scores ** 2)) / D}
+
+
+def wcb_tstats(st, beta0, V):
+    A = st["A_y"] - beta0 * st["A_x"]
+    beta = (V @ A.sum(axis=0)) / st["D"]
+    scores = V @ A.T - np.outer(beta, st["cc"])
+    return beta / np.sqrt(np.sum(scores ** 2, axis=1) / st["D"] ** 2)
+
+
+def wcb_p(st, beta0, V):
+    t_obs = (st["b"] - beta0) / st["se0"]
+    t = wcb_tstats(st, beta0, V)
+    t = t[np.isfinite(t)]
+    return float(np.mean(np.abs(t) >= abs(t_obs)))
+
+
+def wcb_bound(st, V, direction):
+    """95% interval endpoint by test inversion: widen until p < 0.05, then solve p(b) = 0.05."""
+    inner, step = st["b"], 2 * st["se0"]
+    outer = st["b"] + direction * step
+    for _ in range(12):
+        if wcb_p(st, outer, V) < 0.05:
+            break
+        inner, step = outer, step * 2
+        outer = st["b"] + direction * step
+    if wcb_p(st, outer, V) >= 0.05:
+        return direction * np.inf
+    lo, hi = sorted((inner, outer))
+    try:
+        return optimize.brentq(lambda bb: wcb_p(st, bb, V) - 0.05, lo, hi, xtol=st["se0"] / 100)
+    except ValueError:
+        return outer
+
+
+def wcb_inference(d, B, rng):
+    na = {"p": np.nan, "ci_l": np.nan, "ci_u": np.nan, "se_cluster": np.nan, "draws": np.nan}
+    G = d["geography"].nunique()
+    if G < 2:
+        return na
+    if G < MIN_CLUSTERS:                     # undefined; the draws are still taken so the random stream matches
+        rng.choice(WEBB, size=(B, G))
+        return na
+    st = wcb_setup(d)
+    V = rng.choice(WEBB, size=(B, st["G"]))
+    return {"p": wcb_p(st, 0.0, V), "ci_l": wcb_bound(st, V, -1), "ci_u": wcb_bound(st, V, 1),
+            "se_cluster": st["se0"], "draws": B}
+
+
+def placebo(panel, reps, B, rng):
+    """Shuffle whole county HIV series within the region; the share of shuffles each method rejects at 5%."""
+    Y = panel.pivot(index="geography", columns="year", values="y")
+    X = panel.pivot(index="geography", columns="year", values="x").reindex(index=Y.index, columns=Y.columns)
+    Wt = panel.pivot(index="geography", columns="year", values="w").reindex(index=Y.index, columns=Y.columns)
+    counties, yrs = Y.index.to_numpy(), Y.columns.to_numpy()
+    long_x, long_w = X.to_numpy().ravel(order="F"), Wt.to_numpy().ravel(order="F")
+    long_g, long_t = np.tile(counties, len(yrs)), np.repeat(yrs, len(counties))
+    Ym = Y.to_numpy()
+    p_cr2, p_wcb = [], []
+    for _ in range(reps):
+        long_y = Ym[rng.permutation(len(counties))].ravel(order="F")
+        keep = ~np.isnan(long_y) & ~np.isnan(long_x)
+        dd = pd.DataFrame({"geography": long_g[keep], "year": long_t[keep], "y": long_y[keep], "x": long_x[keep],
+                           "w": long_w[keep]})
+        if dd["geography"].nunique() < 2:
+            continue
+        if dd["geography"].nunique() < MIN_CLUSTERS:
+            rng.choice(WEBB, size=(B, dd["geography"].nunique()))
+            continue
+        p_cr2.append(cr2_inference(dd)["p"])
+        st = wcb_setup(dd)
+        p_wcb.append(wcb_p(st, 0.0, rng.choice(WEBB, size=(B, st["G"]))))
+    return {"placebo_draws": len(p_wcb), "rej_cr2": float(np.nanmean(np.array(p_cr2) < 0.05)),
+            "rej_wcb": float(np.nanmean(np.array(p_wcb) < 0.05))}
+
+
+def regressions(wide, P):
+    end = 2024 if CONFIG["forecast_2024"] else 2023
+    samples = {f"2008-{end}": end} if end == 2023 else {"2008-2024": 2024, "2008-2023": 2023}
+    rng = np.random.default_rng(CONFIG["seed"])
+    cr2, wcb = [], []
+    for (sample, last), hiv, sti, r in itertools.product(samples.items(), HIV, STIS, REGIONS):
+        d = get_panel(wide, r, hiv, sti, last, P)
+        if len(d) < 3:
+            continue
+        key = {"sample": sample, "hiv": hiv, "sti": sti, "region": r}
+        o = ols_summary(d)
+        cr2.append({**key, **o, **cr2_inference(d), "method": "CR2"})
+        wcb.append({**key, **o, **wcb_inference(d, CONFIG["wcb_draws"], rng), "method": "WCB"})
+    return pd.DataFrame(cr2), pd.DataFrame(wcb), samples
+
+
+def run_placebo(wide, P):
+    rng = np.random.default_rng(CONFIG["seed"] + 1)
+    rows = []
+    for hiv, sti, r in itertools.product(HIV, STIS, REGIONS):
+        sub = wide[wide["region"] == r]
+        if hiv not in sub or sti not in sub:
+            continue
+        pan = pd.DataFrame({"geography": sub["fips"], "year": sub["year"], "y": sub[hiv], "x": sub[sti]})
+        pan["w"] = 1.0 if P is None else pan["geography"].map(P)
+        if pan["geography"].nunique() < 3:
+            continue
+        rows.append({"region": r, "hiv": hiv, "sti": sti,
+                     **placebo(pan, CONFIG["placebo_reps"], CONFIG["placebo_draws"], rng)})
+    return pd.DataFrame(rows)
+
+
+def robustness(wide, P, last):
+    """Slope without year effects, with county instead of year effects, and the leave-one-county-out range."""
+    def slope(d):
+        return ols_summary(d)["slope"] if len(d) > 2 else np.nan
+    rows = []
+    for hiv, sti, r in itertools.product(HIV, STIS, REGIONS):
+        d = get_panel(wide, r, hiv, sti, last, P)
+        if len(d) < 3:
+            continue
+        base = {"hiv": hiv, "sti": sti, "region": r, "slope": slope(d),
+                "slope_no_fe": ols_summary(d.assign(geography="all"))["slope"]}
+        if d["geography"].nunique() < 2:
+            rows.append({**base, "slope_county_fe": np.nan, "loo_min": np.nan, "loo_max": np.nan, "loo_county": ""})
+            continue
+        loo = {g: slope(d[d["geography"] != g]) for g in d["geography"].unique()}
+        loo = {g: v for g, v in loo.items() if np.isfinite(v)}
+        infl = max(loo, key=lambda g: abs(loo[g] - base["slope"])) if loo else ""
+        rows.append({**base, "slope_county_fe": ols_summary(d.assign(year=d["geography"]))["slope"],
+                     "loo_min": min(loo.values()) if loo else np.nan, "loo_max": max(loo.values()) if loo else np.nan,
+                     "loo_county": d.loc[d["geography"] == infl, "county"].iat[0] if infl else ""})
+    return pd.DataFrame(rows)
+
+
+def cross_section(wide, P):
+    years = [2023, 2024] if CONFIG["forecast_2024"] else [2022, 2023]
+    rows = []
+    for hiv, sti, r, yr in itertools.product(HIV, STIS, REGIONS, years):
+        d = get_panel(wide, r, hiv, sti, 2024, P)
+        d = d[d["year"] == yr]
+        if len(d) < 3:
+            continue
+        w, x, y = d["w"].to_numpy(), d["x"].to_numpy(), d["y"].to_numpy()
+        mx, my = np.average(x, weights=w), np.average(y, weights=w)
+        sxy, sxx, syy = np.sum(w * (x - mx) * (y - my)), np.sum(w * (x - mx) ** 2), np.sum(w * (y - my) ** 2)
+        rows.append({"hiv": hiv, "sti": sti, "region": r, "year": yr, "counties": len(d),
+                     "slope": sxy / sxx if sxx > 0 else np.nan,
+                     "r": sxy / np.sqrt(sxx * syy) if sxx > 0 and syy > 0 else np.nan,
+                     "sti_estimated": yr == 2024 and CONFIG["forecast_2024"]})
+    return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 4. STI forecast back-test (Table A1) and the index-performance check
+# ---------------------------------------------------------------------------------------------------------------------
+def sti_backtest(rates_no_fc):
+    obs = rates_no_fc[rates_no_fc["disease"].isin(STIS) & rates_no_fc["rate"].notna()].sort_values(
+        ["disease", "fips", "year"]).copy()
+    obs["lag_rate"] = obs.groupby(["disease", "fips"])["rate"].shift(1)
+    last = int(obs["year"].max())
+    start = CONFIG["sti_forecast_fit_start"]
+    rows = []
+    for target, j in itertools.product(range(last - 2, last + 1), STIS):
+        test = obs[(obs["disease"] == j) & (obs["year"] == target) & obs["lag_rate"].notna()]
+        train = obs[(obs["disease"] == j) & obs["year"].between(start, target - 1) & obs["lag_rate"].notna()]
+        if len(test) == 0 or len(train) < 3:
+            continue
+        b = np.polyfit(train["lag_rate"], train["rate"], 1)
+        lag_pred = np.maximum(np.polyval(b, test["lag_rate"]), 0)
+        trend = []
+        for f in test["fips"]:
+            t = obs[(obs["disease"] == j) & (obs["fips"] == f) & obs["year"].between(start, target - 1)]
+            trend.append(max(np.polyval(np.polyfit(t["year"], t["rate"], 1), target), 0) if len(t) > 1 else np.nan)
+        rows.append({"disease": j, "target": target,
+                     "Prior-year model (used)": np.mean(np.abs(lag_pred - test["rate"])),
+                     "Repeat last year": np.mean(np.abs(test["lag_rate"] - test["rate"])),
+                     "County linear trend": np.nanmean(np.abs(np.array(trend) - test["rate"].to_numpy())),
+                     "Bias, prior-year model": np.mean(lag_pred - test["rate"]), "Mean rate": test["rate"].mean()})
+    out = pd.DataFrame(rows)
+    if out.empty:
+        return out
+    out = out.groupby("disease").mean(numeric_only=True).drop(columns="target").reset_index()
+    out["Disease"] = out["disease"].map(LABEL)
+    return out[["Disease", "Mean rate", "Prior-year model (used)", "Repeat last year", "County linear trend",
+                "Bias, prior-year model"]]
+
+
+def index_performance(rates, P):
+    """For each forecast year t in the evaluation window: (W)LS of w^HIV_s on w^HIV_{s-1} and w^STI_{s-1} over the
+    region's county-years s <= t-1, predict w^HIV_t, convert to a rate with the region's HIV base, compare with the
+    published rate. Benchmark: persistence. Skill = 1 - RMSE / RMSE_naive; both weighting configurations."""
+    t0, t1 = CONFIG["eval_years"]
+    rows = []
+    for weighted in (False, True):
+        ci = county_index(rates, P if weighted else None)
+        wide = index_wide(ci)
+        base = ci.drop_duplicates(["region", "disease"]).set_index(["region", "disease"])["base"]
+        actual = ci.set_index(["fips", "disease", "year"])["rate"]
+        for hiv, sti, r in itertools.product(HIV, STIS, REGIONS):
+            if hiv not in wide or sti not in wide:
+                continue
+            d = wide[wide["region"] == r][["fips", "year", hiv, sti]].sort_values(["fips", "year"])
+            d["y_lag"] = d.groupby("fips")[hiv].shift(1)
+            d["x_lag"] = d.groupby("fips")[sti].shift(1)
+            d["pw"] = d["fips"].map(P) if weighted else 1.0
+            em, en, ww = [], [], []
+            for t in range(t0, t1 + 1):
+                tr = d[d["year"] <= t - 1].dropna(subset=[hiv, "y_lag", "x_lag", "pw"])
+                te = d[d["year"] == t].dropna(subset=["y_lag", "x_lag"])
+                if len(tr) < 5 or te.empty:
+                    continue
+                X = np.column_stack([np.ones(len(tr)), tr["y_lag"], tr["x_lag"]])
+                sw = np.sqrt(tr["pw"].to_numpy())
+                beta, *_ = np.linalg.lstsq(X * sw[:, None], tr[hiv].to_numpy() * sw, rcond=None)
+                pred_w = np.column_stack([np.ones(len(te)), te["y_lag"], te["x_lag"]]) @ beta
+                b = base.get((r, hiv), np.nan)
+                act = np.array([actual.get((f, hiv, t), np.nan) for f in te["fips"]])
+                ok = np.isfinite(act) & np.isfinite(pred_w)
+                em += list((np.maximum(pred_w, 0) * b - act)[ok])
+                en += list((te["y_lag"].to_numpy() * b - act)[ok])
+                ww += list(te["pw"].to_numpy()[ok] if weighted else np.ones(ok.sum()))
+            if not em:
+                continue
+            em, en, wv = np.array(em), np.array(en), np.array(ww)
+            rm, rn = np.sqrt(np.average(em ** 2, weights=wv)), np.sqrt(np.average(en ** 2, weights=wv))
+            rows.append({"weighting": "population-weighted" if weighted else "unweighted", "region": r, "hiv": hiv,
+                         "sti": sti, "n": len(em), "rmse_model": rm, "rmse_naive": rn,
+                         "skill": 1 - rm / rn if rn > 0 else np.nan})
+    return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 5. Tables 1-3 as printed in the report
+# ---------------------------------------------------------------------------------------------------------------------
+def table1(ri):
+    t = ri[ri["year"] == CONFIG["base_year"]].copy()
+    t["cell"] = [f"{b:.1f} ({o} of {n})" if o < n else f"{b:.1f}" for b, o, n in zip(t["base"], t["n_obs"],
+                                                                                    t["n_counties"])]
+    out = t.pivot(index="region", columns="disease", values="cell").reindex(columns=MEASURES)
+    out.columns = [LABEL[c] for c in out.columns]
+    out.index = [region_label(r) + f" ({len(CONFIG['assignment'][r])})" for r in out.index]
+    return out.reset_index(names="Region")
+
+
+def table2(res, main_sample):
+    m = res[res["sample"] == main_sample].copy()
+    if m.empty:
+        return pd.DataFrame()
+
+    def cell(r):
+        if pd.isna(r.ci_l):
+            return f"{r.slope:.2f} (no CI)"
+        lo = "-inf" if np.isinf(r.ci_l) else f"{r.ci_l:.2f}"
+        hi = "inf" if np.isinf(r.ci_u) else f"{r.ci_u:.2f}"
+        return f"{r.slope:.2f} [{lo}, {hi}]"
+
+    m["cell"] = m.apply(cell, axis=1)
+    m["r2"] = m["r2_partial"].map(lambda v: f"{v:.2f}")
+    rows = []
+    for hiv in HIV:
+        for r in REGIONS:
+            s = m[(m["hiv"] == hiv) & (m["region"] == r)]
+            if s.empty:
+                continue
+            row = {"HIV measure": LABEL[hiv], "Region (counties)": f"{region_label(r)} ({s['counties'].max()})"}
+            for sti in STIS:
+                q = s[s["sti"] == sti]
+                row[LABEL[sti]] = q["cell"].iat[0] if len(q) else ""
+                row[R2_LABEL[sti]] = q["r2"].iat[0] if len(q) else ""
+            n = s["n"]
+            row["County-years"] = str(n.min()) if n.min() == n.max() else f"{n.min()}-{n.max()}"
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def table3(ri):
+    years = [CONFIG["base_year"], 2023] + ([2024] if CONFIG["forecast_2024"] else [])
+    t = ri[ri["year"].isin(years)]
+    out = t.pivot_table(index=["year", "region"], columns="disease", values="w_state_bar").reindex(columns=MEASURES)
+    out.columns = [LABEL[c] for c in out.columns]
+    out = out.reset_index()
+    out["Region"] = out["region"].map(region_label)
+    return out.drop(columns="region").rename(columns={"year": "Year"})[["Year", "Region",
+                                                                       *[LABEL[c] for c in MEASURES]]]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 6. Figures
+# ---------------------------------------------------------------------------------------------------------------------
+COLORS = {"R1": "#44aa99", "R2": "#eda100", "R3": "#2a78d6", "R4": "#aa3377"}
+
+
+def figures(ri, res, main_sample, perf):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    # Reported years are dots joined by a solid line. Years with no index, or an index of 0 (log 0 = -inf), are gaps;
+    # a dashed segment in the region's colour bridges each one, from the last dot before it to the first after it.
+    years = np.arange(2008, int(ri["year"].max()) + 1)
+    fig, axes = plt.subplots(2, 3, figsize=(11, 6.5))
+    for ax, m in zip(axes.ravel(), MEASURES):
+        none = []
+        for r in REGIONS:
+            g = ri[(ri["region"] == r) & (ri["disease"] == m)].set_index("year")["w_bar"].reindex(years)
+            v = g.to_numpy(dtype=float)
+            ok = np.isfinite(v) & (v > 0)
+            if not ok.any():
+                if r in REGION_OF.values():
+                    none.append(region_label(r))
+                continue
+            ax.plot(years, np.where(ok, v, np.nan), marker="o", ms=2.5, lw=1.5, color=COLORS[r],
+                    label=region_label(r))
+            idx = np.flatnonzero(ok)
+            for a, b in zip(idx[:-1], idx[1:]):
+                if b - a > 1:
+                    ax.plot(years[[a, b]], v[[a, b]], color=COLORS[r], lw=1.0, ls="--")
+        if none:
+            ax.text(0.02, 0.03, "No index: " + ", ".join(none), transform=ax.transAxes, fontsize=7, color="#77756f")
+        ax.axhline(1, color="#999", lw=0.8)
+        ax.axvspan(2019.6, 2020.4, color="#e1e0d9", alpha=0.6)
+        ax.set_yscale("log")
+        ax.set_title(LABEL[m], fontsize=10)
+    axes.ravel()[-1].axis("off")
+    axes.ravel()[0].legend(fontsize=7)
+    fig.suptitle(f"{CONFIG['state_name']}: regional index (base {CONFIG['base_year']} = 1)")
+    fig.tight_layout()
+    fig.savefig(OUT_DIR / "fig_trends.png", dpi=160)
+    plt.close(fig)
+
+    m = res[res["sample"] == main_sample]
+    fig, axes = plt.subplots(2, 3, figsize=(11, 6.5), sharey="row")
+    for i, hiv in enumerate(HIV):
+        for j, sti in enumerate(STIS):
+            ax = axes[i, j]
+            s = m[(m["hiv"] == hiv) & (m["sti"] == sti)].set_index("region").reindex(REGIONS)
+            ypos = np.arange(len(REGIONS))[::-1]
+            for k, r in enumerate(REGIONS):
+                if pd.isna(s.at[r, "slope"]):                  # no estimate: an empty grey circle at 0
+                    ax.plot(0, ypos[k], "o", mfc="none", mec="#9a9890")
+                    continue
+                lo, hi = s.at[r, "ci_l"], s.at[r, "ci_u"]
+                lo, hi = (lo if np.isfinite(lo) else s.at[r, "slope"] - 10), (hi if np.isfinite(hi) else
+                                                                                s.at[r, "slope"] + 10)
+                ax.plot([lo, hi], [ypos[k]] * 2, color=COLORS[r], lw=1.5)
+                ax.plot(s.at[r, "slope"], ypos[k], "o", color=COLORS[r])
+            ax.axvline(0, color="#999", lw=0.8)
+            ax.set_yticks(ypos, [region_label(r) for r in REGIONS], fontsize=8)
+            ax.set_title(f"{LABEL[hiv]} on {LABEL[sti]}", fontsize=9)
+    fig.suptitle(f"Slopes with 95% intervals ({main_sample})")
+    fig.tight_layout()
+    fig.savefig(OUT_DIR / "fig_coefficients.png", dpi=160)
+    plt.close(fig)
+
+    if len(perf):
+        # Read top down: R1 to R4; within a region, HIV diagnoses then prevalence, on chlamydia, gonorrhea, syphilis.
+        # The bar joining a design's two skills is in its region's colour; hollow = unweighted, filled = weighted.
+        used = [r for r in REGIONS if r in set(REGION_OF.values())]
+        p = pd.DataFrame([(r, h, s) for r in used for h in HIV for s in STIS], columns=["region", "hiv", "sti"])
+        p = p.merge(perf.pivot_table(index=["region", "hiv", "sti"], columns="weighting", values="skill")
+                    .reset_index(), on=["region", "hiv", "sti"], how="left")
+        for col in ("unweighted", "population-weighted"):
+            if col not in p:
+                p[col] = np.nan
+        fig, ax = plt.subplots(figsize=(7, 0.22 * len(p) + 1.2))
+        y = np.arange(len(p))[::-1]
+        u, w = p["unweighted"].to_numpy(float), p["population-weighted"].to_numpy(float)
+        cols = np.array([COLORS[r] for r in p["region"]])
+        for yy, a, b, c in zip(y, u, w, cols):
+            if np.isfinite(a) and np.isfinite(b):
+                ax.plot([a, b], [yy, yy], color=c, lw=3, alpha=0.5, zorder=1)
+        ok = np.isfinite(u)
+        ax.scatter(u[ok], y[ok], s=22, facecolor="white", edgecolor=cols[ok], lw=1.2, zorder=3, label="unweighted")
+        ok = np.isfinite(w)
+        ax.scatter(w[ok], y[ok], s=22, color=cols[ok], zorder=4, label="population-weighted")
+        none = ~np.isfinite(u) & ~np.isfinite(w)
+        if none.any():
+            ax.scatter(np.zeros(none.sum()), y[none], s=26, facecolor="none", edgecolor="#9a9890", label="no estimate")
+        ax.axvline(0, color="#999", lw=0.8)
+        ax.set_yticks(y, [f"{region_label(r)}  {LABEL[h]} ~ {LABEL[s]}" for r, h, s in
+                          zip(p["region"], p["hiv"], p["sti"])], fontsize=7)
+        ax.set_xlabel("Skill vs persistence (1 - RMSE / RMSE naive)")
+        ax.legend(fontsize=7)
+        fig.tight_layout()
+        fig.savefig(OUT_DIR / "fig_index_performance.png", dpi=160)
+        plt.close(fig)
+
+    # Region map, drawn straight from the GeoJSON polygons (no GIS package needed)
+    gj = json.loads((DATA_DIR / "geo" / "counties.geojson").read_text())
+    from matplotlib.collections import PolyCollection
+    polys, cols = [], []
+    for f in gj["features"]:
+        r = REGION_OF.get(f["id"])
+        if r is None:
+            continue
+        g = f["geometry"]
+        parts = g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]
+        for part in parts:
+            polys.append(np.array(part[0]))
+            cols.append(COLORS[r])
+    if polys:
+        fig, ax = plt.subplots(figsize=(6, 6))
+        ax.add_collection(PolyCollection(polys, facecolors=cols, edgecolors="white", linewidths=0.3))
+        allxy = np.vstack(polys)
+        ax.set_xlim(allxy[:, 0].min(), allxy[:, 0].max())
+        ax.set_ylim(allxy[:, 1].min(), allxy[:, 1].max())
+        ax.set_aspect(1 / np.cos(np.radians(allxy[:, 1].mean())))
+        ax.set_axis_off()
+        for r in REGIONS:
+            ax.plot([], [], "s", color=COLORS[r], label=f"{region_label(r)} ({len(CONFIG['assignment'][r])})")
+        ax.legend(fontsize=7, loc="lower left")
+        ax.set_title(f"{CONFIG['state_name']}: regions")
+        fig.savefig(OUT_DIR / "fig_regions_map.png", dpi=160)
+        plt.close(fig)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 7. Run everything and write the outputs
+# ---------------------------------------------------------------------------------------------------------------------
+def main():
+    check_inputs()
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    rates, pop = load_rates()
+    rates_no_fc = rates.copy()
+    if CONFIG["forecast_2024"]:
+        rates = pd.concat([rates, forecast_sti_2024(rates)], ignore_index=True)
+    rates = rates.sort_values(["disease", "fips", "year"]).reset_index(drop=True)
+    P_all = pop_weights(pop, CONFIG["pop_source"], CONFIG["pop_year"])
+    P = P_all if CONFIG["weighted"] else None
+
+    ci = county_index(rates, P)
+    ri = region_index(ci, P)
+    wide = index_wide(ci)
+    res_cr2, res_wcb, samples = regressions(wide, P)
+    main_sample = next(iter(samples))
+    method = CONFIG["inference"]
+    if method == "placebo":
+        pl = run_placebo(wide, P)
+        pl.to_csv(OUT_DIR / "placebo.csv", index=False)
+        mad_cr2 = (pl["rej_cr2"] - 0.05).abs().mean()
+        mad_wcb = (pl["rej_wcb"] - 0.05).abs().mean()
+        method = "CR2" if mad_cr2 <= mad_wcb else "WCB"
+        print(f"Placebo test: mean |rejection - 5%| CR2 {mad_cr2:.3f}, WCB {mad_wcb:.3f} -> {method}")
+    res = res_cr2 if method == "CR2" else res_wcb
+
+    ci.drop(columns=["pw"]).to_csv(OUT_DIR / "county_index.csv", index=False)
+    ri.to_csv(OUT_DIR / "region_index.csv", index=False)
+    rates[rates["is_estimate"]].to_csv(OUT_DIR / "sti_2024_forecast.csv", index=False)
+    res_cr2.to_csv(OUT_DIR / "results_cr2.csv", index=False)
+    res_wcb.to_csv(OUT_DIR / "results_wcb.csv", index=False)
+    table1(ri).to_csv(OUT_DIR / "table1_base_rates.csv", index=False)
+    table2(res, main_sample).to_csv(OUT_DIR / "table2_regressions.csv", index=False)
+    table3(ri).to_csv(OUT_DIR / "table3_statewide_index.csv", index=False)
+    robustness(wide, P, samples[main_sample]).to_csv(OUT_DIR / "robustness.csv", index=False)
+    cross_section(wide, P).to_csv(OUT_DIR / "cross_section.csv", index=False)
+    sti_backtest(rates_no_fc).to_csv(OUT_DIR / "tableA1_sti_backtest.csv", index=False)
+    perf = index_performance(rates, P_all)
+    perf.to_csv(OUT_DIR / "index_performance.csv", index=False)
+    figures(ri, res, main_sample, perf)
+    (OUT_DIR / "config_used.json").write_text(json.dumps(CONFIG, indent=2))
+    print(f"Inference shown in Table 2: {method}. Outputs written to {OUT_DIR}")
+
+
+if __name__ == "__main__":
+    main()

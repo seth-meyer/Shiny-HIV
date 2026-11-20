@@ -1,0 +1,635 @@
+"""STI Index tab: four hand-drawn regions for any state, base year, population weighting, regressions, index
+performance and the full PDF workup.
+
+Regions are painted on the map: pick R1-R4 (or "Unassign") and click counties. A state opens with a starting
+assignment (California: the Paper STI Index v2 regions; elsewhere four geographic clusters of county centroids) that
+can be edited county by county or replaced. Assignments are kept per state for the session.
+
+# R: a Shiny module; the computation is sti_index.compute() run in an ExtendedTask.
+"""
+from __future__ import annotations
+
+import asyncio
+
+import numpy as np
+import pandas as pd
+from htmltools import TagList
+from shiny import module, reactive, render, req, ui
+
+from .. import codegen, data, figures, pipeline
+from .. import sti_index as si
+from ..config import (DEFAULT_BASE_YEAR, LABEL, POP_SOURCES, REGION_COLORS, REGION_RAMPS, REGIONS, STATE_NAMES,
+                      UNASSIGNED_COLOR)
+from ..plotly_output import CHART_CONFIG, MAP_CONFIG, output_plotly, render_plotly
+from ..ui_helpers import alert, caption, html_table, md_caption, metric, YEAR_PLAY
+
+PAINT = {**{r: r for r in REGIONS}, "none": "Unassign"}
+INFERENCE = {"WCB": "Wild cluster bootstrap (WCB)", "CR2": "CR2, Satterthwaite df",
+             "placebo": "Choose by placebo test (slower)"}
+MAP_MEASURES = {"hiv_prevalence": "HIV prevalence", "hiv_diagnoses": "HIV diagnoses", "chlamydia": "Chlamydia",
+                "gonorrhea": "Gonorrhea", "syphilis": "Syphilis (P&S)"}
+
+
+@module.ui
+def panel_ui():
+    controls = ui.sidebar(
+        ui.h6("Regions"),
+        ui.input_radio_buttons("paint", "Click on the map assigns counties to", PAINT, selected="R1", inline=True),
+        ui.layout_columns(*[ui.input_text(f"name_{r}", r, "") for r in REGIONS], col_widths=(6, 6, 6, 6)),
+        ui.div(ui.input_action_button("auto_k", "4 clusters", class_="btn-sm btn-outline-secondary me-1 mb-1"),
+               ui.input_action_button("auto_q", "Quadrants", class_="btn-sm btn-outline-secondary me-1 mb-1"),
+               ui.input_action_button("fill", "Fill unassigned", class_="btn-sm btn-outline-secondary me-1 mb-1"),
+               ui.input_action_button("clear", "Clear", class_="btn-sm btn-outline-secondary me-1 mb-1"),
+               ui.output_ui("default_btn")),
+        ui.hr(),
+        ui.input_numeric("base_year", "Index base year", DEFAULT_BASE_YEAR, min=2008, max=2023, step=1),
+        ui.input_switch("weighted", "Population-weight the regions", value=False),
+        ui.input_select("pop_source", "Population source", POP_SOURCES, selected="atlas_total"),
+        ui.input_select("pop_year", "Population base year", {}),
+        ui.input_switch("forecast_2024", "Include forecast 2024 STI values", value=True),
+        ui.input_radio_buttons("inference", "Inference", INFERENCE, selected="WCB"),
+        ui.input_select("draws", "Bootstrap draws", {"999": "999", "1999": "1,999", "4999": "4,999",
+                                                     "9999": "9,999 (paper)"}, selected="9999"),
+        ui.input_numeric("placebo_reps", "Placebo shuffles per design", 200, min=50, max=1000, step=50),
+        ui.input_slider("eval_years", "Index-performance forecast years", min=2010, max=2024, value=(2017, 2024),
+                        sep=""),
+        ui.input_task_button("run", "Compute index", label_busy="Computing...", class_="btn-primary"),
+        ui.output_ui("stale"),
+        width=340, open="always",
+    )
+    main = ui.div(
+        ui.output_ui("header"),
+        ui.navset_card_underline(
+            ui.nav_panel("Regions", output_plotly("region_map", click_input="map_click"), ui.output_ui("region_info")),
+            ui.nav_panel("Trends", ui.output_ui("status1"), output_plotly("trends"), ui.output_ui("trends_note"),
+                         ui.output_ui("table1")),
+            ui.nav_panel(
+                "Regressions", ui.output_ui("status2"),
+                ui.div(ui.input_radio_buttons("reg_view", None, {"slopes": "Slopes and intervals",
+                                                                 "scatter": "County scatter"}, inline=True),
+                       ui.panel_conditional("input.reg_view === 'scatter'",
+                                            ui.input_radio_buttons("scatter_hiv", None,
+                                                                   {"hiv_prevalence": "HIV prevalence",
+                                                                    "hiv_diagnoses": "HIV diagnoses"}, inline=True),
+                                            class_="border-start ps-4"),
+                       class_="d-flex gap-4 flex-wrap mt-2"),
+                ui.panel_conditional("input.reg_view === 'slopes'", output_plotly("coefs")),
+                ui.panel_conditional("input.reg_view === 'scatter'", output_plotly("scatter"),
+                                     ui.output_ui("scatter_note")),
+                ui.output_data_frame("table2"), ui.output_ui("method_note"), ui.output_ui("robust")),
+            ui.nav_panel("Levels & map", ui.output_ui("status3"), ui.output_ui("table3"),
+                         ui.layout_columns(ui.input_select("map_measure", "Measure", MAP_MEASURES),
+                                           ui.input_slider("map_year", "Year", min=2008, max=2024, value=2023, sep="",
+                                                           animate=YEAR_PLAY),
+                                           ui.input_radio_buttons("map_base", "Index", {"w": "Own region's base",
+                                                                                        "w_state": "Statewide base"},
+                                                                  inline=True), col_widths=(3, 5, 4)),
+                         output_plotly("index_map")),
+            ui.nav_panel("Index performance", ui.output_ui("status4"), ui.output_ui("pc_summary"),
+                         output_plotly("pc_fig"), ui.output_ui("pc_table")),
+            ui.nav_panel("Report",
+                         md_caption("The PDF reproduces the STI Index workup for this state and region assignment: "
+                                    "summary, definitions, base rates, trends, regressions (CR2 / WCB), county "
+                                    "scatter, statewide levels, the 2024 cross-section, index performance (weighted "
+                                    "vs unweighted), suppression, limits, map, appendix tables and the complete "
+                                    "configuration record; the mathematical appendix is optional. **Report Assets** "
+                                    "is the same report as Quarto source (report.qmd, rendered with Typst) with every "
+                                    "figure (PNG) and the numbers behind every table (CSV), drawn by tinytable in R, "
+                                    "to rebuild it by hand from the results."),
+                         ui.input_checkbox("appendix", "Include the mathematical appendix", value=True),
+                         ui.div(ui.download_button("report", "Build PDF report", class_="btn-primary"),
+                                ui.download_button("assets", "Report Assets (.zip)"),
+                                class_="d-flex gap-2 flex-wrap"),
+                         ui.output_ui("report_note"),
+                         ui.hr(),
+                         ui.h6("Reproduction code"),
+                         md_caption("Standalone scripts that rebuild this report's tables, figures and results from "
+                                    "the parquet files, outside the app, natively in Python and in R. Each script "
+                                    "carries the report's configuration hash. Send them with parquet_data.zip, the "
+                                    "data bundle the scripts read; it also holds the restricted PS21-2102 extracts, "
+                                    "marked local-use only in its README (no script reads them)."),
+                         ui.input_checkbox_group("code_langs", None, {"python": "Python", "r": "R"},
+                                                 selected=["python", "r"], inline=True),
+                         ui.div(ui.download_button("code", "Download reproduction code (.zip)"),
+                                ui.download_button("data_zip", "Download parquet_data.zip"),
+                                class_="d-flex gap-2 flex-wrap"),
+                         ),
+            id="ix_tabs"),
+    )
+    return ui.layout_sidebar(controls, main, fillable=False)
+
+
+@module.server
+def panel_server(input, output, session, ctx):
+    assignments = reactive.value({})          # state -> {fips: region}
+    region_names = reactive.value({})         # state -> {region: name}
+
+    @reactive.calc
+    def state() -> str:
+        return ctx.state()
+
+    @reactive.calc
+    def names() -> dict:
+        return data.county_names(state())
+
+    @reactive.calc
+    def counties() -> list[str]:
+        d = data.state_frame(state(), "exclude")
+        have = set(d.loc[d["rate"].notna(), "fips"])
+        return [f for f in data.map_fips(state(), "hiv_prevalence", 2023) if f in have] or sorted(have)
+
+    @reactive.calc
+    def assign() -> dict:
+        a = assignments().get(state())
+        if a is None:
+            a, nm = starting_assignment(state())
+            return a
+        return a
+
+    @reactive.effect
+    def _init_state():
+        # Depends on the state only. Reading assignments() reactively here made the effect re-run after its own
+        # assignments.set(), by which time _names_changed had stored the empty initial inputs, so the second run
+        # pushed blank names back to the browser.
+        st = state()
+        with reactive.isolate():
+            known = st in assignments()
+        if not known:
+            a, nm = starting_assignment(st)
+            d = dict(assignments())
+            d[st] = a
+            assignments.set(d)
+            n = dict(region_names())
+            n[st] = nm
+            region_names.set(n)
+        with reactive.isolate():
+            nm = region_names().get(st, {})
+        for r in REGIONS:
+            ui.update_text(f"name_{r}", value=nm.get(r, ""))
+
+    def set_assign(a: dict):
+        d = dict(assignments())
+        d[state()] = dict(a)
+        assignments.set(d)
+
+    @reactive.effect
+    @reactive.event(input.name_R1, input.name_R2, input.name_R3, input.name_R4, ignore_init=True)
+    def _names_changed():
+        # ignore_init: the first values are the empty placeholders, not the user's names.
+        nm = {r: (input[f"name_{r}"]() or "").strip() for r in REGIONS}
+        with reactive.isolate():
+            d = dict(region_names())
+            if d.get(state()) != nm:
+                d[state()] = nm
+                region_names.set(d)
+
+    @reactive.effect
+    @reactive.event(input.map_click)
+    def _click():
+        loc = (input.map_click() or {}).get("location")
+        if not loc or loc not in names():
+            return
+        a = dict(assign())
+        if input.paint() == "none":
+            a.pop(loc, None)
+        else:
+            a[loc] = input.paint()
+        set_assign(a)
+
+    @reactive.effect
+    @reactive.event(input.auto_k)
+    def _k():
+        set_assign(auto_regions(state(), counties(), "kmeans"))
+
+    @reactive.effect
+    @reactive.event(input.auto_q)
+    def _q():
+        set_assign(auto_regions(state(), counties(), "quadrants"))
+
+    @reactive.effect
+    @reactive.event(input.fill)
+    def _fill():
+        a = dict(assign())
+        target = input.paint() if input.paint() != "none" else "R1"
+        for f in counties():
+            a.setdefault(f, target)
+        set_assign(a)
+
+    @reactive.effect
+    @reactive.event(input.clear)
+    def _clear():
+        set_assign({})
+
+    @render.ui
+    def default_btn():
+        if state() in data.default_regions():
+            return ui.input_action_button("load_default", "Paper regions (v2)",
+                                          class_="btn-sm btn-outline-primary me-1 mb-1")
+        return None
+
+    @reactive.effect
+    @reactive.event(input.load_default)
+    def _default():
+        a, nm = starting_assignment(state())
+        set_assign(a)
+        for r in REGIONS:
+            ui.update_text(f"name_{r}", value=nm.get(r, ""))
+
+    @reactive.effect
+    def _pop_years():
+        src = input.pop_source()
+        p = data.population()
+        yrs = sorted(p.loc[(p["state"] == state()) & (p["source"] == src), "year"].unique())
+        with reactive.isolate():
+            by = input.base_year()
+        default = min(yrs, key=lambda y: abs(y - (by or DEFAULT_BASE_YEAR))) if yrs else None
+        ui.update_select("pop_year", choices={str(y): str(y) for y in yrs}, selected=str(default) if default else None)
+
+    # ---- configuration -------------------------------------------------------------------------------------------
+    @reactive.calc
+    def cfg() -> si.IndexConfig | None:
+        a = assign()
+        if not a:
+            return None
+        nm = region_names().get(state(), {})
+        py = input.pop_year()
+        return si.IndexConfig(
+            state=state(), assignment=tuple(sorted(a.items())),
+            region_names=tuple((r, nm.get(r, "")) for r in REGIONS),
+            base_year=int(input.base_year() or DEFAULT_BASE_YEAR), weighted=bool(input.weighted()),
+            pop_source=input.pop_source(), pop_year=int(py) if py else None, mode=ctx.mode(),
+            forecast_2024=bool(input.forecast_2024()), inference=input.inference(),
+            eval_years=tuple(int(x) for x in input.eval_years()), wcb_draws=int(input.draws()),
+            placebo_reps=int(input.placebo_reps() or 200))
+
+    # A run belongs to the state it was launched in. Switching state clears it (D-38): nothing from another state is
+    # shown, reported or exported, and a run still computing when the state changes is discarded when it finishes.
+    run_epoch = reactive.value(0)
+
+    @reactive.effect
+    @reactive.event(state, ignore_init=True)
+    def _clear_on_state_change():
+        run_epoch.set(run_epoch() + 1)
+
+    @ui.bind_task_button(button_id="run")
+    @reactive.extended_task
+    async def task(c: si.IndexConfig, epoch: int):
+        def work():
+            try:
+                return {**pipeline.run_index(c), "epoch": epoch}
+            except pipeline.RunError as exc:  # a data limitation, explained in plain words
+                return {"cfg": c, "error": str(exc), "epoch": epoch}
+            except Exception as exc:          # surfaced in the status line
+                return {"cfg": c, "error": f"{type(exc).__name__}: {exc}", "epoch": epoch}
+        return await asyncio.to_thread(work)
+
+    def finished() -> dict | None:
+        """The last finished run, or None when there is none for the current state."""
+        if task.status() != "success":
+            return None
+        r = task.result()
+        return r if r.get("epoch") == run_epoch() and r["cfg"].state == state() else None
+
+    @reactive.effect
+    @reactive.event(input.run)
+    def _run():
+        c = cfg()
+        if c is None:
+            ui.notification_show("Assign counties to at least one region first.", type="warning")
+            return
+        if len(c.regions) < 1:
+            return
+        task(c, run_epoch())
+
+    @reactive.calc
+    def result():
+        r = finished()
+        req(r is not None and "error" not in r)
+        return r
+
+    @render.ui
+    def stale():
+        if task.status() == "running":
+            return caption("Computing the indexes, regressions and bootstrap…")
+        r = finished()
+        if r is not None:
+            if "error" in r:
+                return alert(r["error"], "danger")
+            if r["cfg"] != cfg():
+                return alert("Settings or regions changed since the last run: press **Compute index**.", "warning")
+        return None
+
+    def need_result():
+        if finished() is None:
+            return alert("Paint the regions, set the options at left and press **Compute index**.", "info")
+        return None
+
+    @render.ui
+    def status1():
+        return need_result()
+
+    @render.ui
+    def status2():
+        return need_result()
+
+    @render.ui
+    def status3():
+        return need_result()
+
+    @render.ui
+    def status4():
+        return need_result()
+
+    # ---- header and regions --------------------------------------------------------------------------------------
+    @render.ui
+    def header():
+        c = cfg()
+        n = len(assign())
+        return TagList(ui.h4(f"{STATE_NAMES[state()]}: STI and HIV indexes by region", class_="mt-2"),
+                       md_caption(f"{n} of {len(counties())} counties assigned. Base year "
+                                  f"{input.base_year()}; {'population-weighted' if input.weighted() else 'unweighted'}"
+                                  f"; suppression: {ctx.mode_label()}." if c else "No counties assigned yet."))
+
+    @render_plotly
+    def region_map():
+        st = state()
+        a = assign()
+        nm = region_names().get(st, {})
+        fips = data.map_fips(st, "hiv_prevalence", 2023)
+        cats = pd.Series({f: a.get(f, "none") for f in fips})
+        colors = {**REGION_COLORS, "none": UNASSIGNED_COLOR}
+        labels = {r: f"{r} {nm.get(r, '')}".strip() for r in REGIONS} | {"none": "not assigned"}
+        hover = pd.Series({f: f"<b>{names().get(f, f)}</b> ({f})<br>{labels[cats[f]]}" for f in fips})
+        fig = figures.county_map(st, fips, categories=cats, colors=colors, labels=labels, hover=hover,
+                                 uirevision=f"ix-{st}")
+        return fig, MAP_CONFIG
+
+    @render.ui
+    def region_info():
+        a = assign()
+        st = state()
+        nm = region_names().get(st, {})
+        p = data.population()
+        p = p[(p["state"] == st) & (p["source"] == "atlas_total")]
+        p = p[p["year"] == p["year"].max()].set_index("fips")["population"]
+        rows = []
+        for r in REGIONS:
+            fl = [f for f, rr in a.items() if rr == r]
+            rows.append({"Region": f"{r} {nm.get(r, '')}".strip(), "Counties": len(fl),
+                         "Population (latest)": f"{p.reindex(fl).sum():,.0f}",
+                         "EHE counties": sum(f in set(data.ehe_fips(st)) for f in fl)})
+        warn = []
+        small = [r["Region"] for r in rows if 0 < r["Counties"] < 2]
+        if small:
+            warn.append(alert(f"{', '.join(small)} has a single county: no between-county variation, no year fixed "
+                              "effects and no clustered interval for it.", "warning"))
+        empty = [r["Region"] for r in rows if r["Counties"] == 0]
+        if empty and len(empty) < 4:
+            warn.append(caption(f"Empty: {', '.join(empty)} (it is left out)."))
+        un = len([f for f in counties() if f not in a])
+        return TagList(html_table(pd.DataFrame(rows)), *warn,
+                       caption(f"{un} counties not assigned (excluded from every regional statistic)."
+                               " Starting assignment: " + ("Paper STI Index v2 regions." if st in
+                                                           data.default_regions() else
+                                                           "four clusters of county centroids, north to south.")))
+
+    # ---- results --------------------------------------------------------------------------------------------------
+    @render_plotly
+    def trends():
+        r = result()
+        return figures.trends_fig(r["res"]["region_index"], r["cfg"]), CHART_CONFIG
+
+    @render.ui
+    def trends_note():
+        r = result()
+        res, c = r["res"], r["cfg"]
+        none = [f"{LABEL[j]} in {', '.join(c.region_label(x) for x in si.no_index_regions(res['region_index'], c, j))}"
+                for j in ("chlamydia", "gonorrhea", "syphilis", "hiv_diagnoses", "hiv_prevalence")
+                if si.no_index_regions(res["region_index"], c, j)]
+        return caption("Log scale. Solid lines join reported years (dots); dashed segments in the same colour bridge "
+                       "years with no regional index, or an index of 0, which a log axis cannot show; dotted segments "
+                       "lead to hollow circles, the 2024 STI forecasts."
+                       + (f" No index at all for {'; '.join(none)}." if none else ""))
+
+    @render.ui
+    def table1():
+        r = result()
+        c = r["cfg"]
+        zb = r["res"].get("zero_base_note")
+        return TagList(ui.h6(f"Table 1: {c.base_year} base rates per 100,000 "
+                             f"({'population-weighted' if c.weighted else 'unweighted county'} mean)", class_="mt-3"),
+                       alert(zb, "warning") if zb else None,
+                       html_table(si.table1(r["res"])),
+                       caption("Parentheses: counties with an observed rate where some are suppressed. "
+                               + " ".join(r["res"]["weight_notes"]) if c.weighted else
+                               "Parentheses: counties with an observed rate where some are suppressed."))
+
+    @render_plotly
+    def coefs():
+        r = result()
+        return figures.coef_fig(r["res"]), CHART_CONFIG
+
+    @render_plotly
+    def scatter():
+        r = result()
+        return figures.scatter_fig(r["res"], input.scatter_hiv()), CHART_CONFIG
+
+    @render.ui
+    def scatter_note():
+        res = result()["res"]
+        hiv = input.scatter_hiv()
+        gone = [x for x in res["cfg"].regions if x not in si.scatter_regions(res, hiv)]
+        wtd = res["cfg"].weighted
+        return caption("Each point is a county in one year, both indexes as differences from the region's "
+                       + ("population-weighted " if wtd else "") + "mean that year (the year fixed effects taken "
+                       "out), so the black line through the origin is the regression slope. "
+                       + ("Point size is the county's population weight, which is why large counties pull the line. "
+                          if wtd else "") + "Hollow points: 2024 (STI value forecast). Hover for the county."
+                       + (" " + si.unavailable_note(res, hiv, gone) + " Those columns are left out." if gone else ""))
+
+    @render.data_frame
+    def table2():
+        r = result()
+        t = si.table2(r["res"])
+        return render.DataGrid(t, width="100%")
+
+    @render.ui
+    def method_note():
+        r = result()
+        res = r["res"]
+        txt = (f"OLS{' (WLS, population weights)' if r['cfg'].weighted else ''} with year fixed effects, "
+               f"{res['main_sample']}; 95% intervals by {res['method']}, clustered by county; R² is partial.")
+        if res.get("choice"):
+            ch = res["choice"]
+            txt += (f" Placebo test chose {res['method']}: mean false-positive rate WCB "
+                    f"{100 * ch['rej_wcb_mean']:.1f}%, CR2 {100 * ch['rej_cr2_mean']:.1f}% (target 5%).")
+        miss = si.missing_note(res)
+        return TagList(alert("Empty grey circles at 0 mark designs with no estimate. " + miss, "warning") if miss
+                       else None, caption(txt))
+
+    @render.ui
+    def robust():
+        r = result()
+        rb = r["res"]["robustness"].copy()
+        if rb.empty:
+            return None
+        rb["hiv"], rb["sti"] = rb["hiv"].map(LABEL), rb["sti"].map(LABEL)
+        rb = rb.rename(columns={"hiv": "HIV", "sti": "STI", "region": "Region", "slope": "Slope",
+                                "slope_no_fe": "No FE", "slope_county_fe": "County FE", "loo_min": "LOO min",
+                                "loo_max": "LOO max", "loo_county": "Most influential"})
+        return TagList(ui.h6("Robustness: other specifications and leave-one-county-out", class_="mt-3"),
+                       ui.div(html_table(rb), class_="stif-scroll"))
+
+    @render.ui
+    def table3():
+        r = result()
+        t = si.table3(r["res"])
+        for c in t.columns[2:]:
+            t[c] = t[c].map(lambda v: "—" if pd.isna(v) else f"{v:.2f}")
+        return TagList(ui.h6(f"Statewide-base index ({r['cfg'].base_year} mean across the state's counties = 1)",
+                             class_="mt-2"), html_table(t))
+
+    @render_plotly
+    def index_map():
+        r = result()
+        res = r["res"]
+        ci = res["county_index"]
+        j, yr, col = input.map_measure(), int(input.map_year()), input.map_base()
+        st = r["cfg"].state
+        fips = data.map_fips(st, j, yr)
+        d = ci[(ci["disease"] == j) & (ci["year"] >= 2008)]
+        import plotly.graph_objects as go
+        fig = go.Figure()
+        gj = data.counties_geojson((st,))
+        nm = names()
+        shown = set()
+        lo_all, hi_all = d[col].min(), d[col].quantile(0.95)
+        for i, (reg, g) in enumerate(d.groupby("region")):
+            gy = g[(g["year"] == yr) & g[col].notna()]
+            if gy.empty:
+                continue
+            lo, hi = (lo_all, hi_all) if col == "w_state" else (g[col].min(), g[col].quantile(0.95))
+            shown |= set(gy["fips"])
+            fig.add_trace(go.Choroplethmap(
+                geojson=gj, locations=gy["fips"], z=gy[col], zmin=lo, zmax=hi,
+                colorscale=[[k / 4, c] for k, c in enumerate(REGION_RAMPS[reg])],
+                marker=dict(line=dict(color="white", width=0.5)),
+                text=[f"<b>{nm.get(f, f)}</b><br>{reg}<br>rate {rt:,.1f}{' (forecast)' if e else ''}<br>"
+                      f"index (own base) {w:.2f}<br>index (statewide base) {ws:.2f}" for f, rt, e, w, ws in
+                      zip(gy["fips"], gy["rate"], gy["is_estimate"], gy["w"], gy["w_state"])],
+                hoverinfo="text", colorbar=dict(title=dict(text=reg), x=1.0 + 0.0, y=0.88 - i * 0.25, len=0.2,
+                                                thickness=10, tickformat=".2f")))
+        rest = [f for f in fips if f not in shown]
+        if rest:
+            fig.add_trace(go.Choroplethmap(geojson=gj, locations=rest, z=[0] * len(rest),
+                                           colorscale=[[0, "#b9b8b1"], [1, "#b9b8b1"]], showscale=False,
+                                           marker=dict(line=dict(color="#333", width=0.8)),
+                                           text=[f"{nm.get(f, f)}: no value / not assigned" for f in rest],
+                                           hoverinfo="text"))
+        figures._map_layout(fig, st, 560, f"ixmap-{st}", legend=False)
+        return fig, MAP_CONFIG
+
+    @render.ui
+    def pc_summary():
+        r = result()
+        pc = r["pc"]
+        if pc.empty:
+            return alert("No design had enough county-years for the predictive check.", "warning")
+        sk = pc.groupby("weighting")["skill"].median()
+        piv = pc.pivot_table(index=["hiv", "sti", "region"], columns="weighting", values="skill").dropna()
+        better = int((piv.get("population-weighted", 0) > piv.get("unweighted", 0)).sum()) if len(piv) else 0
+        return TagList(
+            ui.div(metric("Median skill, unweighted", f"{sk.get('unweighted', np.nan):+.3f}"),
+                   metric("Median skill, weighted", f"{sk.get('population-weighted', np.nan):+.3f}"),
+                   metric("Designs improved by weighting", f"{better} of {len(piv)}")),
+            caption(f"Each county's HIV rate in {r['cfg'].eval_years[0]}-{r['cfg'].eval_years[1]} is predicted from its "
+                    "lagged HIV and STI indexes (coefficients from earlier years only) and compared with persistence; "
+                    "skill = 1 - RMSE/RMSE(persistence) on the rate scale. Both weighting configurations are always "
+                    "computed, whichever the toggle shows elsewhere."))
+
+    @render_plotly
+    def pc_fig():
+        r = result()
+        req(len(r["pc"]))
+        return figures.predictive_fig(r["pc"], r["cfg"]), CHART_CONFIG
+
+    @render.ui
+    def pc_table():
+        r = result()
+        pc = r["pc"]
+        req(len(pc))
+        t = pc.assign(hiv=pc["hiv"].map(LABEL), sti=pc["sti"].map(LABEL)).rename(
+            columns={"weighting": "Weighting", "region": "Region", "hiv": "HIV", "sti": "STI", "n": "County-years",
+                     "rmse_model": "RMSE model", "rmse_naive": "RMSE naive", "skill": "Skill"})
+        return ui.div(html_table(t, digits=3), class_="stif-scroll")
+
+    # ---- report -------------------------------------------------------------------------------------------------------
+    @render.download_button(filename=lambda: f"stif_index_{state()}_base{input.base_year()}.pdf",
+                     media_type="application/pdf")
+    def report():
+        r = result()
+        pdf, rec = pipeline.index_pdf(r, author=ctx.author(), appendix=input.appendix())
+        ctx.log_changed.set(ctx.log_changed() + 1)
+        ui.notification_show(f"Report archived under reports/ (configuration {rec['config_hash']})", duration=6)
+        yield pdf
+
+    @render.download_button(filename=lambda: f"stif_report_assets_index_{state()}_base{input.base_year()}.zip",
+                            media_type="application/zip")
+    def assets():
+        zbytes, _ = pipeline.index_assets(result(), author=ctx.author(), appendix=input.appendix())
+        yield zbytes
+
+    @render.download_button(filename=lambda: f"stif_code_index_{state()}_base{input.base_year()}.zip",
+                            media_type="application/zip")
+    def code():
+        zbytes, _ = pipeline.index_code(result(), list(input.code_langs() or ("python", "r")))
+        yield zbytes
+
+    @render.download_button(filename="parquet_data.zip", media_type="application/zip")
+    def data_zip():
+        yield codegen.data_zip()
+
+    @render.ui
+    def report_note():
+        r = finished()
+        if r is None:
+            return alert("Compute the index first; the report describes the finished run.", "info")
+        if "error" in r:
+            return alert(r["error"], "danger")
+        if r["cfg"] != cfg():
+            return alert("The settings changed after the last run; the report will describe the last run, not the "
+                         "current settings. Press Compute index to update it.", "warning")
+        return caption("Building takes 10-30 seconds (figures and tables are rendered at print resolution).")
+
+    return cfg
+
+
+# =====================================================================================================================
+# Starting assignments
+# =====================================================================================================================
+def starting_assignment(state: str) -> tuple[dict, dict]:
+    dr = data.default_regions().get(state)
+    if dr:
+        return dict(dr["assignment"]), dict(dr["names"])
+    d = data.state_frame(state, "exclude")
+    have = set(d.loc[d["rate"].notna(), "fips"])
+    fips = [f for f in data.map_fips(state, "hiv_prevalence", 2023) if f in have] or sorted(have)
+    return auto_regions(state, fips, "kmeans"), {}
+
+
+def auto_regions(state: str, fips: list[str], how: str) -> dict:
+    """Four geographic regions from county centroids, numbered north to south (R1 northernmost)."""
+    info = data.county_info().drop_duplicates("fips").set_index("fips").reindex(fips).dropna(subset=["lon"])
+    if info.empty:
+        return {}
+    k = min(4, len(info))
+    lat0 = info["lat"].mean()
+    X = np.column_stack([info["lon"] * np.cos(np.radians(lat0)), info["lat"]])
+    if how == "quadrants":
+        lab = (X[:, 1] < np.median(X[:, 1])).astype(int) * 2 + (X[:, 0] >= np.median(X[:, 0])).astype(int)
+    else:
+        from sklearn.cluster import KMeans
+        lab = KMeans(n_clusters=k, n_init=10, random_state=0).fit_predict(X)
+    order = pd.Series(X[:, 1]).groupby(lab).mean().sort_values(ascending=False).index.tolist()
+    rank = {c: REGIONS[i] for i, c in enumerate(order)}
+    return {f: rank[l] for f, l in zip(info.index, lab)}

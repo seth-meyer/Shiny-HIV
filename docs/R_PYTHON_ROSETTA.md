@@ -1,0 +1,97 @@
+# R ↔ Python Rosetta for stif-app
+
+Each row: what the Python in this project does, and the R you would write for the same step.
+
+## Data
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Read a parquet | `pd.read_parquet(path)` | `arrow::read_parquet(path)` |
+| Cache a loader | `@functools.lru_cache` | `memoise::memoise(f)` |
+| Lag within county | `g.groupby("fips")["z"].shift(k)` | `dplyr::group_by(fips) \|> mutate(z_k = dplyr::lag(z, k))` |
+| Complete grid | `pd.MultiIndex.from_product([fips, years])` + `reindex` | `tidyr::complete(fips, year)` |
+| Implied denominator | `1e5 * cases / rate` then `groupby(...).median()` | `mutate(pop = 1e5 * cases / rate) \|> summarise(median(pop))` |
+| Log-linear interpolation | `np.interp(years, obs_years, np.log(pop))` then `np.exp` | `exp(approx(obs_years, log(pop), xout = years, rule = 2)$y)` |
+| Status category | `pd.Categorical(..., categories=STATUSES)` | `factor(x, levels = STATUSES)` |
+| Status runs | `(s != s.shift()).cumsum()` then `groupby(...).cumcount() + 1` | `data.table::rleid(s)` then `seq_along` by run |
+
+## Forecasting
+
+| Step | Python | R |
+|---|---|---|
+| Ridge / LASSO / elastic net | `sklearn.linear_model.Ridge`, `LassoCV`, `ElasticNetCV` | `glmnet::glmnet(alpha = 0 / 1 / a)`, `cv.glmnet` |
+| Year-blocked CV folds | `GroupKFold` / fold ids by year | `cv.glmnet(..., foldid = year_group)` |
+| Median imputation + indicator | `SimpleImputer(strategy="median", add_indicator=True)` | `recipes::step_impute_median()` + `step_indicate_na()` |
+| Centred interactions | `Prep` transformer: centre, multiply | `recipes::step_center()` + `step_interact(~ a:b)` |
+| Standardise | `StandardScaler` | `recipes::step_normalize()` |
+| Ridge path by SVD (HW5) | `U, s, Vt = np.linalg.svd(X)`; coefficients for every alpha at once | `svd(X)`; `V %*% diag(s / (s^2 + lambda)) %*% t(U) %*% y` |
+| Quantile intervals by size bin | `np.quantile(resid[bin == q], [.025, .975])` | `quantile(resid[bin == q], c(.025, .975))` |
+
+## Spatial
+
+| Step | Python | R |
+|---|---|---|
+| Contiguity neighbours | `adjacency.parquet` edges | `spdep::poly2nb(queen = TRUE)` |
+| k-nearest / distance band | haversine distance matrix between centroids (`spatial._haversine`), then the k smallest or those within the band | `spdep::knn2nb(knearneigh(coords, k, longlat = TRUE))` |
+| Row-standardised W | `W / W.sum(axis=1)` over observed neighbours | `spdep::nb2listw(nb, style = "W", zero.policy = TRUE)` |
+| Spatial lag | `spatial.spatial_lag(values, edges)` | `spdep::lag.listw(lw, x)` |
+| Global Moran's I | `spatial.morans_i(z, W, permutations)` | `spdep::moran.mc(x, lw, nsim)` |
+| Local Moran (LISA) | `spatial.local_morans(...)` (conditional permutation) | `spdep::localmoran_perm(x, lw, nsim)` |
+
+## Index and inference
+
+| Step | Python | R |
+|---|---|---|
+| Regional base and index | `groupby(["region","disease"])`, `w = rate / base` | `group_by(region, disease) \|> mutate(w = rate / mean(rate[year == b]))` |
+| Weighted mean | `np.average(x, weights=P)` | `weighted.mean(x, P)` |
+| Year FE by FWL | `inference.demean(m, year, w)` | `fixest::feols(y ~ x \| year, weights = ~w)` |
+| CR2 + Satterthwaite | `inference.cr2_inference(d)` | `clubSandwich::coef_test(fit, vcov = "CR2", cluster = county)` |
+| Wild cluster bootstrap (Webb) | `inference.wcb_inference(d, B, rng)` (closed form) | `fwildclusterboot::boottest(fit, param = "x", B = 9999, type = "webb")` |
+| Test-inversion CI | `scipy.optimize.brentq` on the p-value | `boottest(...)$conf_int` |
+| OLS forecast of 2024 STI | `np.linalg.lstsq` of rate on lag rate + prediction interval | `predict(lm(rate ~ lag), interval = "prediction")` |
+
+## App and reports
+
+| Step | Python | R |
+|---|---|---|
+| App | Shiny for Python Core: `ui.page_navbar`, `@module.ui/@module.server` | `shiny::navbarPage`, `moduleServer` |
+| Reactive value / calc / effect | `reactive.value`, `@reactive.calc`, `@reactive.effect` | `reactiveVal`, `reactive()`, `observe()` |
+| Event-only effect | `@reactive.event(input.x)` | `observeEvent(input$x, ...)` / `bindEvent` |
+| Long task off the main loop | `@ui.bind_task_button` + `@reactive.extended_task` | `ExtendedTask$new()` + `bslib::bind_task_button` |
+| Download | `@render.download_button` | `downloadHandler()` |
+| Map | plotly `choroplethmap` (`white-bg`) | `plotly::plot_ly(type = "choroplethmapbox")` or `leaflet` |
+| PDF | reportlab + matplotlib figures | `rmarkdown::render(output_format = "pdf_document")` |
+| Equation images | matplotlib mathtext | `latex2exp::TeX()` / LaTeX |
+| Environment | `uv sync` from `uv.lock` | `renv::restore()` from `renv.lock` |
+| Tests | `pytest` | `testthat::test_dir("tests")` |
+
+## Reproduction scripts (stif/repro/: the pairs written side by side)
+
+| Step | Python template | R template |
+|---|---|---|
+| Read parquet | `pd.read_parquet(p)` | `arrow::read_parquet(p)` (or `nanoparquet`; hook `stif_read_parquet`) |
+| Lag within county | `df.groupby("fips")["rate"].shift(1)` | `ave(rate, fips, FUN = function(v) c(NA, head(v, -1)))` |
+| Median impute + missing indicators | `SimpleImputer(strategy="median", add_indicator=True)` | column medians, `1 * is.na(X)`; an all-missing column is dropped, its indicator kept |
+| Standardise (population sd) | `StandardScaler()` | `sweep(Z, 2, colMeans(Z)) / sqrt(colMeans(Zc^2))`, sd 0 → 1 |
+| Ridge | `Ridge(alpha)` | `solve(crossprod(Xc) + alpha * diag(p), crossprod(Xc, y - mean(y)))` |
+| Ridge CV by SVD | `RidgeCV`-style loop over folds | `svd()` per fold, `d / (d^2 + alpha)` |
+| LASSO / elastic net | `LassoCV`, `ElasticNetCV(l1_ratio, alphas)` | `glmnet(X, (y - m)/s, alpha = (r/s)/(r/s + 1 - r), lambda = a (r/s + 1 - r), standardize = FALSE)`, `beta = s * gamma` |
+| Year-blocked folds | `GroupKFold` order written out (`year_folds`) | same greedy rule: largest year first, to the lightest fold |
+| Quantile (type 7) | `np.quantile(v, q)` | `quantile(v, q, type = 7)` |
+| Seeded draws | `np.random.default_rng(seed)` | `set.seed(seed)` (different stream: same distribution) |
+| Root of a p-value curve | `scipy.optimize.brentq` | `uniroot()` |
+| Write a config literal | `py_literal(v)` (`{...}`) | `r_literal(v)` (`list(...)`, `c(...)`) |
+
+## Report Assets and figure rules (v1.2)
+
+| Step | Python | R |
+|---|---|---|
+| Break a line at missing / zero years | `np.where(ok, y, np.nan)` then `plt.plot` | `v[!ok] <- NA`; `geom_line(na.rm = TRUE)` keeps interior gaps |
+| Dashed bridge over a gap (D-42) | `ax.plot([x0, x1], [y0, y1], ls="--")` | `geom_segment(..., linetype = "dashed")` |
+| Solid line only within runs of reported years | `ax.plot(years, np.where(ok, v, np.nan))` (NaN breaks the line) | `geom_line(aes(group = run))`, `run <- cumsum(c(TRUE, diff(year) != 1))` |
+| Empty grey circle at 0 | `ax.plot(0, y, "o", mfc="none", mec="#9a9890")` | `geom_point(shape = 1, colour = "#9a9890")` |
+| Dumbbell (two dots joined) | `ax.plot([a, b], [y, y])` under `ax.scatter` | `geom_line(aes(group = design))` under `geom_point()` |
+| Table as numbers + display rule | `tables.NumTable(data, cols).display()` | `stif_ci()`, `stif_count()`, ... in `tables/_stif_tables.R`, then `tinytable::tt(out)` |
+| Table to Markdown | `assets.md_table(df)` | `knitr::kable(df, "pipe")` |
+| Render the report source (Typst) | `quarto render report.qmd` | `quarto::quarto_render("report.qmd")` |
+| Slider play button | `ui.input_slider(..., animate=ui.AnimationOptions(interval=5000, loop=True))` | `sliderInput(..., animate = animationOptions(5000, loop = TRUE))` |

@@ -1,0 +1,194 @@
+"""Headless runs: the exact code path the app's Run buttons use, callable without a browser.
+
+The Forecasts and STI Index tabs call `run_forecast` / `run_index` inside their ExtendedTasks, and
+`scripts/make_report.py` and the tests call the same functions, so a PDF built from the command line is the PDF the
+app would have built for the same configuration (same configuration hash).
+
+# R: think of this file as the `targets` pipeline behind the Shiny app: pure functions, no reactivity.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from . import assets, codegen, data
+from . import forecast as fc
+from . import records, reports
+from . import sti_index as si
+from .config import HIV_MEASURES, LABEL, POOLS, STATE_NAMES, STIS
+
+
+class RunError(RuntimeError):
+    """A configuration that cannot be fitted (too few counties or years). The message is shown to the user."""
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Forecasts
+# ---------------------------------------------------------------------------------------------------------------------
+def run_forecast(state: str, spec: fc.Spec, models: tuple[str, ...], pool_mode: str = "state",
+                 basket: tuple[str, ...] = ()) -> dict:
+    """Rolling-origin back-test plus final forecast for every model, and the spatial diagnostics.
+
+    # R: purrr::map(models, ~ rolling_forecast(pool, spec, .x)) |> combine_forecasts()
+    """
+    pool = fc.pool_counties(state, pool_mode, tuple(basket), spec)
+    what = f"{LABEL[spec.target]} data in {STATE_NAMES.get(state, state)}"
+    if len(pool) < 2:
+        hint = (" Choose 'State + out-of-state neighbours' to train on the bordering counties too."
+                if pool_mode != "state_ring" else "")
+        raise RunError(f"The training pool has fewer than two counties with {what}.{hint}")
+    parts = [fc.rolling_forecast(tuple(pool), spec, m) for m in models]
+    bt = fc.combine_forecasts(parts)
+    if bt["first_forecast"] is None:
+        raise RunError(f"Too few years of {what} to back-test: the model needs {spec.lags} lagged years plus at least "
+                       "one training year before the first forecast.")
+    actual = fc.actuals(pool, spec.target, spec.mode)
+    mr = fc.moran_by_year(pool, spec.target, spec)
+    rr = fc.residual_moran(bt, pool, models[0], spec)
+    return {"key": (state, spec, tuple(models), pool_mode, tuple(sorted(basket))), "pool": pool, "bt": bt,
+            "actual": actual, "moran": (mr, rr)}
+
+
+def ml_context(run: dict, year_t: int, county: str | None, basket: list[str], ablation=None,
+               ablation_model: str | None = None) -> dict:
+    """The dictionary `reports.ml_report` and `records.ml_record` read (what the Report button assembles)."""
+    state, spec, models, pool_mode, _ = run["key"]
+    models = list(models)
+    pool = set(run["pool"])
+    f = county if county in pool else None
+    table, pick, reason = (fc.summary_table(run["bt"], run["actual"], f, year_t, models) if f else (None, "", ""))
+    a = run["actual"]
+    yr = a[(a["year"] == year_t) & a["rate"].notna()].set_index("fips")["rate"]
+    lisa = fc.lisa(run["pool"], np.log1p(yr), spec) if len(yr) else None
+    return {"state": state, "spec": spec, "models": models, "pool": run["pool"], "pool_mode": pool_mode,
+            "pool_label": POOLS[pool_mode], "basket": [x for x in basket if x in pool],
+            "names": data.county_names(state), "year_t": year_t, "bt": run["bt"], "actual": run["actual"],
+            "table": table, "pick": pick, "reason": reason, "county": f, "moran": run["moran"], "lisa": lisa,
+            "ablation": ablation, "ablation_model": ablation_model}
+
+
+def ml_pdf(ctx: dict, sections: list[str], index_cfg=None, author: str = "Seth Meyer",
+           archive: bool = True, appendix: bool = True) -> tuple[bytes, dict]:
+    rec = {**records.ml_record(ctx, sections, index_cfg), "math_appendix": bool(appendix)}
+    pdf = reports.ml_report(ctx, rec, sections, author=author, appendix=appendix)
+    if archive:
+        reports.archive(pdf, rec)
+    return pdf, rec
+
+
+def ml_assets(ctx: dict, sections: list[str], index_cfg=None, author: str = "Seth Meyer",
+              appendix: bool = True, archive: bool = True) -> tuple[bytes, str]:
+    """Report Assets (stif/assets.py): report.qmd + the PDF's figures and tables, same configuration hash."""
+    rec = {**records.ml_record(ctx, sections, index_cfg), "math_appendix": bool(appendix)}
+    cap = {"pdf": False}
+    reports.ml_report(ctx, rec, sections, author=author, appendix=appendix, capture=cap)
+    zbytes, name = assets.build(cap, rec, rec["report_type"])
+    if archive:
+        reports.archive_extra(zbytes, rec, "assets")
+    return zbytes, name
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# STI Index
+# ---------------------------------------------------------------------------------------------------------------------
+def run_index(cfg: si.IndexConfig) -> dict:
+    """Index, regressions, inference, robustness, the predictive check and the STI forecast back-test."""
+    if not cfg.regions:
+        raise RunError("Assign counties to at least one region first.")
+    res = si.compute(cfg)
+    r = res.get("results")
+    if r is None or len(r) == 0:
+        raise RunError(_no_overlap_message(cfg, res))
+    return {"cfg": cfg, "res": res, "pc": si.predictive_check(cfg), "bt": si.forecast_backtest(cfg.state, cfg.mode)}
+
+
+def _no_overlap_message(cfg: si.IndexConfig, res: dict) -> str:
+    """Why no regression could be run: say which measures have county data, and in which years."""
+    rates = res.get("rates")
+    fips = {f for f, _ in cfg.assignment}
+    have = []
+    if rates is not None and len(rates):
+        r = rates[rates["fips"].isin(fips) & rates["rate"].notna()]
+        for m in (*HIV_MEASURES, *STIS):
+            yrs = r.loc[r["disease"] == m, "year"]
+            have.append(f"{LABEL[m]} {int(yrs.min())}-{int(yrs.max())} ({r.loc[r['disease'] == m, 'fips'].nunique()} "
+                        f"counties)" if len(yrs) else f"{LABEL[m]} none")
+    msg = (f"No county-year in {STATE_NAMES.get(cfg.state, cfg.state)} has both an HIV index and an STI index for "
+           f"base year {cfg.base_year}, so there is nothing to regress. Data in the assigned counties: "
+           + "; ".join(have) + ".")
+    if rates is not None and len(rates):
+        b = rates[rates["fips"].isin(fips) & rates["rate"].notna() & (rates["year"] == cfg.base_year)]
+        if b.empty:
+            msg += f" No assigned county has data in {cfg.base_year}: an index needs a base-year level to divide by."
+    notes = {"AK": " AtlasPlus suppresses every county HIV value in Alaska, and with no published HIV rate there is "
+                   "no 13+ denominator to place the suppression bounds on, so no mode of the toggle can fill them.",
+             "CT": " Connecticut's 2020+ data are on its nine planning regions and earlier data on the eight legacy "
+                   "counties, so no planning region has a pre-2020 base year; try base year 2023."}
+    return msg + notes.get(cfg.state, "")
+
+
+def index_pdf(run: dict, author: str = "Seth Meyer", archive: bool = True,
+              appendix: bool = True) -> tuple[bytes, dict]:
+    rec = {**records.index_record(run["res"], run["pc"]), "math_appendix": bool(appendix)}
+    pdf = reports.index_report(run["res"], run["pc"], run["bt"], rec, author=author, appendix=appendix)
+    if archive:
+        reports.archive(pdf, rec)
+    return pdf, rec
+
+
+def index_assets(run: dict, author: str = "Seth Meyer", appendix: bool = True,
+                 archive: bool = True) -> tuple[bytes, str]:
+    """Report Assets (stif/assets.py): report.qmd + the PDF's figures and tables, same configuration hash."""
+    rec = {**records.index_record(run["res"], run["pc"]), "math_appendix": bool(appendix)}
+    cap = {"pdf": False}
+    reports.index_report(run["res"], run["pc"], run["bt"], rec, author=author, appendix=appendix, capture=cap)
+    zbytes, name = assets.build(cap, rec, rec["report_type"])
+    if archive:
+        reports.archive_extra(zbytes, rec, "assets")
+    return zbytes, name
+
+
+def default_index_config(state: str, **overrides) -> si.IndexConfig:
+    """Paper regions where they exist (California v2), otherwise four k-means clusters ordered north to south."""
+    from .tabs.index_tab import starting_assignment          # pure function; no Shiny session needed
+    a, nm = starting_assignment(state)
+    kw = dict(state=state, assignment=tuple(sorted(a.items())),
+              region_names=tuple((r, nm.get(r, "")) for r in ("R1", "R2", "R3", "R4")))
+    kw.update(overrides)
+    return si.IndexConfig(**kw)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Reproduction code (stif/codegen.py): the same record, so the bundle carries the PDF's configuration hash
+# ---------------------------------------------------------------------------------------------------------------------
+def index_code(run: dict, langs: list[str], archive: bool = True) -> tuple[bytes, str]:
+    rec = records.index_record(run["res"], run["pc"])
+    zbytes, name = codegen.index_bundle(run, rec, langs)
+    if archive:
+        reports.archive_code(zbytes, rec)
+    return zbytes, name
+
+
+def ml_code(ctx: dict, sections: list[str], index_cfg=None, langs=("python", "r"),
+            archive: bool = True) -> tuple[bytes, str]:
+    rec = records.ml_record(ctx, sections, index_cfg)
+    zbytes, name = codegen.forecast_bundle(ctx, rec, list(langs))
+    if archive:
+        reports.archive_code(zbytes, rec)
+    return zbytes, name
+
+
+
+def index_config_from_record(rec: dict, **overrides) -> si.IndexConfig:
+    """Rebuild an index configuration from a report's JSON record (reports/*.json), e.g. to rerun or restyle it."""
+    ra = rec["regional_assignments"]
+    ms = rec.get("model_specifications", {})
+    w = rec.get("weighting", {})
+    kw = dict(state=rec["state"],
+              assignment=tuple(sorted((c["fips"], r) for r, v in ra.items() for c in v["counties"])),
+              region_names=tuple((r, ra.get(r, {}).get("name", "")) for r in ("R1", "R2", "R3", "R4")),
+              base_year=int(rec["index_base_year"]), weighted=bool(w.get("enabled", False)),
+              pop_source=w.get("source", "atlas_total"), pop_year=w.get("pop_year"),
+              mode=rec.get("suppression_mode", "exclude"),
+              inference=ms.get("inference_setting", "WCB"), wcb_draws=int(ms.get("wcb_draws", si.WCB_DRAWS)))
+    kw.update(overrides)
+    return si.IndexConfig(**kw)

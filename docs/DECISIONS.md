@@ -1,0 +1,300 @@
+# Decisions
+
+Dated, numbered judgment calls. A change to any of them gets a new dated entry with its reason; old entries are not
+rewritten. Seth's instructions are quoted where they settled the question.
+
+## Architecture
+
+**D-01 (2026-11-18) One package behind a thin app.** `stif-app.py` only lays out the tabs; every computation lives in
+`stif/` (pure functions, cached) and every tab is a Shiny Core module in `stif/tabs/`. Reason: the instruction to create
+helper files so the app "runs smoothly", testability without a browser, and the HW5 file had grown to one 2,000-line
+script. Long fits run in `ExtendedTask` threads so the rest of the app stays usable.
+
+**D-02 (2026-11-18) Puerto Rico dropped.** The AtlasPlus exports include PR, but the request is "any state", the
+ehe-dashboard excludes PR and the Virgin Islands, and PR has no county adjacency to the states. 50 states + DC remain.
+
+**D-03 (2026-11-18) Observation status is a unit-level variable (Seth's correction; TDA-EHE G0-8 convention).** Every
+county-year-measure carries `obs_status` in {positive, zero, suppressed, not_available}, plus `cases_lo/cases_hi`,
+`prev_status`, `status_changed` and `run_length`; it is shown in the maps, the Data & suppression tab, the PDF reports
+and the tooltips. The sidebar toggle applies to every tab: **exclude** (default; reproduces HW5 and the paper) or
+**include** at the lower bound (1 case), midpoint (2.5) or upper bound (4), always flagged (`is_bound`). Back-tests and
+the predictive check score only published values in every mode.
+
+**D-04 (2026-11-18) STI suppression gets no bounds.** In these exports STI "Data suppressed" is whole-jurisdiction
+non-reporting (Maryland 2021, Connecticut 2022, Kalawao HI), not small counts: there is no interval to impute from, so
+suppressed STI cells stay missing in every mode. The HIV [1, 4] interval comes from AtlasPlus publishing HIV counts as 0
+or ≥ 5.
+
+**D-05 (2026-11-18) Population parquet.** One long table (`fips, state, year, source, population, method`) with four
+sources: AtlasPlus-implied total (2000-2024; default), AtlasPlus-implied 13+ (2008-2024), 2020 Census (PS21-2102
+workbook) and ACS 5-year (2023 only). The implied denominators are the rates' own denominators, so weights and rates
+are consistent by construction; their 2020 totals match the Census to within 0.1% for the median county (tested). ACS
+covers 2023 only because api.census.gov refused the build environment; `--fetch-acs` adds years on the Mac. Methods are
+recorded per row (implied / interpolated / carried / state_share / published).
+
+**D-06 (2026-11-18) Interactions on centred log rates, inside the model pipeline.** Products are formed after median
+imputation and centring at the training means (so a main effect is the effect at the other variable's mean, and the
+products are not collinear with the main effects), then standardised with everything else. Families: own t-1 ×
+each covariate t-1 (HIV × chlamydia / gonorrhea / syphilis when the target is HIV), covariate × covariate t-1, and own
+t-1 × neighbours' own t-1. Only covariates that are included interact, as the request ties the interaction to "whether
+chlamydia, gonorrhea or syphilis is included".
+
+**D-07 (2026-11-18) Connecticut vintage.** CT's 2020+ data are on the nine planning regions (HIV from 2020, STIs from
+2023 in these exports) and earlier STI data on the eight legacy counties. Maps draw whichever geography carries data in
+the selected year; the adjacency file has no legacy counties, so their edges come from the 2021 polygons with a 50 m
+tolerance. No crosswalk between the two geographies is attempted (it would fabricate a series). Consequence: no CT
+planning region has a pre-2020 base year; the app says so and suggests base year 2023.
+
+**D-08 (2026-11-18) Space-time lags only.** Neighbour covariates enter as W·y(t-k) and W·x(t-1), never W·y(t). Every
+regressor is then known at forecast time and there is no simultaneity (a penalised STARX/SLX forecaster, not a SAR
+model). W is row-standardised over the neighbours observed that year, so a suppressed neighbour drops out instead of
+counting as zero; neighbours may lie in other states by default (toggle).
+
+**D-09 (2026-11-18) Neighbour definitions.** Contiguity from the Census adjacency file (shared boundary, not centroid
+distance), k-nearest by great-circle centroid distance (default k = 5), inverse distance within a band (default
+100 km). Global Moran's I uses a permutation p-value (499 draws) and the normal z; LISA uses conditional permutation.
+
+**D-10 (2026-11-18) Training pools.** State (HW5 default), state + out-of-state neighbours (buffer ring, as TDA-EHE D11
+does for topology), or the selected counties only. The pool is recorded in every report.
+
+**D-11 (2026-11-18) Inference defaults.** WCB with 9,999 Webb draws (the paper's setting; 999-4,999 selectable); the
+placebo test that chooses between WCB and CR2 defaults to 200 shuffles × 199 draws per design (the paper used 1,000 ×
+399; that takes minutes per state in an interactive app and can be set in `config.py`). WCB is the default method
+because the regions have few clusters (5-19 counties in California).
+
+**D-12 (2026-11-18) Statewide base over all the state's counties.** `w_state` divides by the base-year mean over every
+county in the state, not only the assigned ones, so the statewide index does not change when the regions are redrawn.
+Unassigned counties are left out of every regional statistic.
+
+**D-13 (2026-11-18) Population weighting uses fixed base-year populations.** When the toggle is on, P_i from one
+chosen source and year (default: the index base year) weights the regional base mean, the regional mean, the
+regressions (WLS) and the predictive check. Fixed weights (Laspeyres-type) keep the weights from moving with the
+outcome. The predictive check always computes both configurations, so every index report answers "does weighting
+improve prediction?" whatever the toggle shows.
+
+**D-14 (2026-11-18) Starting regions.** California starts from the paper's v2 regions (a button restores them).
+Every other state starts from four k-means clusters of county centroids ordered north to south; the user repaints any
+county by clicking. Region names are remembered per state for the session.
+
+**D-15 (2026-11-18) What every report records (Seth's instruction).** State, counties, regional assignments, index
+base year, weighting configuration, model specifications and evaluation period, plus suppression mode, data-file
+times and a configuration hash (SHA-256 of the record, 12 characters) printed in every page footer and the PDF
+metadata. The forecast report records the STI Index's current regional assignment too, marked "recorded for
+completeness; this report does not use it", because the instruction covers every report.
+
+**D-16 (2026-11-18) One source for the methods.** `stif/methods.py` feeds the Methods tab (SVG equations), the
+mathematical appendix of every PDF (PNG equations) and `docs/METHODS.md`, so the three cannot disagree. Equations
+render with matplotlib mathtext, so no LaTeX installation is needed.
+
+**D-17 (2026-11-18) Reports with reportlab.** PDFs are built in Python (reportlab + matplotlib figures, DejaVu fonts
+shipped with matplotlib) rather than Quarto/LaTeX, so a report builds in seconds on any machine with only `uv sync`.
+Each PDF is archived under `reports/` with its JSON record and a line in `report_log.jsonl`; the Report log tab lists
+them. Headings travel with the figure that follows them; long county lists split across continuation rows.
+
+**D-18 (2026-11-18) Maps without tiles.** Plotly `choroplethmap` with the `white-bg` style (no tile server, works
+offline); plotly is pinned below 7. Zoom is computed from the state's bounds for MapLibre's 512-pixel tiles.
+
+**D-19 (2026-11-18) Restricted EHE data.** The PS21-2102 workbook extracts are local-only: `data/` is git-ignored, the
+app footer says "local use only", and nothing is deployed.
+
+**D-20 (2026-11-18) Data limits are explained, not crashed on.** A configuration that cannot be fitted raises
+`pipeline.RunError` with a plain explanation shown in the app: Alaska (every county HIV value suppressed and no 13+
+denominator to bound it), DC (one county: use the buffer-ring pool), Connecticut (geography change; base year).
+
+**D-21 (2026-11-18) Headless pipeline.** `stif/pipeline.py` holds the run and report functions the app's buttons call;
+`scripts/make_report.py` and the tests call the same functions, so a command-line PDF equals the app's PDF for the same
+configuration (same hash).
+
+**D-22 (2026-11-18) TDA-EHE is a style guide only (Seth's instruction).** Borrowed: `# R:` equivalents in docstrings,
+the Rosetta file, dated decisions, PROGRESS with exactly one next action, obs_status as data, the buffer-ring idea.
+Not borrowed: any code, data path or import. The Census adjacency file was copied from TDA-EHE's reference folder as a
+data file (it is a public Census file).
+
+**D-23 (2026-11-18) ACS downloads go to this project's cache.** `build_population.py --fetch-acs` writes to
+`data/cache/acs/` here and only reads the ehe-dashboard cache, so no source folder is modified.
+
+**D-24 (2026-11-18) Model choice and intervals as HW5.** Intervals are out-of-fold residual quantiles within county
+size quartiles (log 13+ or total population at t-1); the preferred model is HW5's rule (lowest county RMSE, ties within
+2% broken by fewer non-zero coefficients). CV folds hold out whole years. With `Spec.hw5()` the forecasts equal HW5's to
+1e-8 (tested).
+
+**D-25 (2026-11-18) 2024 STI values.** As in the paper: STI rates for 2024 (not yet published) are forecast by OLS of
+the rate on its lag, pooled over the state's counties, fitted 2015-2023, and flagged; the toggle "Include forecast
+2024 STI values" removes them.
+
+**D-11a (2026-11-18) Placebo default confirmed by Seth.** 200 shuffles × 199 draws stays the default. D-15 (the
+forecast report recording the index regions) remains open pending Seth's review.
+
+**D-26 (2026-11-18) ACS years to be fetched on the Mac (Seth: "this should be done").** api.census.gov is refused by
+the egress allowlist of both the cloud workspace and the VM on Seth's Mac (HTTP 000, connection rejected), so the key is
+not the obstacle. The fetch runs in macOS Terminal with the key already kept in the ehe-dashboard `secrets.toml`;
+downloads go to `data/cache/acs/` here (D-23).
+
+**D-27 (2026-11-18) ACS 2010-2024 in the population parquet.** Seth ran the fetch on macOS: 47,142 county-years,
+no duplicates or non-positive values. Checks: ACS "2019" is within 1.1% of the AtlasPlus-implied 2019 total for the
+median county (95th percentile 5%); ACS "2020" differs from the 2020 Census by 2.2% at the median, as expected of a
+2016-2020 period estimate. The full test suite passed on macOS (32 tests). Open: the four retired FIPS codes listed in
+docs/SOURCES.md are not yet recoded, so ACS weights for base years 2010-2014 miss Oglala Lakota SD and Kusilvak AK,
+and Bedford County VA omits Bedford city before 2013. The AtlasPlus default weights are unaffected.
+
+**D-28 (2026-11-18) Retired ACS county codes recoded (Seth's instruction).** In `build_population.py` (`ACS_RECODE`):
+46113 → 46102 and 02270 → 02158 carry their values unchanged (`method = recoded`; renames with the same boundaries);
+51515 is added into 51019 for 2010-2013 (`method = merged`; the 2013 merger). A rename that meets its new code in the
+same year stops the build rather than double count. 02261 Valdez-Cordova stays as published. Correction to D-27: before
+the recode, missing ACS counties were weighted by AtlasPlus totals with a note, not dropped. After it, ACS weights need
+that fallback only in Alaska and Connecticut (code changes); the note now names the assigned counties affected, e.g.
+Connecticut's planning regions with an ACS year before 2022. Result: 47,138 ACS county-years, 2010-2024; every ACS code
+except 02261 is on the map. Tests: `test_acs_codes_match_the_map`, `test_acs_weights_need_no_fallback_outside_ak_ct`,
+`test_read_acs_recodes_and_merges`.
+
+
+**D-29 (2026-11-19) Reproduction code and parquet_data.zip (Seth's request).** Each report can be shipped with
+standalone code that rebuilds its tables, figures and results outside the app, natively in Python and in R:
+`stif/codegen.py` fills a template (`stif/repro/{index,forecast}_template.{py,R}`) with the report's configuration
+record, so a script carries the PDF's configuration hash, and archives the bundle beside the PDF under `reports/`. The
+scripts import nothing from the app; they read `parquet_data/` (or `STIF_DATA_DIR`), check each file's md5 against the
+report's, and write CSV tables and PNG figures. Why templates rather than translating the app's code automatically:
+a translation of pandas/scikit-learn into R is not reliable enough to sign a report with; hand-written equivalents are,
+once a test compares them with the app. Every script opens with a note to convert it with an LLM if another language
+is wanted, and to check the converted output against the CSV files. Agreement, by test: the Python scripts reproduce the
+app exactly (index for CA, WI, NH; forecasts for WI, DE, NM in several specifications). The R index script agrees to
+about 1e-14 on every deterministic quantity; bootstrap p-values and placebo rates use R's random numbers. The R forecast
+script reproduces Ridge (closed form, SVD cross-validation), the naive benchmark, intervals, Moran's I and LISA to
+rounding; LASSO and elastic net use glmnet with the penalty mapped to scikit-learn's objective (y standardised,
+λ′ = α(r/σ_y + 1 − r), α′ = (r/σ_y)/(r/σ_y + 1 − r), β = σ_y γ) and agree to scikit-learn's convergence tolerance
+(about 1e-4 in log forecasts). Where two grid penalties tie in cross-validation within that tolerance the languages
+can choose different penalties: Wisconsin 2020 (CV MSE 0.095652 vs 0.095657) and Delaware 2016. A tightly converged
+scikit-learn (tol 1e-10) makes R's choice there; the app keeps scikit-learn's default tolerance so its numbers do not
+move. `parquet_data.zip` (`scripts/make_data_zip.py`, or the button in either Report tab) holds every data file the app
+reads, with a manifest of bytes and md5; it includes the three `data/ehe` PS21-2102 extracts because Seth asked for all
+of them, and its README marks them local-use only (`--exclude-restricted` leaves them out; no script reads them).
+
+**D-30 (2026-11-19) A zero base leaves the index undefined.** Found while testing D-29 on Vermont: where every county
+with a published base-year rate had 0 (VT HIV diagnoses in all four regions, 2019), the base is 0 and w = rate/0 was
+infinite, which crashed CR2 (`SVD did not converge`). The index is now missing there (`w` and `w_state` divide only by a
+positive base), the measure keeps its column in the wide table, and the report and Table 1 name the affected cells
+(`sti_index.zero_base_note`). A later base year, or bounds for suppressed cells, may define it. The templates follow.
+
+**D-31 (2026-11-19) Cluster-robust inference needs three counties.** Also found on testing (New Hampshire's default R3
+has two counties): with two clusters and year effects one county's year-demeaned data mirror the other's, so
+the two cluster scores are equal; the normal equations make them sum to zero; so both are zero and the cluster-robust
+variance is identically zero (with fixed county weights too) and CR2 reported SE ≈ 1e-16 and p ≈ 1e-24, noise that R and Python
+resolved differently. CR2 and the wild bootstrap now return blanks with fewer than three counties (the slope and R² are
+kept), and the report says so. The bootstrap still takes that cell's Webb draws, so the random stream, and every other
+cell's p-value and interval, is unchanged; the CA parity tests confirm it. Placebo already required three counties.
+
+**D-32 (2026-11-19) Report Assets (Seth's request).** Each Report tab has **Report Assets (.zip)** beside the PDF button
+(CLI: `make_report.py --assets DIR`): `report.qmd` plus every figure (PNG, the PDF's own bytes) and table of the report,
+to rebuild it by hand in Quarto from the results. The report Builder logs each element it places, and `stif/assets.py`
+writes that log out, so the .qmd cannot drift from the PDF. Tables come three ways: Markdown pipe tables are what the
+.qmd includes, because they render to PDF, HTML and Word alike (the better format for Quarto); `.tex` (booktabs,
+longtable past 28 rows) for LaTeX documents, as asked; `.csv` for the values. Figures and tables are cross-referenced
+(`@fig-03`, `@tbl-02`). Checked by rendering the Minnesota and Delaware outputs with Quarto 1.11 to HTML.
+
+**D-33 (2026-11-19) The mathematical appendix is optional.** A checkbox on both Report tabs (default on; CLI
+`--no-appendix`). The record carries `math_appendix` and the summary table says whether it was included, but the
+configuration hash ignores it (with `generated` and `pdf`, it is presentation, not configuration), so a report and its
+reproduction code keep one hash either way.
+
+**D-34 (2026-11-19) Gaps and missing designs are drawn, not dropped.** Seth's Minnesota run (his regions are the
+default four clusters) showed (a) trend lines falling vertically where a regional index is 0 (log 0 = −∞) and (b)
+regression panels with R1 and R2 missing for HIV diagnoses. Now (a) trend lines break at a year with no index or an
+index of 0 and a dotted segment bridges the gap (`sti_index.gap_bridges`; app, PDF and both templates), and a panel
+names regions with nothing to draw; (b) every regression panel lists the assigned regions in order R1 to R4, a design
+with no estimate is an empty grey circle at 0, Table 2 keeps its rows ("no estimate"), and the figure captions, table
+notes and the app say why (`sti_index.missing_cells`: here, the HIV-diagnoses index is undefined in R1 and R2 because
+every published 2019 rate there was 0; R1 has no positive HIV-diagnosis rate in any year). The county scatter drops
+the empty region columns and widens the rest, and its caption names them. Index performance joins the unweighted and
+weighted dots with a grey bar, as in the paper.
+
+**D-35 (2026-11-19) Map zoom capped at 3×; year sliders play.** Maps may zoom in at most log₂3 levels past the
+figure's own view (MapLibre `setMaxZoom` after every draw, in the Plotly binding), so they cannot blow up. Every year
+slider that drives a map or a year view (Data & suppression, Forecasts, STI Index › Levels & map, Population, the last
+now a slider) has a play button that steps one year every 5 seconds and loops.
+
+**D-36 (2026-11-19) No demographic detail (Methods M1).** AtlasPlus county data by sex, race/ethnicity or age band, and
+above all their interactions, are mostly suppressed, so the app uses all-ages, both-sexes, all-races county totals and
+does not distinguish by sex, race or age. Stratified analyses are for a later version.
+
+**D-37 (2026-11-19) Report Assets: numeric tables, tinytable, Typst (Seth's choice; replaces D-32's table formats).**
+`.tex` tables only work in LaTeX documents and freeze the formatting, so the assets now carry the numbers instead:
+each table is a `tables.NumTable` (or `LongTable` for the forecast report's model comparison), i.e. the numbers at
+full precision with one column per quantity (Table 2's slope, interval bounds and R² are four columns, not one
+string) plus a display rule. Python prints the PDF's table with the rule; the assets write the numbers to CSV and the
+same rule as R (`tables/_stif_tables.R`), and each table's chunk in `report.qmd` rebuilds the printed cells and draws
+them with `tinytable::tt()`. A test checks that R prints every table of a report character for character as the PDF
+does (28 tables across the Minnesota index and Delaware forecast reports). `report.qmd` renders with Typst (built into
+Quarto; no LaTeX), and `--to html` still works. The `.md` files stay as a fallback for rendering without R; the `.tex`
+files are gone (`tinytable::save_tt()` writes LaTeX if ever needed). Fixed on the way: the model-comparison table
+marked the naive forecast's coefficient "1 (fixed)" on every row ending in "t-1", interactions included; it now marks
+only the own lag. Checked here: the Typst build (Markdown fallback, 20 pages with the appendix, math and
+cross-references correct) and the R cell parity. Not checked here: the tinytable chunks themselves, because the cloud
+R (4.3) cannot load current tinytable (it needs newer knitr/xfun than were installable); that is the next action.
+
+**D-38 (2026-11-19) A run belongs to the state it was launched in.** Seth asked whether switching state clears what
+the app holds. It did not: the Forecasts and STI Index tabs kept their last run after a state switch and showed only
+a "settings changed" warning. Reproduced in the browser: after a Delaware run, switching to Minnesota left Delaware's 15
+trend lines on the STI Index tab and Delaware's forecasts on the Forecasts tab, and the Report buttons would have built
+Delaware's report under a Minnesota file name. Now every run is stamped with a counter that the state switch
+increments, so a switch clears both tabs' results and the specification comparison, a run still computing when the
+state changes is dropped when it finishes, and switching back does not bring an old run back. Within one state, a
+changed setting still keeps the last run on screen with the warning, as before. Browser sessions never shared results
+(each session has its own reactive state); what is shared across sessions is by design: the reports/ archive and
+Report log, and the in-process computation caches (functools.lru_cache), which are keyed by the full configuration,
+so they make reruns faster and never show one configuration's results for another. Painted regions and selected
+counties are remembered per state within a session, so leaving a state and coming back keeps them.
+`tests/test_app_state.py` checks this end to end in a headless browser (skipped without Playwright and Chrome).
+
+**D-39 (2026-11-19) Maps: 1:1 minimum zoom, 3× maximum, panning near the state (Seth's request; extends D-35).** Every
+map figure carries its state's bounding box in `layout.meta.stif_map` (the national map: the lower 48 to fit, a wider
+box so Alaska and Hawaii stay reachable). The Plotly binding computes, from the map window's real size, the zoom at
+which the box fits the window (1:1, the same formula as `figures.view`), and sets MapLibre's minimum zoom to it, its
+maximum to that plus log₂3, and its pan bounds to the 1:1 view widened by a quarter of the window on each side. A new
+view (another state, another figure) opens at the 1:1 frame; until the user moves the map, a window resize re-fits
+it; after that, a resize only recomputes the limits. Checked in the browser: California opens at 1:1 and cannot zoom
+out past it, stops at 3× in, and a far pan stops at the margin; Rhode Island opens fitted to a 238-pixel-wide window.
+
+**D-40 (2026-11-19) Index performance reads by region (Seth's request).** The chart and its appendix table now run top
+down R1 to R4, and within each region HIV diagnoses on chlamydia, gonorrhea and syphilis, then HIV prevalence on the
+same three (`sti_index.performance_rows`, shared by the app, the PDF and both reproduction templates). Every design of
+an assigned region has a row; one with no estimate is an empty grey circle at 0, as in the regression panels. The bar
+joining a design's unweighted and weighted skills is in its region's colour (R1 green, R2 yellow, R3 blue, R4
+red-purple, as in the region map). Because colour now means region, weighting is shown by shape: hollow dot
+unweighted, filled dot population-weighted (the old grey/blue dots would have vanished against R3's blue bar). A thin
+rule separates the regions.
+
+**D-41 (2026-11-19) The county scatter is in the app, behind a toggle on the Regressions tab (Seth's request).** The
+scatter had only ever been in the PDF (Figures 4 and 5). The Regressions sub-tab now has a switch, "Slopes and
+intervals" (the coefficient panels) or "County scatter", and in the scatter view a second switch for HIV prevalence or
+HIV diagnoses; the table and notes below stay in both views. Rows are chlamydia, gonorrhea, syphilis; columns the
+regions with data, R1 first; hover names the county and year. On the way, the points were made to be exactly what the
+regression sees: the main sample's years, and both indexes demeaned within region-year with the run's population
+weights when the run is weighted (before, the PDF demeaned unweighted and drew the weighted slope over the points). So
+sum(w x y) / sum(w x^2) over the plotted points equals the reported slope (Frisch-Waugh-Lovell; tested to 1e-10 in
+both modes), and in a weighted run point size shows the county's weight, which is what makes large counties pull the
+line. `sti_index.scatter_points` and `main_slope` are shared by the app and the PDF.
+
+**D-42 (2026-11-20) Trend lines: solid through reported years, dashed across the years between (Seth's request;
+extends D-34).** Seth: instead of sharp jumps where data are suppressed, join reported data with a solid line in the
+series' own colour, and bridge the missing years with a dashed line between solid dots, so the trend is less noisy
+and the gaps in reporting are visible as gaps. Before, the Forecasts county panels broke the actual line at every
+suppressed year with nothing across the gap (isolated years were stray dots), and the STI Index trends bridged gaps
+with a faint dotted segment. Now one rule (`sti_index.gap_bridges`, given `positive=False` for linear axes so that a
+published 0 counts as reported) draws both:
+- **Reported years** are filled dots in the series' colour joined by a solid line.
+- **Years not reported** (suppressed or not available; for the regional index, no index or an index of 0, which a
+  log axis cannot show) are a gap that a dashed segment in the same colour bridges, from the last dot before it to
+  the first after it. Leading and trailing gaps are not bridged (nothing to join).
+- **Bounds stay off the line.** In an include mode the bound used for a suppressed HIV year is still the pink cross;
+  the actual line no longer runs anywhere near it. The bridge is drawing only: no value is interpolated, and every
+  estimate, forecast input and score is unchanged.
+- **Line styles keep one meaning each.** Dashed now means "years not reported", so the naive forecast (the same grey
+  as the actual line) is dash-dot, model forecasts stay dotted, and the 2024 STI forecast on the index trends is a
+  hollow circle reached by a dotted segment (the PDF drew that segment dashed). Legends carry "Not published
+  (bridged)" / "Missing years (bridged)" and "2024 STI forecast" keys when they occur; captions and notes say so.
+- Applied in the app (`figures.forecast_grid`, `figures.trends_fig`), the PDF (`pdf_figures.forecast_panels`,
+  `pdf_figures.trends`) and all four reproduction templates (the R forecast script used to drop unpublished years
+  and join the rest with an unbroken solid line, which hid the gaps). On the way: the Forecasts grid legend moved
+  into the top margin (it overlapped the first row's county names), and the PDF forecast panels label whole years
+  (they read 2007.5, 2010.0, ...).
+

@@ -1,0 +1,243 @@
+"""The mathematical report: models, assumptions, weightings and formulas, written once and used twice.
+
+`sections()` returns the content as data (paragraphs, display equations, bullet lists). The Methods tab renders it as
+HTML with the equations as inline SVG; every PDF report renders the sections relevant to it as its mathematical
+appendix. Equations are matplotlib mathtext (a TeX subset), rendered locally, so nothing needs LaTeX or a network.
+
+Each block is a tuple: ("p", markdown text) | ("eq", mathtext) | ("ul", [items]) | ("h", subheading).
+
+# R: the equivalent is one methods.Rmd child document knitted into both the Shiny app (withMathJax) and each report.
+"""
+from __future__ import annotations
+
+import functools
+import io
+
+from .config import CENSOR_HI, CENSOR_LO, CV_FOLDS, INTERVAL, LAGS, MIN_TRAIN_YEARS, SIZE_BINS, TIE_TOLERANCE
+
+KEYS = ("data", "suppression", "forecast", "spatial", "index", "regression", "predictive", "assumptions")
+
+
+def sections() -> dict[str, dict]:
+    S = {}
+    S["data"] = {"title": "M1. Data, notation and denominators", "blocks": [
+        ("p", "Source: CDC AtlasPlus county exports (50 states + DC; HIV 2008-2024, chlamydia, gonorrhea and primary "
+              "and secondary syphilis 2000-2023). For county *i*, measure *j* and year *t*, *y* is the published rate "
+              "per 100,000 and *C* the published count. HIV rates use the population aged 13 and older; STI rates use "
+              "the total population."),
+        ("eq", r"$y_{ijt}=10^{5}\,C_{ijt}/P^{(j)}_{it},\qquad \hat{P}^{(j)}_{it}=10^{5}\,C_{ijt}/y_{ijt}\quad(C_{ijt}>0,\ y_{ijt}>0)$"),
+        ("p", "Denominators are recovered from the rates themselves (AtlasPlus-implied): the median of "
+              "$\\hat P$ over the three STIs gives the total population, HIV prevalence (then diagnoses) gives the "
+              "13+ population. Missing years are filled within the county by log-linear interpolation, held flat "
+              "outside the observed span; a county whose HIV rates are never published gets its total population "
+              "times the state's median 13+ share. The implied 2020 totals equal the 2020 Census counts to within "
+              "0.1% for the median county, which confirms the source."),
+        ("p", "**No demographic detail.** AtlasPlus county data stratified by sex, race and ethnicity, or age group "
+              "(the ranked age bands), and above all their interactions, are suppressed in "
+              "most counties: the cells are small, and an HIV count of 1-4 is never published. Every measure here "
+              "is therefore the all-ages, both-sexes, all-races county total, and the app does not distinguish by "
+              "sex, race or age. Stratified analyses are planned for a later version."),
+    ]}
+    S["suppression"] = {"title": "M2. Observation status and the suppression toggle", "blocks": [
+        ("p", "Every county-year-measure carries one observation status (a unit-level variable, as in TDA-EHE):"),
+        ("ul", ["**positive**: published count > 0 (for HIV this means at least 5)",
+                "**zero**: published count of 0",
+                f"**suppressed**: 'Data suppressed'; for HIV the count is interval-censored, "
+                f"{CENSOR_LO} ≤ C ≤ {CENSOR_HI}, because published HIV counts are 0 or ≥ 5",
+                "**not available**: 'Data not available' (no unit that year, or not released)"]),
+        ("eq", r"$C_{ijt}\in[\,\underline{C}_{ijt},\ \overline{C}_{ijt}\,]=\{1,\ldots,4\}\ \mathrm{if\ suppressed};"
+               r"\qquad \tilde{y}_{ijt}(k)=10^{5}\,k\,/\,\hat{P}^{(13+)}_{it},\quad k\in\{1,\ 2.5,\ 4\}$"),
+        ("p", "**Exclude** (default) drops suppressed county-years from every estimate, as in HW5 and the STI Index "
+              "paper. **Include** replaces each suppressed HIV rate by the bound value $\\tilde y(k)$ at the lower "
+              "bound (k = 1), midpoint (2.5) or upper bound (4) and flags it. Published values never change. STI "
+              "'suppression' in these exports is whole-jurisdiction non-reporting (Maryland 2021, Connecticut 2022, "
+              "Kalawao HI), not small counts, so STI suppressed cells have no bound and stay missing in every mode. "
+              "Forecast back-tests and the predictive check always score against published values only."),
+    ]}
+    S["forecast"] = {"title": "M3. Forecasting models", "blocks": [
+        ("h", "Target and features"),
+        ("eq", r"$z_{it}=\log(1+y_{it}),\qquad \hat{z}_{iT}=x_{iT}^{\prime}\hat{\beta}^{(T)}$"),
+        ("p", f"The row for forecast year *T* uses only information dated *T*-1 or earlier: the target's own lags "
+              f"$z_{{i,T-k}}$, k = 1..{LAGS}; each selected covariate infection $z^{{(c)}}_{{i,T-k}}$; interactions; "
+              "and space-time (neighbour) lags. Interactions are products of centred, imputed regressors (centred at "
+              "their training means *m*), so each main effect is the effect at the other variable's mean:"),
+        ("eq", r"$x^{(a\times b)}_{it}=(x^{(a)}_{it}-m_a)(x^{(b)}_{it}-m_b)$"),
+        ("p", "Available interactions: own *t*-1 × each covariate *t*-1 (for an HIV target: HIV × chlamydia, "
+              "HIV × gonorrhea, HIV × syphilis), each pair of covariates at *t*-1 (STI × STI), and own *t*-1 × the "
+              "neighbours' own *t*-1."),
+        ("eq", r"$(Wz)_{i,t-k}=\frac{\sum_{j} w_{ij}\,\mathbf{1}[z_{j,t-k}\ \mathrm{obs}]\,z_{j,t-k}}"
+               r"{\sum_{j} w_{ij}\,\mathbf{1}[z_{j,t-k}\ \mathrm{obs}]}$"),
+        ("p", "The neighbour lag is row-standardised over the neighbours observed that year, so a suppressed "
+              "neighbour drops out rather than counting as zero; a county with no observed neighbour gets a missing "
+              "value (imputed, with an indicator). Only lagged neighbour values enter, so every regressor is known "
+              "at forecast time; a contemporaneous $\\rho\\,(Wz)_t$ term (spatial autoregression) would be "
+              "simultaneous with the target and is not used. The model is a penalised space-time (STARX/SLX) "
+              "regression."),
+        ("h", "Estimators"),
+        ("eq", r"$\mathrm{Ridge}:\ \min_{\beta}\ \|z-X\beta\|_2^2+\alpha\|\beta\|_2^2$"),
+        ("eq", r"$\mathrm{LASSO}:\ \min_{\beta}\ \frac{1}{2n}\|z-X\beta\|_2^2+\alpha\|\beta\|_1$"),
+        ("eq", r"$\mathrm{Elastic\ net}:\ \min_{\beta}\ \frac{1}{2n}\|z-X\beta\|_2^2+\alpha\left(\rho\|\beta\|_1+"
+               r"\frac{1-\rho}{2}\|\beta\|_2^2\right)$"),
+        ("p", f"Regressors are median-imputed (a missing-value indicator is added for each regressor with missing "
+              f"training values), then standardised. Each model is pooled across the training-pool counties and "
+              f"refit for every forecast year *T* on target years before *T* (rolling origin); the first forecast "
+              f"needs {LAGS} lag years and {MIN_TRAIN_YEARS} training years. The penalty α (and the elastic-net mix ρ ∈ "
+              f"{{0.2, 0.5, 0.8}}) is chosen by {CV_FOLDS}-fold cross-validation with whole years held out. For Ridge "
+              "the whole α path comes from one SVD per fold, $X_c=UDV^{\\prime}$:"),
+        ("eq", r"$\hat{\beta}(\alpha)=V\,\mathrm{diag}\left(\frac{d_k}{d_k^{2}+\alpha}\right)U^{\prime}(z-\bar{z})$"),
+        ("h", "Intervals, benchmark and model choice"),
+        ("eq", r"$\left[\ \exp(\hat{z}_{iT}+q^{(b)}_{0.025})-1,\ \exp(\hat{z}_{iT}+q^{(b)}_{0.975})-1\ \right]$"),
+        ("p", f"The {INTERVAL:.0%} interval adds quantiles *q* of out-of-fold residuals taken within {SIZE_BINS} "
+              "county-population bins *b* (small counties are noisier), floored at zero. The naive benchmark repeats "
+              "the latest observed year. Back-test metrics on published actuals: RMSE of $\\hat z - z$, MAE per "
+              "100,000 and interval coverage; skill = 1 - RMSE / RMSE(naive). The preferred model has the lowest "
+              f"county RMSE (the pool's when the county has under 3 back-test years); RMSEs within "
+              f"{TIE_TOLERANCE:.0%} tie, and ties go to the model with fewer non-zero coefficients."),
+        ("eq", r"$\hat{y}^{\mathrm{basket}}_{T}=\sum_{i\in B}\pi_{i}\,\hat{y}_{iT},\qquad "
+               r"\pi_{i}=P_{iT}\,/\sum_{l\in B}P_{lT}$"),
+        ("p", "A basket of counties is summarised by the population-weighted mean of its county forecasts; its band "
+              "adds the county bands with the same weights (exact only if all county errors move together, so it is "
+              "conservative). Training pools: all counties of the state; the state plus its out-of-state neighbours "
+              "(buffer ring); or the hand-picked basket."),
+    ]}
+    S["spatial"] = {"title": "M4. Spatial weights and spatial autocorrelation", "blocks": [
+        ("p", "Weights: **contiguity** uses the Census county adjacency file (shared boundary; the legacy Connecticut "
+              "counties use polygon contiguity), $w_{ij}=1$; **k nearest** uses great-circle distance between county "
+              "centroids, $w_{ij}=1$ for the *k* nearest; **inverse distance** uses $w_{ij}=1/d_{ij}$ for "
+              "$d_{ij}\\leq$ the band. Neighbours may lie in other states (cross-state option)."),
+        ("eq", r"$I=\frac{n}{S_0}\,\frac{\sum_i\sum_j w_{ij}(z_i-\bar{z})(z_j-\bar{z})}{\sum_i (z_i-\bar{z})^{2}},"
+               r"\qquad S_0=\sum_i\sum_j w_{ij},\qquad E[I]=-\frac{1}{n-1}$"),
+        ("p", "Global Moran's I is reported for log rates by year and for out-of-sample forecast errors by forecast "
+              "year (residual autocorrelation that neighbour lags should remove). Inference: a permutation pseudo "
+              "p-value (499 draws, folded two-sided) and the normal-approximation z-score."),
+        ("eq", r"$I_i=\frac{z_i-\bar{z}}{m_2}\sum_j w_{ij}(z_j-\bar{z}),\qquad m_2=\frac{1}{n}\sum_i(z_i-\bar{z})^{2}$"),
+        ("p", "Local Moran's I gives the cluster map: HH (high county, high neighbours), LL, HL and LH, shown where "
+              "the conditional-permutation pseudo p-value is below 0.05."),
+    ]}
+    S["index"] = {"title": "M5. The STI and HIV indexes", "blocks": [
+        ("p", "Regions $R_1..R_4$ are drawn by hand (any subset of the state's counties; unassigned counties are left "
+              "out). $O_{jtR}$ is the set of counties in *R* with an observed rate for measure *j* in year *t*; *b* "
+              "is the base year (default 2019, the EHE announcement year and pre-COVID)."),
+        ("eq", r"$\bar{y}_{jR,b}=\frac{1}{|O_{jbR}|}\sum_{i\in O_{jbR}}y_{ijb},\qquad "
+               r"w_{ijtR}=\frac{y_{ijt}}{\bar{y}_{jR,b}},\qquad \bar{w}_{jtR}=\frac{1}{|O_{jtR}|}\sum_{i\in O_{jtR}}w_{ijtR}$"),
+        ("p", "If $\\bar{y}_{jR,b}=0$ (every county with a published base-year rate had 0) the index is undefined and "
+              "left missing for that region and measure, never infinite (D-30)."),
+        ("p", "Statewide-base index (comparable across regions): the base is the mean over all of the state's counties."),
+        ("eq", r"$s_{ijt}=\frac{y_{ijt}}{\bar{y}_{j,b}},\qquad \bar{s}_{jtR}=\frac{1}{|O_{jtR}|}\sum_{i\in O_{jtR}}s_{ijt}$"),
+        ("h", "Population weighting (toggle)"),
+        ("eq", r"$\bar{y}^{(P)}_{jR,b}=\frac{\sum_{i\in O_{jbR}}P_{i,p}\,y_{ijb}}{\sum_{i\in O_{jbR}}P_{i,p}},\qquad"
+               r"\bar{w}^{(P)}_{jtR}=\frac{\sum_{i\in O_{jtR}}P_{i,p}\,w^{(P)}_{ijtR}}{\sum_{i\in O_{jtR}}P_{i,p}}$"),
+        ("p", "Weights are fixed county populations $P_{i,p}$ from one population base year *p* (default: the index "
+              "base year) and one source of the population parquet (AtlasPlus-implied, 2020 Census or ACS 5-year), "
+              "a Laspeyres-type fixed base, so the index moves with rates and not with population shifts. The weighted "
+              "base is approximately the region's pooled rate (cases over population); the unweighted base is the "
+              "average county. The same weights become analytic weights in the regressions (WLS) and in the "
+              "predictive check. A year missing from the chosen source uses its nearest year; a county missing from "
+              "it uses its AtlasPlus-implied total (both recorded in the report)."),
+        ("h", "2024 STI values"),
+        ("eq", r"$y_{ij,2024}=\max\left(0,\ \hat{a}_j+\hat{b}_j\,y_{ij,2023}\right),\qquad "
+               r"\hat{y}\pm t_{n-2,0.975}\,\hat{\sigma}\sqrt{1+x_0^{\prime}(X^{\prime}X)^{-1}x_0}$"),
+        ("p", "STI data end in 2023, so 2024 STI rates are forecast per STI by OLS of the rate on the prior-year rate, "
+              "pooled over the state's counties, fitted on 2015-2023 (with a 95% prediction interval), floored at "
+              "zero. They are flagged as estimates and the regressions are also reported without them."),
+    ]}
+    S["regression"] = {"title": "M6. Regressions of the HIV index on the STI index", "blocks": [
+        ("eq", r"$w^{HIV}_{itR}=\alpha_{tR}+\beta_R\,w^{STI}_{itR}+\varepsilon_{itR}$"),
+        ("p", "One regression per region × HIV measure (diagnoses, prevalence) × STI, with year fixed effects, so each "
+              "county is compared with the region's other counties in the same year. By Frisch-Waugh-Lovell, with "
+              "(weighted) within-year demeaning $\\tilde x = x - \\bar x_t$ and weights $\\pi_i$ (1 if unweighted):"),
+        ("eq", r"$\hat{\beta}_R=\frac{\sum_{i,t}\pi_i\,\tilde{x}_{it}\tilde{y}_{it}}{\sum_{i,t}\pi_i\,\tilde{x}_{it}^{2}},"
+               r"\qquad R^{2}_{\mathrm{partial}}=\frac{\left(\sum\pi\,\tilde{x}\tilde{y}\right)^{2}}"
+               r"{\sum\pi\,\tilde{x}^{2}\ \sum\pi\,\tilde{y}^{2}}$"),
+        ("h", "CR2 with Satterthwaite degrees of freedom"),
+        ("eq", r"$\hat{V}^{CR2}=\sum_g\left(p_g^{\prime}e_g\right)^{2},\quad p_g=A_gX_gMc,\quad "
+               r"A_g=(I-X_gMX_g^{\prime})^{-1/2},\quad M=(X^{\prime}X)^{-1}$"),
+        ("eq", r"$\nu=\frac{(\mathrm{tr}\,Q)^{2}}{\|Q\|_F^{2}},\qquad Q_{gh}=\mathbf{1}[g=h]\,p_g^{\prime}p_g-"
+               r"r_g^{\prime}Mr_h,\qquad r_g=X_g^{\prime}p_g$"),
+        ("p", "X is the full design (slope, intercept, year dummies) after $\\sqrt{\\pi}$ scaling, *c* selects the "
+              "slope, and clusters *g* are counties. The test uses $t_\\nu$; this is clubSandwich's CR2 with "
+              "Satterthwaite df and reproduces it to 1e-13 on the California results. It needs $G\\geq 3$: with two "
+              "counties and year effects one county's demeaned data mirror the other's, so $X_1^{\\prime}e_1=X_2^{\\prime}e_2$, "
+              "while the normal equations give $X_1^{\\prime}e_1+X_2^{\\prime}e_2=0$; both are zero and "
+              "$\\hat V\\equiv 0$; "
+              "CR2 and the wild bootstrap are left blank there (D-31)."),
+        ("h", "Wild cluster restricted bootstrap-t (Webb weights)"),
+        ("eq", r"$y^{*}=\hat{\alpha}_t+\beta_0x+v_{g}\,\hat{u}^{r},\qquad v_g\in\{\pm\sqrt{3/2},\ \pm1,\ \pm\sqrt{1/2}\}"
+               r"\ \mathrm{each\ w.p.}\ 1/6$"),
+        ("eq", r"$\beta^{*}-\beta_0=\frac{\sum_g v_g\,a_g}{D},\quad a_g=\sum_{i\in g}\pi_i\tilde{x}_i\hat{u}^{r}_i,\quad"
+               r" D=\sum\pi\tilde{x}^{2},\quad t^{*}=\frac{\beta^{*}-\beta_0}{\mathrm{se}_{CR0}(\beta^{*})}$"),
+        ("p", "Restricted residuals impose $H_0:\\beta=\\beta_0$; the closed form gives all draws (9,999 by default) "
+              "without refitting. p = share of $|t^*|\\geq|t|$; the 95% interval inverts the test (the β₀ not "
+              "rejected at 5%). With few clusters Webb's six-point weights give more distinct draws than Rademacher."),
+        ("h", "Choosing the inference method; robustness"),
+        ("p", "Placebo test (optional): whole county HIV series are shuffled across counties within the region, "
+              "keeping year effects, serial correlation and outliers but destroying any true link; the method whose "
+              "5% rejection rate is closer to 5% (mean absolute deviation over designs) is chosen. Robustness: the "
+              "slope without fixed effects, with county instead of year fixed effects (between vs within), the "
+              "leave-one-county-out range and the most influential county, and single-year cross-sections."),
+    ]}
+    S["predictive"] = {"title": "M7. Index performance: the predictive check", "blocks": [
+        ("eq", r"$\hat{w}^{HIV}_{it}=\hat{a}+\hat{\rho}\,w^{HIV}_{i,t-1}+\hat{\gamma}\,w^{STI}_{i,t-1},\qquad"
+               r"\hat{y}^{HIV}_{it}=\bar{y}^{HIV}_{R,b}\,\max(0,\hat{w}^{HIV}_{it})$"),
+        ("p", "For each forecast year *t* in the evaluation period the coefficients are fitted (by WLS when weighted) "
+              "on the region's county-years up to *t*-1 and the county's HIV rate in *t* is predicted through its "
+              "index. The benchmark is the naive $\\bar y_{R,b}\\,w_{i,t-1}$. Errors are on the rate scale, so the "
+              "unweighted and population-weighted configurations (which have different bases) are compared on the "
+              "same footing:"),
+        ("eq", r"$\mathrm{RMSE}=\sqrt{\frac{\sum_{i,t}\pi_i(\hat{y}_{it}-y_{it})^{2}}{\sum_{i,t}\pi_i}},\qquad"
+               r"\mathrm{skill}=1-\frac{\mathrm{RMSE}_{\mathrm{model}}}{\mathrm{RMSE}_{\mathrm{naive}}}$"),
+        ("p", "Positive skill means the lagged STI index improves on persistence; the weighted-minus-unweighted "
+              "difference in skill is the improvement attributable to population weighting."),
+    ]}
+    S["assumptions"] = {"title": "M8. Assumptions and limitations", "blocks": [
+        ("ul", ["Associations, not causal effects: no controls for testing intensity, population structure or "
+                "program exposure.",
+                "Diagnoses are not incidence: they move with testing and reporting as well as transmission; 2020 "
+                "(COVID-19) disrupted testing everywhere.",
+                "Suppressed HIV counts lie in 1-4 (AtlasPlus publishes 0 or ≥ 5); the include modes impute a point in "
+                "that interval and the 13+ denominator is AtlasPlus-implied.",
+                "Few clusters: regions with few counties give imprecise and unstable intervals (the bootstrap is "
+                "discrete with under about 10 clusters).",
+                "Unweighted indexes weight every county equally; population weighting fixes weights at one base "
+                "year from the chosen source.",
+                "2024 STI values are forecasts close to 2023 and add no independent information; standard errors do "
+                "not account for forecast error.",
+                "Penalised coefficients are shrunk and standardised; they describe the forecast, not structural "
+                "effects. Interactions are on centred log rates.",
+                "Space-time lags use neighbours' published (or bounded) values; Alaska's retired census areas and "
+                "island counties have no contiguity neighbours (k-nearest weights avoid this).",
+                "Connecticut changed geography in 2022: legacy counties carry STIs through 2021, planning regions "
+                "carry 2022+ STIs and all published HIV rates."]),
+    ]}
+    return S
+
+
+ML_SECTIONS = ("data", "suppression", "forecast", "spatial", "assumptions")
+INDEX_SECTIONS = ("data", "suppression", "index", "regression", "predictive", "assumptions")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Equation rendering (matplotlib mathtext; no LaTeX installation needed)
+# ---------------------------------------------------------------------------------------------------------------------
+@functools.lru_cache(maxsize=256)
+def render_equation(tex: str, fmt: str = "svg", fontsize: int = 13, dpi: int = 300) -> bytes:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib import rcParams
+    rcParams["mathtext.fontset"] = "cm"
+    fig = plt.figure(figsize=(0.01, 0.01))
+    fig.text(0, 0, tex, fontsize=fontsize, color="#0b0b0b")
+    buf = io.BytesIO()
+    fig.savefig(buf, format=fmt, dpi=dpi, bbox_inches="tight", pad_inches=0.04, transparent=True)
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def equation_size(tex: str, fontsize: int = 13) -> tuple[float, float]:
+    """(width, height) in points of the rendered equation, for placing the PNG in a PDF."""
+    from PIL import Image
+    png = render_equation(tex, "png", fontsize, 300)
+    with Image.open(io.BytesIO(png)) as im:
+        w, h = im.size
+    return w / 300 * 72, h / 300 * 72

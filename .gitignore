@@ -1,0 +1,24 @@
+# Environments
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Data: rebuilt by scripts/build_*.py; the EHE files are restricted-derived (PS21-2102 workbook) - never commit or deploy
+data/
+reports/
+
+# Secrets (Census API key for scripts/build_population.py --fetch-acs)
+secrets.toml
+.streamlit/
+.env
+*.key
+
+# OS / editors
+.DS_Store
+.Rhistory
+.Rproj.user/
+parquet_data.zip
+
+# Exported deliverables (generated reports, code zips, data zips)
+To Export/

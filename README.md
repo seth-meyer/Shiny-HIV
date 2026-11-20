@@ -1,0 +1,142 @@
+# STI Forecasting (`stif-app.py`)
+
+One Shiny for Python app that combines three earlier projects:
+
+| Tab | What it does | Came from |
+|---|---|---|
+| **Forecasts** | One-year-ahead county forecasts of HIV diagnoses, chlamydia, gonorrhea or syphilis with Ridge, LASSO and elastic net; chosen STI covariates, STI interactions, neighbouring-county (space-time lag) covariates, three neighbour definitions, three training pools; rolling-origin back-test, intervals, model comparison, Moran's I and LISA, a specification comparison, and a PDF report with selectable sections | HW5 `cs715-db-shiny.py` (generalised) |
+| **STI Index** | Four hand-painted regions for any state (any counties, all allowed), base year (default 2019), population-weighting toggle (source and base year from the population parquet), the 24 HIV-on-STI regressions with WCB / CR2 / placebo-chosen inference, robustness, the index-performance check, and the full PDF workup | Paper STI Index v2 (R), generalised |
+| **Population & EHE** | State and county population for every year in the population parquet, EHE county typology, PS21-2102 CBOs, county table with CSV download | ehe-dashboard-shiny |
+| **Data & suppression** | Observation status as a unit-level variable (positive / zero / suppressed / not available), transitions, county profiles, and what the include/exclude toggle changes | TDA-EHE convention (style only) |
+| **Methods** | Models, assumptions, weightings and formulas (the same text as every PDF appendix) | |
+| **Report log** | Every PDF built, with its full configuration record | |
+
+TDA-EHE is a style guide for this project only. Nothing from it is imported, and this app does not touch it.
+
+## Run it (macOS)
+
+```bash
+# once: install uv (https://docs.astral.sh/uv/)
+brew install uv
+
+cd ~/Desktop/Workshop/"Shiny Projects"/"STI Index App"
+uv sync                                           # builds .venv from uv.lock (Python 3.13)
+uv run shiny run stif-app.py --launch-browser     # http://127.0.0.1:8000
+```
+
+The prebuilt `data/` folder ships with the project, so the app runs without the source folders or the network.
+`uv run pytest` runs the checks (about 45 tests, a minute or two): the HW5 parity, the R reproduction of the STI Index,
+the closed-form wild bootstrap against brute force, sign conventions, report smoke tests, and the reproduction scripts
+against the app (the R ones run when `Rscript` is on the PATH).
+
+### Reports from the command line
+
+The app's Report buttons and this script run the same code (`stif/pipeline.py`), so the PDFs are identical for the same
+configuration:
+
+```bash
+uv run python scripts/make_report.py index --state TX --base-year 2019 --weighted
+uv run python scripts/make_report.py forecast --state CA --interactions own_x_cov --spatial own \
+    --models Ridge LASSO "Elastic net" --county 06037
+```
+
+Every PDF (from the app or the script) is archived in `reports/` with a JSON record of its configuration and a line in
+`reports/report_log.jsonl`; the configuration hash is printed in each page footer and in the PDF metadata.
+
+### Report Assets: rebuild a report by hand in Quarto
+
+Next to **Build PDF report**, **Report Assets (.zip)** gives the same report as `report.qmd` (Typst) with every figure
+(`figures/*.png`, the PDF's own images, maps included) and the numbers behind every table (`tables/*.csv`, full
+precision, one column per quantity). Each table's R chunk prints the cells with the PDF's own rules
+(`tables/_stif_tables.R`) and draws them with `tinytable`; `tables/*.md` are Markdown fallbacks for rendering without
+R. Figures and tables are cross-referenced, so the text can be edited freely. `quarto render report.qmd` (Typst ships
+with Quarto, so no LaTeX is needed; `--to html` also works); needs R with knitr, rmarkdown and tinytable. The checkbox **Include the
+mathematical appendix** applies to both the PDF and the assets; leaving it out does not change the configuration hash.
+CLI: `make_report.py index --state MN --weighted --assets ~/Desktop/mn --no-appendix`.
+
+### Reproduction code: send a report someone can rerun
+
+Each Report tab has **Download reproduction code** (Python, R or both) and **Download parquet_data.zip**. The code
+bundle holds standalone scripts, written from the report's configuration record (same hash as the PDF), plus
+`config.json` and a README; the scripts import nothing from this app and rebuild the report's tables (CSV), figures
+(PNG) and results from the parquet files. To send a reproducible report: the PDF, the code zip and `parquet_data.zip`.
+The recipient unzips both side by side and runs `python reproduce_index_CA.py` or `Rscript reproduce_index_CA.R`.
+
+```bash
+uv run python scripts/make_report.py index --state CA --code python r --code-out ~/Desktop/for_adams
+uv run python scripts/make_data_zip.py --out ~/Desktop/for_adams/parquet_data.zip   # --exclude-restricted
+```
+
+The Python scripts reproduce the app exactly. The R scripts agree to rounding on every deterministic number; LASSO and
+elastic net (glmnet) agree to the solvers' tolerance, and bootstrap and permutation p-values use R's own random numbers
+(details in each bundle's README and D-29). `parquet_data.zip` includes the restricted `data/ehe` extracts by default;
+its README flags them, and no script reads them.
+
+## Rebuild `data/` from the sources
+
+Only needed if a source changes. The build scripts need the `build` dependency group (`uv sync --group build`). The
+source folders as they were on 2026-11-18 (OneDrive must have the files downloaded):
+
+```bash
+OD="$HOME/Library/CloudStorage/OneDrive-UWM/PhD Files"
+HW5="$OD/_Files by Semester/_Fall 2026/COMPSCI 715/Assignments/HW5"
+#   data/raw/AP *.csv; data/shapes/cb_2023_us_county_500k.zip, cb_2021_us_state_500k.zip
+EHE="$OD/_Dissertation Files/Paper 1 - PS21-2102 and HIV Outcomes/ehe-dashboard-shiny"
+#   data/ehe_counties*.{parquet,xlsx}, ehe_cbos.parquet, cb_2021_us_county_500k.zip, data/cache/acs/,
+#   www/topojson/usa_110m.json
+ADJ=data/reference/county_adjacency2025.txt        # Census county adjacency file (kept in data/reference)
+
+uv run python scripts/build_atlas_panel.py --raw "$HW5/data/raw"
+uv run python scripts/build_reference.py  --hw5 "$HW5" --ehe-dashboard "$EHE" --adjacency "$ADJ"
+uv run python scripts/build_population.py --ehe-dashboard "$EHE"
+# ACS 5-year county totals (2010-2024 already cached in data/cache/acs/). Newer releases need the network and a Census
+# API key in CENSUS_API_KEY or "$EHE/secrets.toml"; the key is never printed or written anywhere. Run in macOS Terminal.
+uv run python scripts/build_population.py --ehe-dashboard "$EHE" --fetch-acs 2025
+uv run python scripts/export_methods.py           # refresh docs/METHODS.md after editing stif/methods.py
+```
+
+A rebuild from the same sources reproduces every file in `data/` exactly (checked 2026-11-18).
+Provenance of each source is in [`docs/SOURCES.md`](docs/SOURCES.md).
+
+## Layout
+
+```
+stif-app.py              the app: global sidebar (state, suppression mode, report author) + six tabs
+stif/
+  config.py              paths, labels, colours, model constants
+  data.py                every file read, cached (lru_cache); nothing touches the network
+  suppression.py         obs_status, censoring bounds, the include/exclude toggle (apply_mode)
+  spatial.py             neighbour edges (contiguity / k-nearest / inverse distance), W, Moran's I, LISA
+  forecast.py            design matrix, Ridge/LASSO/elastic net, back-test, intervals, model choice
+  sti_index.py           index, weighting, regressions, robustness, predictive check, tables
+  inference.py           OLS/WLS with year FE, CR2 + Satterthwaite, closed-form wild cluster bootstrap, placebo
+  pipeline.py            headless runs shared by the app, scripts/make_report.py and the tests
+  codegen.py, repro/     reproduction scripts (Python and R templates filled with a report's configuration) and
+                         parquet_data.zip
+  assets.py, tables.py   Report Assets: report.qmd (Typst) + figures + numeric tables with their display rules
+  records.py             configuration records (what every report must state)
+  reports.py, pdf_figures.py   PDF reports (reportlab) and their figures (matplotlib)
+  methods.py             the single source of the Methods tab, the PDF appendix and docs/METHODS.md
+  figures.py, plotly_output.py, ui_helpers.py   app charts, maps and widgets
+  tabs/                  one Shiny module per tab
+scripts/                 build_atlas_panel, build_reference, build_population, make_report, make_data_zip,
+                         export_methods
+tests/                   pytest; fixtures/ holds the HW5 and R outputs the reproduction tests compare against
+docs/                    DECISIONS, DATA_DICTIONARY, METHODS, SOURCES, R_PYTHON_ROSETTA, PROGRESS
+data/                    built inputs (git-ignored)      reports/   archived PDFs + JSON (git-ignored)
+www/                     static assets
+```
+
+## Data handling rules
+
+* `data/ehe/` holds extracts of the PS21-2102 workbook used by ehe-dashboard-shiny. They are **restricted-derived:
+  local use only, never deploy, never commit** (`.gitignore` excludes all of `data/` and `reports/`).
+* `secrets.toml` (Census API key) is git-ignored and read only by `scripts/build_population.py --fetch-acs`.
+* Raw sources are read, never modified. Every judgment call is dated in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+
+## Requirements
+
+Python ≥ 3.12 (pinned 3.13 in `.python-version`), with versions locked in `uv.lock`: shiny 1.9, plotly 6 (< 7: maps use
+MapLibre `choroplethmap` with the tile-free `white-bg` style), pandas, numpy, scipy, scikit-learn, pyarrow, matplotlib,
+reportlab, pillow. Build group: geopandas, pyogrio, shapely, openpyxl. Dev group: pytest, playwright, pyflakes.
+No R installation is needed; `docs/R_PYTHON_ROSETTA.md` maps each Python step to its R equivalent.
