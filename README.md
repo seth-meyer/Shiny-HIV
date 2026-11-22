@@ -19,9 +19,9 @@ TDA-EHE is a style guide for this project only. Nothing from it is imported, and
 # once: install uv (https://docs.astral.sh/uv/)
 brew install uv
 
-cd ~/Desktop/Workshop/"Shiny Projects"/"STI Index App"
+cd ~/PATH/"STI Index App"
 uv sync                                           # builds .venv from uv.lock (Python 3.13)
-uv run shiny run stif-app.py --launch-browser     # http://127.0.0.1:8000
+uv run shiny run stif-app.py --launch-browser     # http://127.0.0.1:8000 # can specify --port
 ```
 
 The prebuilt `data/` folder ships with the project, so the app runs without the source folders or the network.
@@ -63,14 +63,16 @@ bundle holds standalone scripts, written from the report's configuration record 
 The recipient unzips both side by side and runs `python reproduce_index_CA.py` or `Rscript reproduce_index_CA.R`.
 
 ```bash
-uv run python scripts/make_report.py index --state CA --code python r --code-out ~/Desktop/for_adams
-uv run python scripts/make_data_zip.py --out ~/Desktop/for_adams/parquet_data.zip   # --exclude-restricted
+uv run python scripts/make_report.py index --state CA --code python r --code-out ~/PATH
+uv run python scripts/make_data_zip.py --out ~/PATH/parquet_data.zip   # --exclude-restricted
 ```
 
 The Python scripts reproduce the app exactly. The R scripts agree to rounding on every deterministic number; LASSO and
 elastic net (glmnet) agree to the solvers' tolerance, and bootstrap and permutation p-values use R's own random numbers
 (details in each bundle's README and D-29). `parquet_data.zip` includes the restricted `data/ehe` extracts by default;
 its README flags them, and no script reads them.
+
+<!-- Relevant only to Seth Meyer
 
 ## Rebuild `data/` from the sources
 
@@ -97,6 +99,7 @@ uv run python scripts/export_methods.py           # refresh docs/METHODS.md afte
 
 A rebuild from the same sources reproduces every file in `data/` exactly (checked 2026-11-18).
 Provenance of each source is in [`docs/SOURCES.md`](docs/SOURCES.md).
+--> 
 
 ## Layout
 
