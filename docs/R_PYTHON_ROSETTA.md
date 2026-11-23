@@ -49,6 +49,9 @@ Each row: what the Python in this project does, and the R you would write for th
 | Wild cluster bootstrap (Webb) | `inference.wcb_inference(d, B, rng)` (closed form) | `fwildclusterboot::boottest(fit, param = "x", B = 9999, type = "webb")` |
 | Test-inversion CI | `scipy.optimize.brentq` on the p-value | `boottest(...)$conf_int` |
 | OLS forecast of 2024 STI | `np.linalg.lstsq` of rate on lag rate + prediction interval | `predict(lm(rate ~ lag), interval = "prediction")` |
+| NB2 imputation model | `imputation.nb_fit(y, Z, log pop)` (IRLS + profile alpha) | `MASS::glm.nb(cases ~ factor(county) + factor(year) + w_chl + w_gon + w_syph + offset(log(pop13)))` |
+| Draw a suppressed count | `imputation.draw_truncated_nb(mu, alpha, rng)` | `k <- 1:4; sample(k, 1, prob = dnbinom(k, size = 1/alpha, mu = mu))` |
+| Rubin's rules | `imputation.rubin(Q, U, nu_com)` | `mice::pool.scalar(Q, U)` (df as in Methods M2) |
 
 ## App and reports
 

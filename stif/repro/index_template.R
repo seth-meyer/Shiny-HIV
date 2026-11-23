@@ -687,6 +687,12 @@ figures <- function(ri, res, main_sample, perf) {
 write_out <- function(d, name) write.csv(d, file.path(OUT_DIR, name), row.names = FALSE, na = "")
 
 main <- function() {
+  if (identical(CONFIG$mode, "impute")) {
+    stop(paste("This report pools multiply imputed suppressed HIV counts (suppression mode 'impute').",
+               "The R version of that path is not written yet: run the Python script, which reproduces the report",
+               "exactly from imputations.csv, or rebuild the report in exclude mode for an R reproduction."),
+         call. = FALSE)
+  }
   check_inputs()
   dir.create(OUT_DIR, showWarnings = FALSE, recursive = TRUE)
   L <- load_rates()

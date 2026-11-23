@@ -132,7 +132,7 @@ def panel_server(input, output, session, ctx):
                               "Connecticut 2022, Kalawao HI), not small counts, so STI cells have no bound and the "
                               "toggle does not change them.")
         rows = []
-        for mode in SUPPRESSION_MODES:
+        for mode in [m for m in SUPPRESSION_MODES if m != "impute"]:      # imputation: STI Index, not a fixed value
             d = data.state_frame(st, mode)
             d = d[(d["disease"] == j)]
             g = d.groupby("year").apply(
@@ -144,5 +144,8 @@ def panel_server(input, output, session, ctx):
                          "Population-weighted rate, last year": float(g.iloc[-1]) if len(g) else np.nan})
         return TagList(ui.h6("What the suppression toggle changes for this measure", class_="mt-3"),
                        html_table(pd.DataFrame(rows), digits=2),
-                       caption("Bounds use the county's AtlasPlus-implied 13+ population. Forecast back-tests and the "
-                               "index performance check always score against published values only."))
+                       caption("Bounds use the county's AtlasPlus-implied 13+ population. Multiple imputation (the "
+                               "default) is not a fixed value: the STI Index tab draws each suppressed HIV count from a "
+                               "negative binomial within 1-4, 50 times, and pools by Rubin's rules (Methods M2); the "
+                               "Forecasts tab then uses published values. Forecast back-tests and the index "
+                               "performance check always score against published values only."))

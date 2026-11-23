@@ -61,9 +61,12 @@ def index_record(res: dict, pc) -> dict:
         "index_base_year": cfg.base_year,
         "weighting": weighting_block(cfg, res.get("weight_notes", [])),
         "suppression_mode": cfg.mode,
+        **({"imputation": imputation_block(cfg, res)} if cfg.mode == "impute" else {}),
         "model_specifications": {
             "summary": f"{'WLS' if cfg.weighted else 'OLS'} of HIV index on STI index with year fixed effects, "
-                       f"clustered by county; inference {res['method']}",
+                       f"clustered by county; inference {res['method']}"
+                       + (f", pooled over {res['mi']['M']} imputations by Rubin's rules"
+                          if (res.get("mi") or {}).get("M") else ""),
             "regression": "w_HIV(i,t,R) = a(t,R) + b(R) w_STI(i,t,R) + e; year FE; county clusters",
             "inference": res["method"], "inference_setting": cfg.inference, "wcb_draws": cfg.wcb_draws,
             "wcb_weights": "Webb six-point", "placebo_reps": cfg.placebo_reps if cfg.inference == "placebo" else None,
@@ -82,6 +85,23 @@ def index_record(res: dict, pc) -> dict:
         },
     }
     return finalize_record(rec)
+
+
+def imputation_block(cfg, res: dict) -> dict:
+    """What the record says about the multiple imputation of suppressed HIV counts (mode "impute", D-44)."""
+    from .config import MI_BURN, MI_PREDICTIVE, MI_REFRESH, MI_THIN
+    from .sti_index import MI_SEED
+    mi = res.get("mi") or {}
+    dg = mi.get("diagnostics")
+    n = int(dg["n_suppressed"].sum()) if dg is not None and len(dg) else 0
+    return {"imputations": int(mi.get("M", 0)), "suppressed_county_years_imputed": n,
+            "model": "NB2 per region x HIV measure: log mu = log pop13 + county + year + chlamydia, gonorrhea and "
+                     "P&S syphilis indexes; suppressed counts censored to 1-4",
+            "sampler": f"data augmentation, flat priors, normal-approximation steps; burn-in {MI_BURN}, thin {MI_THIN}, "
+                       f"dispersion profile refreshed every {MI_REFRESH}; seed {MI_SEED}",
+            "pooling": "Rubin's rules; Barnard-Rubin df with nu_obs = nu_com (1 - lambda), nu_com = CR2 Satterthwaite df",
+            "predictive_check_imputations": min(int(mi.get("M", 0)), MI_PREDICTIVE),
+            "note": mi.get("note", "")}
 
 
 def ml_record(ctx: dict, sections: list[str], index_cfg=None) -> dict:

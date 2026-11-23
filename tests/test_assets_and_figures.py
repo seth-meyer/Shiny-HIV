@@ -18,9 +18,11 @@ pytestmark = needs_data
 
 @pytest.fixture(scope="module")
 def vt():
-    """Vermont: the HIV-diagnoses index is undefined in every region (zero 2019 base), so designs go missing."""
+    """Vermont in exclude mode: the HIV-diagnoses index is undefined in every region (zero 2019 base), so designs go
+    missing. Under the default (imputation, D-44) the suppressed base-year cells make those bases positive; that case
+    is tested in tests/test_imputation.py."""
     from stif import pipeline
-    return pipeline.run_index(pipeline.default_index_config("VT", inference="CR2"))
+    return pipeline.run_index(pipeline.default_index_config("VT", inference="CR2", mode="exclude"))
 
 
 # ---- figure rules ----------------------------------------------------------------------------------------------------

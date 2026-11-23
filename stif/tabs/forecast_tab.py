@@ -223,7 +223,9 @@ def panel_server(input, output, session, ctx):
                        interactions=tuple(i for i in fc.INTERACTION_LABELS if i in (input.interactions() or ())),
                        spatial=tuple(s for s in SPATIAL if s in (input.spatial() or ())),
                        weights=input.weights(), k=int(input.k() or 5), band_km=float(input.band() or 100),
-                       cross_state=bool(input.cross_state()), mode=ctx.mode())
+                       cross_state=bool(input.cross_state()),
+                       # multiple imputation is an STI Index method (D-44); forecasts use published values then
+                       mode="exclude" if ctx.mode() == "impute" else ctx.mode())
 
     @reactive.calc
     def models() -> tuple[str, ...]:

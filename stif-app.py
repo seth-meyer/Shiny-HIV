@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))          # `import stif
 from shiny import App, reactive, render, ui  # noqa: E402
 
 from stif import data  # noqa: E402
-from stif.config import APP_VERSION, STATE_NAMES, SUPPRESSION_MODES, WWW_DIR  # noqa: E402
+from stif.config import APP_VERSION, DEFAULT_MODE, STATE_NAMES, SUPPRESSION_MODES, WWW_DIR  # noqa: E402
 from stif.plotly_output import PLOTLY_BINDING_JS  # noqa: E402
 from stif.tabs import data_tab, forecast_tab, index_tab, log_tab, methods_tab, population_tab  # noqa: E402
 from stif.ui_helpers import STYLE_CSS, caption, md_caption  # noqa: E402
@@ -43,7 +43,7 @@ except data.DataMissingError as exc:          # a fresh checkout without data/: 
 sidebar = ui.sidebar(
     ui.input_select("state", "State", {s: f"{STATE_NAMES[s]} ({s})" for s in STATES},
                     selected="CA" if "CA" in STATES else STATES[0]),
-    ui.input_radio_buttons("mode", "Suppressed HIV county-years", SUPPRESSION_MODES, selected="exclude"),
+    ui.input_radio_buttons("mode", "Suppressed HIV county-years", SUPPRESSION_MODES, selected=DEFAULT_MODE),
     ui.div("Applies to every tab. Suppressed HIV counts are 1-4 (AtlasPlus publishes 0 or ≥ 5); 'include' enters "
            "them at the chosen bound over the county's 13+ population. STI cells have no bound and stay missing.",
            class_="stif-help"),

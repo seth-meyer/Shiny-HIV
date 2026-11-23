@@ -29,7 +29,8 @@ needs_data = pytest.mark.skipif(not _have_data(), reason="built data/ not found;
 
 @pytest.fixture(scope="session")
 def ca_index():
-    """The California STI Index with the paper's v2 regions (unweighted, base 2019), computed once per session."""
+    """The California STI Index with the paper's v2 regions (unweighted, base 2019, suppressed county-years
+    excluded as in the R analysis it is checked against), computed once per session."""
     from stif import pipeline
-    cfg = pipeline.default_index_config("CA", wcb_draws=999)
+    cfg = pipeline.default_index_config("CA", wcb_draws=999, mode="exclude")
     return pipeline.run_index(cfg)

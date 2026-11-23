@@ -12,6 +12,7 @@ plus `cases_lo` / `cases_hi`, `prev_status`, `status_changed` and `run_length`. 
 it is shown on the maps, in tooltips, in the Data & suppression tab and in every report.
 
 The toggle (`apply_mode`) decides what a suppressed HIV county-year contributes to an analysis:
+    impute   multiply imputed in the STI Index (stif/imputation.py, D-44, the default); published values elsewhere
     exclude  nothing (the published-data analysis; HW5 and the STI Index paper)
     lower    1 case / 13+ population x 100,000
     mid      2.5 cases / ...
@@ -122,7 +123,7 @@ def apply_mode(df: pd.DataFrame, mode: str) -> pd.DataFrame:
     out = df.copy()
     out["rate_used"] = out["rate"].astype(float)
     out["is_bound"] = False
-    if mode == "exclude":
+    if mode in ("exclude", "impute"):              # "impute": published values here; sti_index imputes (D-44)
         return out
     k = SUPPRESSION_CASES[mode]
     m = ((out["obs_status"].astype(str) == "suppressed") & out["disease"].isin(BOUNDED_MEASURES)

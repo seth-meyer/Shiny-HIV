@@ -28,6 +28,9 @@ features. Seth Meyer, UWM health-economics PhD candidate. README.md is the user 
    the Builder's log). A table whose cells are formatted text must pass num= (tables.NumTable / LongTable) so its CSV
    holds numbers (D-37). Trend lines are solid through reported years and dashed across the years between
    (sti_index.gap_bridges; D-34, D-42); dashed means only that, so model forecasts are dotted, the naive dash-dot.
+10. Errors that are identified and logged will be saved into ~/Desktop/Workshop/Shiny Projects/STI Index App/ and tagged with the relevant date.
+	Analyze any errors logged, respond to each, identify the solution and implementation, propose it, execute it when instructed, and then 
+	move the error log into /STI Index App/resolved/.x
 
 ## Commands
 `uv sync` · `uv run shiny run stif-app.py --launch-browser` · `uv run pytest` ·

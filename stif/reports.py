@@ -491,7 +491,13 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
     if facts.get("influential"):
         top = ", ".join(f"{k} ({v})" for k, v in facts["influential"].items() if k)
         bl.append(f"**Influential counties:** the county whose removal moves a slope most is, most often, {top}.")
-    bl.append(f"**Inference:** {res['method']}" + (
+    mi = res.get("mi") or {}
+    if mi.get("M"):
+        bl.append(f"**Inference:** CR2 with Satterthwaite degrees of freedom on each of {mi['M']} imputed panels, "
+                  "pooled by Rubin's rules (Barnard-Rubin degrees of freedom). The wild bootstrap and the placebo test "
+                  "have no standard pooling rule for multiple imputation; they are used in exclude mode.")
+    else:
+      bl.append(f"**Inference:** {res['method']}" + (
         f" was chosen by the placebo test (false-positive rate closer to 5%: WCB {100 * res['choice']['rej_wcb_mean']:.1f}%, "
         f"CR2 {100 * res['choice']['rej_cr2_mean']:.1f}% on average)." if res.get("choice") else
         " was selected in the configuration (the placebo test was not run for this report)."))
@@ -508,7 +514,17 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
                   f"{sk.get('unweighted', np.nan):+.3f} unweighted and {sk.get('population-weighted', np.nan):+.3f} "
                   f"population-weighted; weighting improves skill in {nb} of {len(better)} designs.")
     nbound = int(ci["is_bound"].sum())
-    bl.append(f"**Suppression:** {SUPPRESSION_MODES[cfg.mode].lower()}"
+    if mi.get("M"):
+        nimp = int(mi["diagnostics"]["n_suppressed"].sum())
+        lam = mm.dropna(subset=["mi_lambda"])
+        worst = lam.loc[lam["mi_lambda"].idxmax()] if len(lam) else None
+        bl.append(f"**Suppression:** multiply imputed. The {nimp} suppressed HIV county-years (each known to hold 1-4 "
+                  f"cases) were drawn {mi['M']} times from a negative binomial with county, year and STI terms; every "
+                  "estimate was computed on each completed panel and pooled."
+                  + (f" The imputation accounts for at most {worst.mi_lambda:.0%} of a slope's variance "
+                     f"({worst.region}, {LABEL[worst.hiv]} on {LABEL[worst.sti]})." if worst is not None else ""))
+    else:
+      bl.append(f"**Suppression:** {SUPPRESSION_MODES[cfg.mode].lower()}"
               + (f"; {nbound} suppressed HIV county-years enter at the bound." if cfg.mode != "exclude" else
                  "; suppressed rates are left out of every mean and regression, not treated as zero."))
     b.bullets(bl)
@@ -556,8 +572,10 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
     t1 = si.table1_num(res)
     b.table(t1.display(), f"{cfg.base_year} base rates per 100,000 "
             f"({'population-weighted' if cfg.weighted else 'unweighted county'} mean)",
-            notes=["Parentheses show the counties with an observed rate where some are suppressed. Syphilis means "
-                   "primary and secondary syphilis. Counts after region names are the counties assigned."], num=t1)
+            notes=["Parentheses show the counties with a published rate where some are suppressed. Syphilis means "
+                   "primary and secondary syphilis. Counts after region names are the counties assigned."]
+            + (["Under multiple imputation the HIV bases include the imputed base-year values (mean over "
+                "imputations)."] if (res.get("mi") or {}).get("M") else []), num=t1)
 
     # ---- 2024 forecast ----------------------------------------------------------------------------------------------
     if cfg.forecast_2024:
@@ -633,7 +651,15 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
         "means a county one full base-year regional mean higher on the STI index has an HIV index 0.6 regional "
         "means higher. Both indexes are unit-free, so slopes compare across regions.")
     b.h2("CR2 or wild cluster bootstrap")
-    if res.get("choice"):
+    if (res.get("mi") or {}).get("M"):
+        b.p(f"Suppressed HIV counts are multiply imputed ({res['mi']['M']} imputations), so inference is CR2 with "
+            "Satterthwaite degrees of freedom on each completed panel, pooled by Rubin's rules: the pooled slope is "
+            "the mean over imputations, its variance adds the between-imputation variance to the mean CR2 variance, "
+            "and the degrees of freedom fall with the share of the variance that comes from the imputation "
+            "(Barnard-Rubin). A design with nothing imputed keeps its published-data interval exactly. The wild "
+            "bootstrap and the placebo test have no standard pooling rule for multiple imputation and are used in "
+            "exclude mode.")
+    elif res.get("choice"):
         c = res["choice"]
         b.p(f"Both methods start from the same OLS slopes and R², so the choice was made on false positives. Whole "
             f"county HIV series were shuffled across counties within each region ({cfg.placebo_reps} times per "
@@ -688,6 +714,9 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
         gone = [r for r in cfg.regions if r not in pf.scatter_regions(res, hiv)]
         if gone:
             cap += " " + si.unavailable_note(res, hiv, gone) + " Those columns are left out."
+        if (res.get("mi") or {}).get("M"):
+            cap += (" Dark-ringed points are suppressed county-years at their mean imputed value; the line is the "
+                    "pooled slope.")
         b.figure(pf.scatter(res, hiv), cap)
 
     # ---- Levels ----------------------------------------------------------------------------------------------------
@@ -776,7 +805,26 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
         "available). The table counts HIV county-years by status and region, 2008-2024.")
     b.table(tab.rename(columns={"region": "Region", "disease": "Measure"}), "HIV county-years by observation status",
             font_size=6.8)
-    b.p(f"Mode used: **{SUPPRESSION_MODES[cfg.mode]}**." + (
+    if (res.get("mi") or {}).get("M"):
+        mt = si.mi_table_num(res)
+        b.p(f"Mode used: **{SUPPRESSION_MODES[cfg.mode]}**. A suppressed HIV count is interval-censored: AtlasPlus "
+            "publishes HIV counts only as 0 or at least 5, so a suppressed county-year holds 1-4 cases. Excluding it "
+            "drops exactly the county-years with a few cases while keeping the zeros, so small counties enter only "
+            "in their zero years. Here each suppressed count is drawn from a negative binomial fitted to the region's "
+            "county-years (county effects, year effects and the three STI indexes, so the imputation model holds "
+            "every variable of the regressions), truncated to 1-4, and every estimate is pooled over the "
+            f"{res['mi']['M']} completed panels (Methods M2). The imputation matters most in small counties; in "
+            "large counties counts are rarely suppressed.")
+        if mt is not None:
+            b.table(mt.display(), "Imputation model by region and HIV measure",
+                    notes=["Imputed: suppressed county-years drawn; mean count: mean imputed count (1-4); dispersion: "
+                           "negative binomial alpha (0 = Poisson); g: change in log HIV rate per index unit of each "
+                           "STI, within county and year (median and 95% of draws); max lambda: the largest share of a "
+                           "slope's variance due to the imputation over the three STIs (main sample)."],
+                    font_size=6.4, num=mt,                     # widths so no header breaks mid-word (6.5 in)
+                    col_widths=[w * inch for w in (0.55, 0.58, 0.6, 0.42, 0.7, 1.09, 1.09, 1.09, 0.36)])
+    else:
+      b.p(f"Mode used: **{SUPPRESSION_MODES[cfg.mode]}**." + (
         " Suppressed rates are excluded, not treated as zero, so estimates lean on counties with enough cases to "
         "report." if cfg.mode == "exclude" else
         f" {nbound} suppressed HIV county-years enter at the bound; rerun with the other bounds to bracket the "
@@ -791,6 +839,8 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
         "**Weighting.** " + ("The base and means are population-weighted with fixed base-period weights."
                              if cfg.weighted else "The base is unweighted: small counties count as much as large ones."),
         "**Suppression.** HIV diagnoses are missing for many small counties; " + (
+            "they are multiply imputed within 1-4 cases; the imputation model assumes a level for each county fixed over "
+            "time, common year effects and a common STI association within the region." if cfg.mode == "impute" else
             "they are excluded, not treated as zero." if cfg.mode == "exclude" else
             "they enter at an imputed bound in this report."),
         "**Small counts.** A few cases can produce large index values in small counties.",

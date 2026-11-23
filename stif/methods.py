@@ -38,7 +38,7 @@ def sections() -> dict[str, dict]:
               "is therefore the all-ages, both-sexes, all-races county total, and the app does not distinguish by "
               "sex, race or age. Stratified analyses are planned for a later version."),
     ]}
-    S["suppression"] = {"title": "M2. Observation status and the suppression toggle", "blocks": [
+    S["suppression"] = {"title": "M2. Observation status, censored counts and multiple imputation", "blocks": [
         ("p", "Every county-year-measure carries one observation status (a unit-level variable, as in TDA-EHE):"),
         ("ul", ["**positive**: published count > 0 (for HIV this means at least 5)",
                 "**zero**: published count of 0",
@@ -47,9 +47,48 @@ def sections() -> dict[str, dict]:
                 "**not available**: 'Data not available' (no unit that year, or not released)"]),
         ("eq", r"$C_{ijt}\in[\,\underline{C}_{ijt},\ \overline{C}_{ijt}\,]=\{1,\ldots,4\}\ \mathrm{if\ suppressed};"
                r"\qquad \tilde{y}_{ijt}(k)=10^{5}\,k\,/\,\hat{P}^{(13+)}_{it},\quad k\in\{1,\ 2.5,\ 4\}$"),
-        ("p", "**Exclude** (default) drops suppressed county-years from every estimate, as in HW5 and the STI Index "
-              "paper. **Include** replaces each suppressed HIV rate by the bound value $\\tilde y(k)$ at the lower "
-              "bound (k = 1), midpoint (2.5) or upper bound (4) and flags it. Published values never change. STI "
+        ("h", "Multiple imputation of censored counts (default)"),
+        ("p", "A suppressed HIV count is not missing at random if it is treated as missing: it is hidden exactly "
+              "when it is 1-4, so dropping it removes the county-years with a few cases and keeps the zeros, and a "
+              "small county enters a regression only in its zero years. Treated as interval-censored, it is "
+              "coarsened at random (Heitjan and Rubin 1991): the rule depends on the count only through the "
+              "interval, so it is ignorable once the model conditions on the interval. By default every suppressed "
+              "HIV count of an assigned county is therefore multiply imputed. One negative binomial is fitted per "
+              "region and HIV measure to all the region's county-years 2008-2024, with the 13+ population as "
+              "offset, county effects (each county's level), year effects and the region's chlamydia, gonorrhea and "
+              "P&S syphilis indexes. The year effects and the STI indexes are the variables of the regressions in "
+              "M6, so the imputation model is congenial with every analysis that uses the counts (Meng 1994); the "
+              "county effects keep each county's own level."),
+        ("eq", r"$C_{it}\sim\mathrm{NB2}(\mu_{it},\alpha),\quad \log\mu_{it}=\log P^{(13+)}_{it}+a_i+d_t+"
+               r"\sum_{s}g_s\,w^{s}_{itR},\qquad C_{it}\in\{1,\ldots,4\}\ \mathrm{if\ suppressed}$"),
+        ("p", "Negative binomial (variance $\\mu+\\alpha\\mu^2$) rather than Poisson, because with these terms the "
+              "large counties are overdispersed; for the small means of suppressed cells the two nearly coincide. "
+              "Draws are by data augmentation (Tanner and Wong 1987) with flat priors: the dispersion from its "
+              "profile likelihood, the coefficients from their normal approximation given the completed counts, "
+              "then each suppressed count from the negative binomial truncated to 1-4; after a burn-in every fourth "
+              "draw is kept, 50 imputations by default. Counties with only published zeros carry no information for "
+              "the others and are left out of the fit. Every estimate (indexes, bases, regressions, robustness, "
+              "cross-sections, the predictive check) is computed on each completed panel and pooled by Rubin's rules:"),
+        ("eq", r"$\bar{Q}=\frac{1}{M}\sum_{m}\hat{Q}_m,\quad T=\bar{U}+(1+1/M)\,B,\quad "
+               r"\lambda=\frac{(1+1/M)B}{T},\quad \frac{1}{\nu}=\frac{\lambda^{2}}{M-1}+"
+               r"\frac{1}{\nu_{com}(1-\lambda)}$"),
+        ("p", "$\\bar U$ is the mean CR2 variance, *B* the variance of the slopes across imputations and "
+              "$\\nu_{com}$ the CR2 Satterthwaite df, which are the same in every imputation. These are Barnard and "
+              "Rubin's degrees of freedom without their small-sample factor $(\\nu_{com}+1)/(\\nu_{com}+3)$, "
+              "which was derived for residual df and would cut Satterthwaite df of 2-10 by a third to a half even "
+              "where nothing is imputed; without it a design with no imputed county-year keeps its published-data "
+              "interval exactly. Indexes, regional means, R² and robustness slopes are averaged over imputations "
+              "(exact for the indexes and the slopes, which are linear in the counts given the STI side). The "
+              "imputation acts mainly in small counties, where counts are suppressed; there it removes the bias of "
+              "dropping the years with cases and lets the standard errors carry the uncertainty about the hidden "
+              "counts instead of ignoring those county-years. The wild bootstrap and the placebo test have no "
+              "standard pooling rule and are used in exclude mode."),
+        ("h", "Exclude and the bound modes"),
+        ("p", "**Exclude** drops suppressed county-years from every estimate, as in HW5 and the STI Index "
+              "paper (the published-data analysis). **Include** replaces each suppressed HIV rate by the bound value "
+              "$\\tilde y(k)$ at the lower bound (k = 1), midpoint (2.5) or upper bound (4) and flags it, which "
+              "brackets the results. The Forecasts tab uses published values under multiple imputation. Published "
+              "values never change. STI "
               "'suppression' in these exports is whole-jurisdiction non-reporting (Maryland 2021, Connecticut 2022, "
               "Kalawao HI), not small counts, so STI suppressed cells have no bound and stay missing in every mode. "
               "Forecast back-tests and the predictive check always score against published values only."),
@@ -194,8 +233,9 @@ def sections() -> dict[str, dict]:
                 "program exposure.",
                 "Diagnoses are not incidence: they move with testing and reporting as well as transmission; 2020 "
                 "(COVID-19) disrupted testing everywhere.",
-                "Suppressed HIV counts lie in 1-4 (AtlasPlus publishes 0 or ≥ 5); the include modes impute a point in "
-                "that interval and the 13+ denominator is AtlasPlus-implied.",
+                "Suppressed HIV counts lie in 1-4 (AtlasPlus publishes 0 or ≥ 5). Multiple imputation (default) "
+                "assumes, within a region, a level for each county that is fixed over time, common year effects and a common association with "
+                "the STI indexes; the bound modes impute a fixed point; the 13+ denominator is AtlasPlus-implied.",
                 "Few clusters: regions with few counties give imprecise and unstable intervals (the bootstrap is "
                 "discrete with under about 10 clusters).",
                 "Unweighted indexes weight every county equally; population weighting fixes weights at one base "

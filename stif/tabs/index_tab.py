@@ -463,6 +463,14 @@ def panel_server(input, output, session, ctx):
             ch = res["choice"]
             txt += (f" Placebo test chose {res['method']}: mean false-positive rate WCB "
                     f"{100 * ch['rej_wcb_mean']:.1f}%, CR2 {100 * ch['rej_cr2_mean']:.1f}% (target 5%).")
+        mi = res.get("mi") or {}
+        if mi.get("M"):
+            txt += (f" Suppressed HIV counts multiply imputed ({int(mi['diagnostics']['n_suppressed'].sum())} "
+                    f"county-years, {mi['M']} imputations; negative binomial with county, year and STI terms); "
+                    "slopes, CR2 standard errors and intervals pooled by Rubin's rules. The wild bootstrap and the "
+                    "placebo test apply in exclude mode only.")
+        elif mi.get("note"):
+            txt += " " + mi["note"]
         miss = si.missing_note(res)
         return TagList(alert("Empty grey circles at 0 mark designs with no estimate. " + miss, "warning") if miss
                        else None, caption(txt))

@@ -436,13 +436,17 @@ def scatter_fig(res: dict, hiv: str) -> go.Figure:
                 if q.empty:
                     continue
                 size = (4 + 12 * np.sqrt(q["w"] / d["w"].max())) if cfg.weighted else (6 if est else 5)
+                imp = q["imputed"].astype(bool).to_numpy() if "imputed" in q else np.zeros(len(q), bool)
                 fig.add_trace(go.Scatter(
                     x=q["x"], y=q["y"], mode="markers", showlegend=False,
                     marker=dict(symbol=sym, size=size, color=_rgba(col, 0.9 if est else 0.5),
-                                line=dict(width=1, color=col) if est else dict(width=0)),
-                    customdata=np.column_stack([q["county"], q["year"]]),
+                                line=dict(width=np.where(imp, 1.5, 1 if est else 0).tolist(),
+                                          color=np.where(imp, INK, col).tolist())),   # dark ring (D-44)
+                    customdata=np.column_stack([q["county"], q["year"],
+                                                np.where(imp, " (HIV suppressed: mean imputed value)", "")]),
                     hovertemplate=("%{customdata[0]}, %{customdata[1]}" + (" (STI forecast)" if est else "")
-                                   + "<br>STI %{x:+.2f}, HIV %{y:+.2f} vs region-year mean<extra></extra>")),
+                                   + "%{customdata[2]}<br>STI %{x:+.2f}, HIV %{y:+.2f} vs region-year mean"
+                                     "<extra></extra>")),
                     k + 1, c + 1)
             s = main_slope(res, hiv, sti, reg)
             if np.isfinite(s):
@@ -454,9 +458,12 @@ def scatter_fig(res: dict, hiv: str) -> go.Figure:
                                    row=k + 1, col=c + 1)
     fig.update_xaxes(zeroline=True, zerolinecolor="#e1e0d9")
     fig.update_yaxes(zeroline=True, zerolinecolor="#e1e0d9")
-    fig.update_layout(height=760, margin=dict(l=10, r=30, t=40, b=50), paper_bgcolor="rgba(0,0,0,0)")
+    fig.update_layout(height=760, margin=dict(l=70, r=30, t=40, b=50), paper_bgcolor="rgba(0,0,0,0)")
     fig.add_annotation(text="STI index, difference from the region's mean that year", x=0.5, y=-0.06,
                        xref="paper", yref="paper", showarrow=False, font=dict(size=12))
+    fig.add_annotation(text=f"{LABEL[hiv]} index, difference from the region's mean that year", x=0, y=0.5,
+                       xref="paper", yref="paper", xanchor="right", xshift=-42, textangle=-90,
+                       showarrow=False, font=dict(size=12))
     return fig
 
 

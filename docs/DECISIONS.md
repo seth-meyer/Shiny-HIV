@@ -298,3 +298,63 @@ published 0 counts as reported) draws both:
   into the top margin (it overlapped the first row's county names), and the PDF forecast panels label whole years
   (they read 2007.5, 2010.0, ...).
 
+**D-43 (2026-11-21) The county scatter labels its y-axis (Seth: "Install axes on the output regressions. There's no
+reason that needs to wait.").** The scatter (D-41) named only the x quantity, so the HIV quantity on the y-axis had
+to be read from the title. Both versions now carry "<HIV measure> index, difference from the region's mean that
+year" on the y-axis: `pdf_figures.scatter` with `fig.supylabel` (the STI row labels stay on each row), and
+`figures.scatter_fig` with a rotated annotation in a 70-pixel left margin (the row titles are on the right). Drawing
+only: no number, test or template changes; the reproduction templates do not draw this figure. Layout checked by
+rendering mock-ups of both figures in the cloud (matplotlib 3.11, plotly 6); not yet rendered from the app on the Mac.
+
+**D-44 (2026-11-21) Suppressed HIV counts are multiply imputed by default (Seth: "Update the app to include imputation
+with Rubin's rules including STI covariates into all calculations ... This is the new default, instead of simply
+excluding these observations. However, leave an option to exclude suppressed observations").** Why: a suppressed HIV
+count is interval-censored (1-4; AtlasPlus publishes 0 or >= 5). Treated as missing it is missing not at random:
+excluding it drops exactly the county-years with a few cases and keeps the zeros, so a small county enters only in
+its zero years. Treated as censored it is coarsened at random (Heitjan and Rubin 1991), ignorable given the interval.
+Found on California R3 (config 6b3303d839c8): Mariposa (0 positive, 9 zero, 8 suppressed) had the highest county
+slope in R3 (1.64 x the regional slope) purely from the zero floor; bounds at 1 and 4 cases moved it from 1.31 to
+0.03. Rules considered in a cloud session and dropped: a fixed 2.5 cases; Seth's neighbour-based expected-value
+rule (replaced by a recognised method at his request); a constant-rate Poisson per county (uncongenial: it omitted
+the analysis variables, Meng 1994).
+What the app does now (`stif/imputation.py`, `sti_index.compute_mi`; Methods M2):
+- **Imputation model**, one per region and HIV measure over all its county-years 2008-2024: NB2 with the 13+
+  population as offset, county effects, year effects and the region's chlamydia, gonorrhea and P&S syphilis indexes
+  (every variable of the 24 regressions, so congenial); suppressed counts censored to 1-4. Negative binomial because
+  the large counties are overdispersed under these terms (CA R3 diagnoses: Pearson dispersion 2.9, Kern 7.6).
+  Counties with only published zeros are left out of the fit (nothing to impute; a_i would go to -infinity). Small
+  designs (under three rows per parameter) take a linear year trend instead of year effects; a partly missing STI
+  index is mean-filled with an indicator, a wholly missing one (D-30) dropped.
+- **Draws**: data augmentation with flat priors and normal-approximation steps (dispersion from its profile
+  likelihood, refreshed every 10 iterations; coefficients from N(beta_hat, (Z'WZ)^-1) at the drawn dispersion; each
+  suppressed count from the NB truncated to 1-4); burn-in 200, thin 4, M = 50 (config `MI_*`), seed SEED + 44.
+- **Analysis**: the whole published-data pipeline on each completed panel: index, bases, regional means, the 48
+  regressions with CR2, robustness, cross-sections; the predictive check on the first 10 panels, fitted on the
+  completed panel and scored on published rates only (D-03).
+- **Pooling**: slopes and CR2 by Rubin's rules with Barnard-Rubin df, nu_obs = nu_com (1 - lambda), nu_com the
+  Satterthwaite df (constant across imputations). Barnard and Rubin's small-sample factor (nu+1)/(nu+3) is left out:
+  it was derived for residual df and cut Satterthwaite df of 1.7-6 by a third to a half even with nothing imputed
+  (California R2 intervals widened 2-5 fold with lambda = 0). Without it a design with nothing imputed keeps its
+  published-data interval exactly (tested). Indexes, bases, R², robustness slopes and cross-sections are averaged
+  (exact for anything linear in the counts). Single imputed county-years, if ever reported, use the mixture interval
+  (`imputation.mixture_interval`): their lambda is 0.6-0.97 and the Barnard-Rubin t has under one df.
+- **Inference** under imputation is CR2 + Rubin: the wild bootstrap and the placebo test have no standard pooling
+  rule, so they apply in exclude mode only (bears on open question 2 for Adams).
+- **Options kept**: exclude (the published-data analysis, unchanged and tested against the 6b3303d839c8 report) and
+  the three bound modes. The Forecasts tab uses published values under imputation (forecasts were not changed).
+- **Figures and reports**: imputed county-years are dark-ringed in both scatters at their mean imputed value (pink, the suppressed colour, is also R4's region colour); maps
+  show mean imputed indexes; the report gains an imputation-model table (imputed county-years, mean count,
+  dispersion, STI coefficients, the largest share of a slope's variance due to imputation) and MI wording throughout.
+- **Reproduction code**: the Python template reproduces the pooled report exactly from `imputations.csv`, which the
+  bundle now carries (the draws are an input, like the data: R cannot reproduce numpy's stream, D-29). The R template
+  has no imputation path yet and stops with a message; R parity is still tested in exclude mode. Open item.
+- **Effect on California (config 6b3303d839c8, exclude -> impute)**: R1 HIV-diagnosis slopes fall from 1.97 to 0.54
+  (chlamydia), 0.34 to 0.04 (gonorrhea, interval now spans 0) and 0.05 to 0.01 (syphilis): R1 had 154 of 323
+  diagnosis county-years suppressed, and excluding them had inflated its slopes. R3 is stable (gonorrhea 0.294 ->
+  0.299). Designs with nothing imputed are unchanged.
+- **Regions with no positive published count** (Vermont R2-R4 HIV diagnoses: only zeros and suppressed cells): in
+  exclude mode the base is 0 and the index undefined (D-30). Under imputation a suppressed base-year cell means the
+  true base is positive, so the index is defined; its slope is identified only by which county-years are zero and
+  which are 1-4, and the pooled intervals say so (df 0.6-2, half-widths 3-43). D-30 now binds under imputation only
+  when every base-year county-year is a published zero. Tested (test_imputation.py); the D-30 rendering tests run
+  the Vermont fixture in exclude mode.

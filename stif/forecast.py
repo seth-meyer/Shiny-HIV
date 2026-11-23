@@ -161,7 +161,7 @@ def design_matrix(fips: list[str], spec: Spec):
             for k in range(1, max_k + 1):
                 cols[wfeature_name(dis, k)] = gw.shift(k)
 
-    if spec.mode != "exclude" and spec.target in bound.columns:
+    if spec.mode not in ("exclude", "impute") and spec.target in bound.columns:
         cols[f"{SHORT[spec.target]} t-1 is a bound"] = (
             bound[spec.target].groupby(level="fips").shift(1).fillna(False).astype(float))
 

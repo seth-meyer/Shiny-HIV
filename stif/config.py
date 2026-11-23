@@ -31,7 +31,7 @@ DEFAULT_REGIONS = DATA_DIR / "reference" / "default_regions.json"
 WWW_DIR = APP_DIR / "www"
 REPORTS_DIR = APP_DIR / "reports"
 REPORT_LOG = REPORTS_DIR / "report_log.jsonl"
-APP_VERSION = "1.2.5"
+APP_VERSION = "1.3.0"
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Geography: 50 states + DC (CDC surveillance scope; the HW5 and EHE dashboards use the same set).
@@ -87,12 +87,20 @@ STATUS_COLOR = {"positive": "#2a78d6", "zero": "#eda100", "suppressed": "#e87ba4
 CENSOR_LO, CENSOR_HI = 1, 4
 BOUNDED_MEASURES = HIV_MEASURES
 SUPPRESSION_MODES = {
+    "impute": "Multiply impute (negative binomial, Rubin's rules)",
     "exclude": "Exclude suppressed county-years",
     "lower": "Include at the lower bound (1 case)",
     "mid": "Include at the midpoint (2.5 cases)",
     "upper": "Include at the upper bound (4 cases)",
 }
 SUPPRESSION_CASES = {"lower": 1.0, "mid": 2.5, "upper": 4.0}
+DEFAULT_MODE = "impute"          # DECISIONS D-44: multiple imputation is the default; "exclude" stays available
+# Multiple imputation of suppressed HIV counts (stif/imputation.py; docs/METHODS.md M2): imputations per run, the
+# data-augmentation burn-in, thinning and how often the dispersion's profile likelihood is refreshed, and how many
+# imputations the predictive check uses (it refits a rolling model per year, so it is the slow part).
+MI_IMPUTATIONS = 50
+MI_BURN, MI_THIN, MI_REFRESH = 200, 4, 10
+MI_PREDICTIVE = 10
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Forecasting (HW5 defaults; docs/METHODS.md section F).

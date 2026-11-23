@@ -89,7 +89,7 @@ def test_base_year_region_index_is_one(ca_index):
 
 def test_base_year_region_index_is_one_weighted():
     from stif import pipeline
-    run = pipeline.run_index(pipeline.default_index_config("CA", weighted=True, wcb_draws=199))
+    run = pipeline.run_index(pipeline.default_index_config("CA", weighted=True, wcb_draws=199, mode="exclude"))
     ri = run["res"]["region_index"]
     assert np.allclose(ri.loc[ri["year"] == 2019, "w_bar"].dropna(), 1.0)
 

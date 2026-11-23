@@ -7,7 +7,7 @@ One Shiny for Python app that combines three earlier projects:
 | **Forecasts** | One-year-ahead county forecasts of HIV diagnoses, chlamydia, gonorrhea or syphilis with Ridge, LASSO and elastic net; chosen STI covariates, STI interactions, neighbouring-county (space-time lag) covariates, three neighbour definitions, three training pools; rolling-origin back-test, intervals, model comparison, Moran's I and LISA, a specification comparison, and a PDF report with selectable sections | HW5 `cs715-db-shiny.py` (generalised) |
 | **STI Index** | Four hand-painted regions for any state (any counties, all allowed), base year (default 2019), population-weighting toggle (source and base year from the population parquet), the 24 HIV-on-STI regressions with WCB / CR2 / placebo-chosen inference, robustness, the index-performance check, and the full PDF workup | Paper STI Index v2 (R), generalised |
 | **Population & EHE** | State and county population for every year in the population parquet, EHE county typology, PS21-2102 CBOs, county table with CSV download | ehe-dashboard-shiny |
-| **Data & suppression** | Observation status as a unit-level variable (positive / zero / suppressed / not available), transitions, county profiles, and what the include/exclude toggle changes | TDA-EHE convention (style only) |
+| **Data & suppression** | Observation status as a unit-level variable (positive / zero / suppressed / not available), transitions, county profiles, and what the suppression toggle changes (default: multiple imputation in the STI Index, D-44) | TDA-EHE convention (style only) |
 | **Methods** | Models, assumptions, weightings and formulas (the same text as every PDF appendix) | |
 | **Report log** | Every PDF built, with its full configuration record | |
 
@@ -108,7 +108,8 @@ stif-app.py              the app: global sidebar (state, suppression mode, repor
 stif/
   config.py              paths, labels, colours, model constants
   data.py                every file read, cached (lru_cache); nothing touches the network
-  suppression.py         obs_status, censoring bounds, the include/exclude toggle (apply_mode)
+  suppression.py         obs_status, censoring bounds, the suppression toggle (apply_mode)
+  imputation.py          multiple imputation of suppressed HIV counts (NB2, data augmentation) + Rubin's rules
   spatial.py             neighbour edges (contiguity / k-nearest / inverse distance), W, Moran's I, LISA
   forecast.py            design matrix, Ridge/LASSO/elastic net, back-test, intervals, model choice
   sti_index.py           index, weighting, regressions, robustness, predictive check, tables

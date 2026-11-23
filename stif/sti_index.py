@@ -27,10 +27,13 @@ import pandas as pd
 from scipy import stats
 
 from . import data
+from . import imputation as imp
 from . import inference as inf
 from .tables import NumTable
-from .config import (DEFAULT_BASE_YEAR, HIV_MEASURES, LABEL, PLACEBO_DRAWS, PLACEBO_REPS, POP_SOURCES, REGIONS,
-                     SEED, STI_FORECAST_FIT_START, STIS, WCB_DRAWS)
+from .config import (DEFAULT_BASE_YEAR, DEFAULT_MODE, HIV_MEASURES, LABEL, MI_IMPUTATIONS, MI_PREDICTIVE,
+                     PLACEBO_DRAWS, PLACEBO_REPS, POP_SOURCES, REGIONS, SEED, STI_FORECAST_FIT_START, STIS, WCB_DRAWS)
+
+MI_SEED = SEED + 44                                   # the imputation stream (D-44); the bootstrap keeps SEED
 
 MEASURE_ORDER = ("chlamydia", "gonorrhea", "syphilis", "hiv_diagnoses", "hiv_prevalence")
 R2_LABEL = {"chlamydia": "R² chl.", "gonorrhea": "R² gon.", "syphilis": "R² syph."}
@@ -46,13 +49,14 @@ class IndexConfig:
     weighted: bool = False
     pop_source: str = "atlas_total"
     pop_year: int | None = None                          # None -> the index base year
-    mode: str = "exclude"
+    mode: str = DEFAULT_MODE                             # "impute" (D-44) | "exclude" | "lower" | "mid" | "upper"
     forecast_2024: bool = True
     inference: str = "WCB"                               # WCB | CR2 | placebo (choose by the placebo test)
     eval_years: tuple[int, int] = (2017, 2024)           # predictive check: forecast years
     wcb_draws: int = WCB_DRAWS
     placebo_reps: int = PLACEBO_REPS
     placebo_draws: int = PLACEBO_DRAWS
+    mi_imputations: int = MI_IMPUTATIONS                 # used when mode == "impute"
 
     @property
     def regions(self) -> dict[str, list[str]]:
@@ -180,7 +184,23 @@ def _wmean(v: pd.Series, w: pd.Series | None) -> float:
 
 @functools.lru_cache(maxsize=32)
 def compute(cfg: IndexConfig) -> dict:
-    """Everything the tab and the report need for one configuration (cached per configuration)."""
+    """Everything the tab and the report need for one configuration (cached per configuration). Under multiple
+    imputation (mode "impute", the default) every estimate is computed on each completed panel and pooled; with no
+    suppressed HIV county-year to impute, that is the published-data analysis."""
+    if cfg.mode == "impute":
+        out = compute_mi(cfg)
+        if out is not None:
+            return out
+    res = _compute_published(cfg)
+    if cfg.mode == "impute":
+        res["mi"] = {"M": 0, "draws": pd.DataFrame(), "diagnostics": pd.DataFrame(), "note":
+                     "No assigned county has a suppressed HIV count, so there is nothing to impute: the estimates are "
+                     "the published-data ones."}
+        res["imputed_keys"] = frozenset()
+    return res
+
+
+def _compute_published(cfg: IndexConfig) -> dict:
     rates = state_rates(cfg.state, cfg.mode, cfg.forecast_2024)
     weights, wnotes = pop_weights(cfg.state, cfg.pop_source, cfg.pop_year_used, tuple(f for f, _ in cfg.assignment))
     ci = county_index(cfg, rates, weights if cfg.weighted else None)
@@ -189,6 +209,161 @@ def compute(cfg: IndexConfig) -> dict:
     return {"cfg": cfg, "rates": rates, "county_index": ci, "region_index": ri, "weights": weights,
             "weight_notes": wnotes, "zero_base_note": zero_base_note(ci, cfg), **regs,
             "missing": missing_cells(cfg, ci, regs["results"], regs["main_sample"])}
+
+
+# =====================================================================================================================
+# Multiple imputation of suppressed HIV counts (D-44; stif/imputation.py; Methods M2)
+# =====================================================================================================================
+def compute_mi(cfg: IndexConfig) -> dict | None:
+    """compute() with every suppressed HIV count of an assigned county multiply imputed.
+
+    Imputation: one negative binomial per region and HIV measure with county effects, year effects and the three STI
+    indexes, suppressed counts censored to 1-4, M draws by data augmentation (imputation.impute_state). Analysis: the
+    whole published-data pipeline (index, base, regressions, CR2, robustness, cross-sections) on each completed
+    panel. Pooling: slopes, standard errors, intervals and p-values by Rubin's rules with Barnard-Rubin df (the
+    complete-data df are CR2's Satterthwaite df, the same in every imputation because the design does not change);
+    R², robustness slopes, cross-sections and the county and regional indexes are averaged over imputations, which is
+    exact for anything linear in the counts (the indexes, the regional means and, given the fixed STI side, the
+    slopes). The wild bootstrap and the placebo test have no standard multiple-imputation pooling, so inference here
+    is CR2 pooled by Rubin's rules; they remain available in exclude mode. Returns None when nothing is suppressed.
+    """
+    rates0 = state_rates(cfg.state, "exclude", cfg.forecast_2024)
+    weights, wnotes = pop_weights(cfg.state, cfg.pop_source, cfg.pop_year_used, tuple(f for f, _ in cfg.assignment))
+    P = weights if cfg.weighted else None
+    ci0 = county_index(cfg, rates0, P)
+    M = int(cfg.mi_imputations)
+    draws, diag = imp.impute_state(cfg, ci0, M, np.random.default_rng(MI_SEED))
+    if draws.empty:
+        return None
+    end = 2024 if cfg.forecast_2024 else 2023
+    samples = {f"2008-{end}": end} if end == 2023 else {"2008-2024": 2024, "2008-2023": 2023}
+    main_sample = next(iter(samples))
+    designs = list(itertools.product(samples.items(), HIV_MEASURES, STIS, list(cfg.regions)))
+    fits, robs, xs, stack = [], [], [], []
+    ci_m = None
+    for m in range(M):
+        ci_m = county_index(cfg, imp.complete(rates0, draws, m), P)
+        wide_m = index_wide(ci_m)
+        for (sample, last), hiv, sti, r in designs:
+            d = get_panel(wide_m, r, hiv, sti, last, P)
+            if len(d) < 3:
+                continue
+            fits.append({"m": m, "sample": sample, "hiv": hiv, "sti": sti, "region": r, **inf.ols_summary(d),
+                         **inf.cr2_inference(d)})
+        robs.append(_robust_parts(cfg, wide_m, P, samples[main_sample]).assign(m=m))
+        xs.append(cross_section(cfg, wide_m, P).assign(m=m))
+        stack.append(ci_m[["rate", "w", "w_state", "base", "base_state"]].to_numpy(float))
+    F = pd.DataFrame(fits)
+    results = pool_results(F, M)
+    ci = ci_m.copy()
+    ci[["rate", "w", "w_state", "base", "base_state"]] = np.nanmean(np.stack(stack), axis=0)
+    ri = region_index(ci, P)
+    pub = ci.assign(pub=ci["w"].notna() & ~ci["is_imputed"], imp=ci["w"].notna() & ci["is_imputed"])
+    cnt = pub.groupby(["region", "disease", "year"])[["pub", "imp"]].sum().reset_index()
+    ri = ri.drop(columns="n_obs").merge(cnt.rename(columns={"pub": "n_obs", "imp": "n_imputed"}),
+                                        on=["region", "disease", "year"], how="left")
+    wide = index_wide(ci)
+    X = pd.concat(xs, ignore_index=True)
+    cross = (X.groupby(["hiv", "sti", "region", "year"], sort=False)
+             .agg(counties=("counties", "first"), slope=("slope", "mean"), r=("r", "mean"),
+                  sti_estimated=("sti_estimated", "first")).reset_index()) if len(X) else X
+    mean_counts = draws[["fips", "disease", "year"]].assign(m0=draws.filter(regex=r"^m\d+$").mean(axis=1))
+    rates = imp.complete(rates0, mean_counts, 0)
+    keys = frozenset(zip(draws["fips"], draws["disease"], draws["year"].astype(int)))
+    return {"cfg": cfg, "rates": rates, "county_index": ci, "region_index": ri, "weights": weights,
+            "weight_notes": wnotes, "zero_base_note": zero_base_note(ci, cfg),
+            "results_cr2": results, "results_wcb": pd.DataFrame(columns=results.columns), "results": results,
+            "method": "CR2", "main_sample": main_sample, "samples": samples, "placebo": None, "choice": None,
+            "robustness": pool_robustness(pd.concat(robs, ignore_index=True)), "cross_section": cross,
+            "wide": wide, "missing": missing_cells(cfg, ci, results, main_sample), "imputed_keys": keys,
+            "mi": {"M": M, "draws": draws, "diagnostics": diag, "per_imputation": F}}
+
+
+def pool_results(F: pd.DataFrame, M: int) -> pd.DataFrame:
+    """Rubin's rules per design: slope, CR2 standard error, Barnard-Rubin df, interval and p; R² averaged; lambda
+    (the share of the slope's variance due to the missing counts) and the Monte Carlo SE of the pooled slope."""
+    rows = []
+    for k, g in F.groupby(["sample", "hiv", "sti", "region"], sort=False):
+        r = imp.rubin(g["slope"], g["se"] ** 2, g["df"].iat[0])
+        ols = imp.rubin(g["slope"], g["se_ols"] ** 2, max(g["n"].iat[0] - 2, 1))
+        rows.append({"sample": k[0], "hiv": k[1], "sti": k[2], "region": k[3], "n": int(g["n"].iat[0]),
+                     "counties": int(g["counties"].iat[0]), "slope": r["est"], "r2_partial": g["r2_partial"].mean(),
+                     "r2_full": g["r2_full"].mean(), "se_ols": ols["se"], "p_ols": ols["p"], "se": r["se"],
+                     "df": r["df"], "p": r["p"], "ci_l": r["ci_l"], "ci_u": r["ci_u"], "method": "CR2",
+                     "mi_lambda": r["lambda"], "mi_mc_se": r["mc_se"], "mi_imputations": M})
+    return pd.DataFrame(rows)
+
+
+def _robust_parts(cfg, wide, P, last) -> pd.DataFrame:
+    """robustness() on one completed panel, in long form so that every slope can be averaged over imputations."""
+    rows = []
+    for hiv, sti, r in itertools.product(HIV_MEASURES, STIS, cfg.regions):
+        d = get_panel(wide, r, hiv, sti, last, P)
+        if len(d) < 3:
+            continue
+        key = {"hiv": hiv, "sti": sti, "region": r}
+        rows += [{**key, "kind": "slope", "geography": "", "county": "", "value": _slope(d)},
+                 {**key, "kind": "no_fe", "geography": "", "county": "",
+                  "value": inf.ols_summary(d.assign(geography="all"))["slope"]}]
+        if d["geography"].nunique() < 2:
+            continue
+        rows.append({**key, "kind": "county_fe", "geography": "", "county": "",
+                     "value": inf.ols_summary(d.assign(year=d["geography"]))["slope"]})
+        for g in d["geography"].unique():
+            rows.append({**key, "kind": "loo", "geography": g, "county": d.loc[d["geography"] == g, "county"].iat[0],
+                         "value": _slope(d[d["geography"] != g])})
+    return pd.DataFrame(rows, columns=["hiv", "sti", "region", "kind", "geography", "county", "value"])
+
+
+def pool_robustness(R: pd.DataFrame) -> pd.DataFrame:
+    """robustness()'s table from the imputation-averaged slopes (the leave-one-out range over the averaged slopes)."""
+    pooled = R.groupby(["hiv", "sti", "region", "kind", "geography", "county"], sort=False)["value"].mean().reset_index()
+    rows = []
+    for (hiv, sti, r), g in pooled.groupby(["hiv", "sti", "region"], sort=False):
+        val = {k: g.loc[g["kind"] == k, "value"] for k in ("slope", "no_fe", "county_fe")}
+        base = {"hiv": hiv, "sti": sti, "region": r, "slope": float(val["slope"].iat[0]),
+                "slope_no_fe": float(val["no_fe"].iat[0])}
+        loo = g[(g["kind"] == "loo") & np.isfinite(g["value"])]
+        if val["county_fe"].empty:
+            rows.append({**base, "slope_county_fe": np.nan, "loo_min": np.nan, "loo_max": np.nan, "loo_county": ""})
+            continue
+        infl = loo.loc[(loo["value"] - base["slope"]).abs().idxmax()] if len(loo) else None
+        rows.append({**base, "slope_county_fe": float(val["county_fe"].iat[0]),
+                     "loo_min": loo["value"].min() if len(loo) else np.nan,
+                     "loo_max": loo["value"].max() if len(loo) else np.nan,
+                     "loo_county": infl["county"] if infl is not None else ""})
+    return pd.DataFrame(rows)
+
+
+def mi_table_num(res: dict) -> NumTable | None:
+    """The imputation model behind each region x HIV measure: suppressed county-years imputed, the mean imputed
+    count, the dispersion, the STI coefficients (log-rate change per index unit; median and 95% of draws) and the
+    largest share of a slope's variance that comes from the imputation (lambda, over the three STIs)."""
+    mi = res.get("mi") or {}
+    dg = mi.get("diagnostics")
+    if dg is None or dg.empty or "mean_imputed" not in dg:
+        return None
+    cfg, rs = res["cfg"], res["results"]
+    rs = rs[rs["sample"] == res["main_sample"]]
+    rows = []
+    for _, q in dg[dg["n_suppressed"] > 0].iterrows():
+        lam = rs.loc[(rs["region"] == q["region"]) & (rs["hiv"] == q["hiv"]), "mi_lambda"]
+        row = {"Region": cfg.region_label(q["region"]), "HIV measure": LABEL[q["hiv"]],
+               "Imputed": int(q["n_suppressed"]), "Mean count": q["mean_imputed"], "Dispersion": q["alpha"],
+               "Max lambda": float(lam.max()) if lam.notna().any() else np.nan}
+        for s in STIS:
+            for k in ("median", "lo", "hi"):
+                row[f"{s} {k}"] = q.get(f"g_{s}_{k}", np.nan)
+        rows.append(row)
+    if not rows:
+        return None
+    cols = [("Region", "text", "Region"), ("HIV measure", "text", "HIV measure"),
+            ("Imputed", "fixed", "Imputed", 0), ("Mean count", "fixed", "Mean count", 2),
+            ("Dispersion", "fixed", "Dispersion", 3)]
+    cols += [(f"g {LABEL[s].split(' ')[0].lower()}", "ci", f"{s} median", f"{s} lo", f"{s} hi", 3, "-")
+             for s in STIS]
+    cols.append(("Max λ", "fixed", "Max lambda", 2))
+    return NumTable(pd.DataFrame(rows), cols)
 
 
 def county_index(cfg: IndexConfig, rates: pd.DataFrame, P: pd.Series | None) -> pd.DataFrame:
@@ -274,16 +449,18 @@ def scatter_points(res: dict, hiv: str, sti: str, region: str) -> pd.DataFrame:
     as differences from the region's mean that year (population-weighted means in a weighted run), so the slope is
     sum(w x y) / sum(w x^2), the line through the origin (Frisch-Waugh-Lovell). Columns fips, county, year, x, y and
     w (the county's weight, mean 1; all 1 when unweighted)."""
-    cols = ["fips", "county", "year", "x", "y", "w"]
+    cols = ["fips", "county", "year", "x", "y", "w", "imputed"]
     cfg = res["cfg"]
     last = int(str(res["main_sample"])[-4:])
     d = get_panel(res["wide"], region, hiv, sti, last, res["weights"] if cfg.weighted else None)
     if d.empty:
         return pd.DataFrame(columns=cols)
     yr, w = d["year"].to_numpy(), d["w"].to_numpy(float)
+    keys = res.get("imputed_keys") or frozenset()
     return pd.DataFrame({"fips": d["geography"], "county": d["county"], "year": d["year"],
                          "x": inf.demean(d["x"].to_numpy(float), yr, w),
-                         "y": inf.demean(d["y"].to_numpy(float), yr, w), "w": w})[cols]
+                         "y": inf.demean(d["y"].to_numpy(float), yr, w), "w": w,
+                         "imputed": [(f, hiv, int(t)) in keys for f, t in zip(d["geography"], d["year"])]})[cols]
 
 
 def main_slope(res: dict, hiv: str, sti: str, region: str) -> float:
@@ -548,14 +725,32 @@ def predictive_check(cfg: IndexConfig) -> pd.DataFrame:
     are on the rate scale, so the two weighting configurations (different bases) are compared on the same footing.
     """
     rates = state_rates(cfg.state, cfg.mode, cfg.forecast_2024)
+    if cfg.mode == "impute":
+        mi = compute(cfg).get("mi") or {}
+        draws = mi.get("draws")
+        if draws is not None and len(draws):
+            # Each completed panel is refitted; the model is scored on published rates only (D-03). The pooled skill
+            # is the mean over the first MI_PREDICTIVE imputations (each takes a rolling refit per year).
+            parts = [_predictive(cfg, imp.complete(rates, draws, m), rates).assign(m=m)
+                     for m in range(min(mi["M"], MI_PREDICTIVE))]
+            pc = pd.concat(parts, ignore_index=True)
+            return (pc.groupby(["weighting", "region", "hiv", "sti"], sort=False)
+                    .agg(n=("n", "first"), rmse_model=("rmse_model", "mean"), rmse_naive=("rmse_naive", "mean"),
+                         skill=("skill", "mean")).reset_index())
+    return _predictive(cfg, rates, rates)
+
+
+def _predictive(cfg: IndexConfig, rates: pd.DataFrame, published: pd.DataFrame) -> pd.DataFrame:
+    """predictive_check on one panel: fitted on `rates`, scored against `published` (the same frame except under
+    multiple imputation, where `rates` is a completed panel)."""
     P, _ = pop_weights(cfg.state, cfg.pop_source, cfg.pop_year_used)
     t0, t1 = cfg.eval_years
     rows = []
+    actual = published.set_index(["fips", "disease", "year"])["rate"]
     for weighted in (False, True):
         ci = county_index(cfg, rates, P if weighted else None)
         wide = index_wide(ci)
         base = ci.drop_duplicates(["region", "disease"]).set_index(["region", "disease"])["base"]
-        actual = ci.set_index(["fips", "disease", "year"])["rate"]
         for hiv, sti, r in itertools.product(HIV_MEASURES, STIS, cfg.regions):
             if hiv not in wide or sti not in wide:
                 continue

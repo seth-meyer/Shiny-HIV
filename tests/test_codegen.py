@@ -54,9 +54,11 @@ def data_dir(tmp_path_factory):
     return d / "parquet_data"
 
 
-def write_scripts(conf: dict, folder: Path) -> dict:
+def write_scripts(conf: dict, folder: Path, extras: dict | None = None) -> dict:
     from stif import codegen
     folder.mkdir(parents=True, exist_ok=True)
+    for name, text in (extras or {}).items():
+        (folder / name).write_text(text, encoding="utf-8")
     out = {}
     for lang in ("python", "r"):
         p = folder / codegen.script_name(conf, lang)
@@ -105,10 +107,22 @@ def max_diff(ref: pd.DataFrame, got: pd.DataFrame, keys: list, cols: list) -> di
 @pytest.fixture(scope="module")
 def nh_index(data_dir, tmp_path_factory):
     from stif import codegen, pipeline, records
-    run = pipeline.run_index(pipeline.default_index_config("NH", wcb_draws=199))
+    run = pipeline.run_index(pipeline.default_index_config("NH", wcb_draws=199, mode="exclude"))
     rec = records.index_record(run["res"], run["pc"])
     conf = codegen.index_config(run, rec)
     scripts = write_scripts(conf, tmp_path_factory.mktemp("nh_index"))
+    return run, rec, conf, scripts
+
+
+@pytest.fixture(scope="module")
+def nh_index_mi(data_dir, tmp_path_factory):
+    """The default suppression mode: suppressed HIV counts multiply imputed (D-44)."""
+    from stif import codegen, pipeline, records
+    run = pipeline.run_index(pipeline.default_index_config("NH", wcb_draws=199, mi_imputations=8))
+    assert run["res"]["mi"]["M"] == 8 and len(run["res"]["mi"]["draws"])
+    rec = records.index_record(run["res"], run["pc"])
+    conf = codegen.index_config(run, rec)
+    scripts = write_scripts(conf, tmp_path_factory.mktemp("nh_index_mi"), codegen.index_extras(run))
     return run, rec, conf, scripts
 
 
@@ -195,6 +209,36 @@ def test_data_zip_manifest_and_restricted_files(tmp_path):
 
 
 # ---- Python: exact ---------------------------------------------------------------------------------------------------
+def test_python_index_script_reproduces_multiple_imputation_exactly(nh_index_mi, data_dir, tmp_path):
+    run, _, _, scripts = nh_index_mi
+    out = tmp_path / "out"
+    run_python(scripts["python"], data_dir, out)
+    res = run["res"]
+    read = lambda f: pd.read_csv(out / f, dtype={"fips": str})        # noqa: E731
+    checks = [
+        ("county_index.csv", res["county_index"], ["fips", "disease", "year"], ["rate", "w", "w_state", "base"]),
+        ("region_index.csv", res["region_index"], ["region", "disease", "year"], ["w_bar", "w_state_bar", "n_obs"]),
+        ("results_cr2.csv", res["results_cr2"], ["sample", "hiv", "sti", "region"],
+         ["slope", "r2_partial", "se", "df", "p", "ci_l", "ci_u", "mi_lambda"]),
+        ("robustness.csv", res["robustness"], ["hiv", "sti", "region"], ["slope", "slope_county_fe", "loo_min"]),
+        ("cross_section.csv", res["cross_section"], ["hiv", "sti", "region", "year"], ["slope", "r"]),
+        ("index_performance.csv", run["pc"], ["weighting", "region", "hiv", "sti"], ["rmse_model", "skill"]),
+    ]
+    for f, ref, keys, cols in checks:
+        d = max_diff(ref, read(f), keys, cols)
+        assert max(d.values()) < 1e-10, (f, d)
+
+
+def test_mi_bundle_carries_the_imputations(nh_index_mi):
+    from stif import codegen
+    zbytes, name = codegen.index_bundle(nh_index_mi[0], nh_index_mi[1], ["python", "r"])
+    z = zipfile.ZipFile(io.BytesIO(zbytes))
+    imp = pd.read_csv(io.BytesIO(z.read(f"{name.removesuffix('.zip')}/imputations.csv")), dtype={"fips": str})
+    draws = nh_index_mi[0]["res"]["mi"]["draws"]
+    assert len(imp) == len(draws) and imp.filter(regex=r"^m\d+$").isin([1, 2, 3, 4]).all().all()
+
+
+
 def test_python_index_script_reproduces_the_app_exactly(nh_index, data_dir, tmp_path):
     run, _, _, scripts = nh_index
     out = tmp_path / "out"

@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import data
-from .config import (APP_VERSION, CV_FOLDS, INTERVAL, L1_RATIOS, MIN_BIN_ROWS,
+from .config import (APP_VERSION, CV_FOLDS, INTERVAL, L1_RATIOS, MI_PREDICTIVE, MIN_BIN_ROWS,
                      MIN_COUNTY_BACKTEST, MIN_TRAIN_YEARS, NAIVE, RIDGE_ALPHAS, SEED,
                      SIZE_BINS, SPARSE_ALPHAS, STATE_NAMES, STI_FORECAST_FIT_START, SUPPRESSION_CASES, TIE_TOLERANCE)
 
@@ -131,7 +131,16 @@ def index_config(run: dict, rec: dict) -> dict:
             "pop_year": cfg.pop_year_used, "mode": cfg.mode, "suppression_cases": SUPPRESSION_CASES.get(cfg.mode),
             "forecast_2024": cfg.forecast_2024, "inference": cfg.inference, "eval_years": list(cfg.eval_years),
             "wcb_draws": cfg.wcb_draws, "placebo_reps": cfg.placebo_reps, "placebo_draws": cfg.placebo_draws,
-            "seed": SEED, "sti_forecast_fit_start": STI_FORECAST_FIT_START, "data_md5": data_md5("sti_index")}
+            "seed": SEED, "sti_forecast_fit_start": STI_FORECAST_FIT_START, "data_md5": data_md5("sti_index"),
+            "mi_imputations": cfg.mi_imputations, "mi_predictive": MI_PREDICTIVE}
+
+
+def index_extras(run: dict) -> dict[str, str]:
+    """Files a reproduction bundle carries besides the scripts: under multiple imputation the app's imputations
+    (imputations.csv: one row per suppressed HIV county-year, a column m0, m1, ... per imputation), an input like the
+    data, since R cannot reproduce numpy's random draws (D-29, D-44)."""
+    d = (run["res"].get("mi") or {}).get("draws")
+    return {"imputations.csv": d.to_csv(index=False)} if d is not None and len(d) else {}
 
 
 def forecast_config(ctx: dict, rec: dict) -> dict:
@@ -216,7 +225,11 @@ AGREE = {
         "- R: county and regional indexes, Tables 1 and 3, slopes, R², CR2 standard errors, Satterthwaite df and "
         "intervals, robustness, cross-sections, the 2024 STI forecast, Table A1 and the index-performance check agree "
         "to rounding. Bootstrap p-values and intervals, and placebo rejection rates, use R's random-number generator, "
-        "so they agree in distribution, not digit for digit."),
+        "so they agree in distribution, not digit for digit.\n"
+        "- Multiple imputation (the default suppression mode): the imputations are an input (imputations.csv, drawn by "
+        "the app); the Python script recomputes every estimate on each completed panel and pools by Rubin's rules, "
+        "reproducing the report exactly. The R script does not have that path yet and stops with a message; rebuild "
+        "the report in exclude mode for an R reproduction."),
     "ml_forecast": (
         "- Python: every forecast, interval, penalty and coefficient (scikit-learn with the app's settings and the "
         "app's year folds written out explicitly).\n"
@@ -233,7 +246,7 @@ PKGS = {"sti_index": ("pandas, numpy, scipy, pyarrow, matplotlib", "arrow (or na
                         "arrow (or nanoparquet), glmnet, ggplot2")}
 
 
-def bundle(config: dict, record: dict, langs: list[str]) -> tuple[bytes, str]:
+def bundle(config: dict, record: dict, langs: list[str], extras: dict[str, str] | None = None) -> tuple[bytes, str]:
     """A zip with the chosen scripts, config.json (the report's full record) and a README. Returns (bytes, name)."""
     langs = [l for l in ("python", "r") if l in langs] or ["python", "r"]
     kind = config["report_type"]
@@ -251,11 +264,13 @@ def bundle(config: dict, record: dict, langs: list[str]) -> tuple[bytes, str]:
             z.writestr(f"{top}/{script_name(config, l)}", script(config, l))
         z.writestr(f"{top}/config.json", json.dumps(record, indent=2, default=str))
         z.writestr(f"{top}/README.md", readme)
+        for name, text in (extras or {}).items():
+            z.writestr(f"{top}/{name}", text)
     return buf.getvalue(), f"{top}.zip"
 
 
 def index_bundle(run: dict, record: dict, langs: list[str]) -> tuple[bytes, str]:
-    return bundle(index_config(run, record), record, langs)
+    return bundle(index_config(run, record), record, langs, index_extras(run))
 
 
 def forecast_bundle(ctx: dict, record: dict, langs: list[str]) -> tuple[bytes, str]:

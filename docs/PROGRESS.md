@@ -38,6 +38,19 @@
       points weighted-demeaned like the regression, so the line is the slope exactly; size = weight (D-41)
 - [x] Trend lines solid through reported years, dashed dot-to-dot across suppressed / unpublished years (county
       forecast panels and index trends; app, PDF, both templates); naive forecast dash-dot (D-42)
+- [x] County scatter y-axis labelled "<HIV measure> index, difference from the region's mean that year" in the app
+      and the PDF (D-43, 2026-11-21; edited from a chat session, tests not yet run on the Mac)
+
+## v1.3.0 (2026-11-21): multiple imputation of suppressed HIV counts (D-44)
+
+- [x] `stif/imputation.py`: NB2 imputation model per region x HIV measure (county, year, three STI indexes; censored
+      1-4), data augmentation, Rubin's rules (Barnard-Rubin df without the small-sample factor), mixture intervals
+- [x] `sti_index.compute_mi`: every STI Index estimate on each of 50 completed panels, pooled; mode "impute" is the
+      default, "exclude" and the bound modes kept; predictive check on 10 panels, scored on published rates
+- [x] Figures (imputed points dark-ringed), maps, report text and an imputation-model table; record block
+      `imputation`; Methods M2 rewritten, M8 updated, docs/METHODS.md exported
+- [x] Reproduction: Python template pools from the bundled `imputations.csv` (exact); R template stops with a message
+- [x] Tests: tests/test_imputation.py; codegen MI parity; exclude-mode parity fixtures pinned to `mode="exclude"`
 
 ## Where we left off
 
@@ -54,10 +67,17 @@
   Typst build was.
 - R checks of the reproduction scripts under the Mac's R 4.6 are still pending; D-15 is still open.
 
-**Next action:** fix the R/PDF rounding mismatch in `test_r_prints_every_table_exactly_as_the_pdf` (122.9 vs 123.0,
-probably a half-way value such as 122.95 that R and Python round differently), so the suite is green. Then, on the
-Mac, `install.packages(c("knitr", "rmarkdown", "tinytable"))`, unzip a Minnesota Report Assets zip and run
-`quarto render report.qmd`.
+- 2026-11-21: multiple imputation is the default (D-44). Built and tested in a VM on the Mac (Linux Python 3.13
+  venv outside the project; R is not installed there, so the R parity tests were skipped and the R template's
+  imputation path is not written). California base-2010 comparison exclude vs impute in docs/DECISIONS.md D-44.
+  Still open from 11-20: the R/PDF rounding cell in `test_r_prints_every_table_exactly_as_the_pdf`.
+  Suite in the VM: 70 passed, 4 skipped (3 need R, 1 a headless browser). Report built in the default mode:
+  `reports/20261121-194100_sti_index_CA_f8a3c6c67633.pdf` (the 6b3303d839c8 configuration, multiply imputed).
+  Fixed on the way: Table 7 column widths; imputed points dark-ringed (the pink edge vanished on R4's pink).
+  Memo to Adams (claude.ai doc "Memo to Dr. Adams: suppressed HIV counts now multiply imputed") drafted, not sent.
+
+**Next action:** on the Mac, `uv run pytest` (R parity in exclude mode), then read report f8a3c6c67633's R1
+section and the memo, and send the memo to Adams.
 
 ## Open questions for Seth
 
@@ -65,3 +85,16 @@ Mac, `install.packages(c("knitr", "rmarkdown", "tinytable"))`, unzip a Minnesota
    Adams that is fine for local use; for anyone else use `scripts/make_data_zip.py --exclude-restricted`.
 1. D-15: should the forecast report keep recording the STI Index regions "for completeness", or only when the index
    tab has been used in the session? (Seth reviewing.)
+2. (2026-11-20, state-comparison session; no code changed) `data/reference/default_regions.json` has Mono in R3,
+   but the v2.2 report (config 6b3303d839c8, Table 5) has it in R4, so "restore paper regions" gives R3 16 / R4 5,
+   not 15 / 6. Update the JSON to the v2.2 assignment?
+3. (2026-11-20) The app does not start without `data/ehe`: `forecast_tab.default_basket` calls `data.ehe_fips`,
+   which raises DataMissingError. A `make_data_zip.py --exclude-restricted` bundle would therefore not run for anyone
+   but Seth. Fall back to the largest county when `data/ehe` is absent?
+4. (2026-11-21) Write the R template's imputation path (read `imputations.csv`, loop, Rubin) so R parity covers the
+   default mode? Untested here because no R was available.
+5. (2026-11-21) Under imputation, report the wild bootstrap per imputation (median p) for comparison, or leave it to
+   exclude mode as now? Depends on Adams's answer to open question 2.
+6. (2026-11-21) Designs with no positive published count (Vermont R2-R4 diagnoses) are now estimated under
+   imputation, with very wide intervals. Report them, or blank designs below a minimum number of positive
+   county-years?

@@ -108,9 +108,11 @@ def index_map(res: dict, panels: list[tuple[str, int, str]]) -> bytes:
             cols.setdefault(f, UNASSIGNED_COLOR)
         _draw_counties(ax, cols)
         ax.set_title(title, fontsize=8)
+    mi = bool((res.get("mi") or {}).get("M"))
     _caption(fig, "Each hue is one region; shade runs from the region's lowest value to its 95th percentile across "
-                  "2008-2024, so shades compare across years but not across hues. Grey: no published value; "
-                  "very light grey: county not in any region.")
+                  "2008-2024, so shades compare across years but not across hues. "
+                  + ("Suppressed HIV county-years show their mean imputed index. Grey: no value; " if mi else
+                     "Grey: no published value; ") + "very light grey: county not in any region.")
     return _png(fig)
 
 
@@ -302,6 +304,10 @@ def scatter(res: dict, hiv: str) -> bytes:
             ax.scatter(d.loc[pre, "x"], d.loc[pre, "y"], s=size[pre], alpha=0.45, color=REGION_COLORS[r], lw=0)
             ax.scatter(d.loc[~pre, "x"], d.loc[~pre, "y"], s=size[~pre] + 3, facecolor=SURFACE,
                        edgecolor=REGION_COLORS[r], lw=0.5)
+            im = d["imputed"].astype(bool) if "imputed" in d else pd.Series(False, index=d.index)
+            if im.any():                       # suppressed county-years at their mean imputed value (D-44)
+                ax.scatter(d.loc[im, "x"], d.loc[im, "y"], s=size[im] + 6, facecolor="none",
+                           edgecolor=INK, lw=0.6)      # dark ring: every region colour (R4 is pink) shows it
             q = m[(m["hiv"] == hiv) & (m["sti"] == sti) & (m["region"] == r)]
             if len(q):
                 s = q["slope"].iat[0]
@@ -317,6 +323,7 @@ def scatter(res: dict, hiv: str) -> bytes:
                 ax.set_ylabel(LABEL[sti], fontsize=7)
     fig.suptitle(f"{LABEL[hiv]} against each STI, by county-year", fontweight="bold", fontsize=10, x=0.02, ha="left")
     fig.supxlabel("STI index, difference from the region's mean that year", fontsize=8, color=INK_SOFT)
+    fig.supylabel(f"{LABEL[hiv]} index, difference from the region's mean that year", fontsize=8, color=INK_SOFT)
     fig.tight_layout()
     extra = (" " + unavailable_note(res, hiv, dropped)) if dropped else ""
     _caption(fig, "Each point is a county in one year; the most extreme county in each panel is named. Hollow points: "
