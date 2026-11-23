@@ -16,10 +16,11 @@ import pandas as pd
 from htmltools import TagList
 from shiny import module, reactive, render, req, ui
 
-from .. import codegen, data, figures, pipeline
+from .. import codegen, data, figures, pipeline, reports, watchdog
+from .. import sti_forecast as sf
 from .. import sti_index as si
-from ..config import (DEFAULT_BASE_YEAR, LABEL, POP_SOURCES, REGION_COLORS, REGION_RAMPS, REGIONS, STATE_NAMES,
-                      UNASSIGNED_COLOR)
+from ..config import (DEFAULT_BASE_YEAR, DEFAULT_STI_FORECAST, LABEL, POP_SOURCES, REGION_COLORS, REGION_RAMPS,
+                      REGIONS, STATE_NAMES, STI_FORECAST_METHODS, UNASSIGNED_COLOR)
 from ..plotly_output import CHART_CONFIG, MAP_CONFIG, output_plotly, render_plotly
 from ..ui_helpers import alert, caption, html_table, md_caption, metric, YEAR_PLAY
 
@@ -47,6 +48,12 @@ def panel_ui():
         ui.input_select("pop_source", "Population source", POP_SOURCES, selected="atlas_total"),
         ui.input_select("pop_year", "Population base year", {}),
         ui.input_switch("forecast_2024", "Include forecast 2024 STI values", value=True),
+        ui.panel_conditional("input.forecast_2024",
+                             ui.input_radio_buttons("sti_method", "2024 STI forecast", STI_FORECAST_METHODS,
+                                                    selected=DEFAULT_STI_FORECAST),
+                             ui.div("Ridge, LASSO and elastic net are fitted on each region's counties first (own lags "
+                                    "and the other two STIs, no HIV); the model with the lowest back-test error gives "
+                                    "the region's 2024 values and their 95% bands.", class_="stif-help")),
         ui.input_radio_buttons("inference", "Inference", INFERENCE, selected="WCB"),
         ui.input_select("draws", "Bootstrap draws", {"999": "999", "1999": "1,999", "4999": "4,999",
                                                      "9999": "9,999 (paper)"}, selected="9999"),
@@ -59,10 +66,11 @@ def panel_ui():
     )
     main = ui.div(
         ui.output_ui("header"),
+        ui.output_ui("winners"),
         ui.navset_card_underline(
             ui.nav_panel("Regions", output_plotly("region_map", click_input="map_click"), ui.output_ui("region_info")),
             ui.nav_panel("Trends", ui.output_ui("status1"), output_plotly("trends"), ui.output_ui("trends_note"),
-                         ui.output_ui("table1")),
+                         ui.output_ui("forecast_table"), ui.output_ui("table1")),
             ui.nav_panel(
                 "Regressions", ui.output_ui("status2"),
                 ui.div(ui.input_radio_buttons("reg_view", None, {"slopes": "Slopes and intervals",
@@ -71,6 +79,10 @@ def panel_ui():
                                             ui.input_radio_buttons("scatter_hiv", None,
                                                                    {"hiv_prevalence": "HIV prevalence",
                                                                     "hiv_diagnoses": "HIV diagnoses"}, inline=True),
+                                            class_="border-start ps-4"),
+                       ui.panel_conditional("input.reg_view === 'scatter'",
+                                            ui.input_slider("scatter_years", "Years shown", min=2008, max=2024,
+                                                            value=(2008, 2024), step=1, sep="", width="22rem"),
                                             class_="border-start ps-4"),
                        class_="d-flex gap-4 flex-wrap mt-2"),
                 ui.panel_conditional("input.reg_view === 'slopes'", output_plotly("coefs")),
@@ -96,6 +108,17 @@ def panel_ui():
                                     "is the same report as Quarto source (report.qmd, rendered with Typst) with every "
                                     "figure (PNG) and the numbers behind every table (CSV), drawn by tinytable in R, "
                                     "to rebuild it by hand from the results."),
+                         ui.h6("Sections (a la carte)", class_="mt-2"),
+                         md_caption("Build only what you need: a section left out is neither computed nor drawn, so "
+                                    "a one-section report builds in seconds. The configuration summary and the full "
+                                    "configuration record are always included; the hash does not depend on the "
+                                    "sections."),
+                         ui.input_checkbox_group("sections", None, reports.INDEX_SECTION_LABELS,
+                                                 selected=list(reports.INDEX_SECTION_LABELS)),
+                         ui.div(ui.input_action_button("sec_all", "All sections",
+                                                       class_="btn-sm btn-outline-secondary me-1"),
+                                ui.input_action_button("sec_none", "None", class_="btn-sm btn-outline-secondary"),
+                                class_="mb-2"),
                          ui.input_checkbox("appendix", "Include the mathematical appendix", value=True),
                          ui.div(ui.download_button("report", "Build PDF report", class_="btn-primary"),
                                 ui.download_button("assets", "Report Assets (.zip)"),
@@ -258,7 +281,8 @@ def panel_server(input, output, session, ctx):
             region_names=tuple((r, nm.get(r, "")) for r in REGIONS),
             base_year=int(input.base_year() or DEFAULT_BASE_YEAR), weighted=bool(input.weighted()),
             pop_source=input.pop_source(), pop_year=int(py) if py else None, mode=ctx.mode(),
-            forecast_2024=bool(input.forecast_2024()), inference=input.inference(),
+            forecast_2024=bool(input.forecast_2024()), sti_forecast=input.sti_method() or DEFAULT_STI_FORECAST,
+            inference=input.inference(),
             eval_years=tuple(int(x) for x in input.eval_years()), wcb_draws=int(input.draws()),
             placebo_reps=int(input.placebo_reps() or 200))
 
@@ -275,13 +299,25 @@ def panel_server(input, output, session, ctx):
     @reactive.extended_task
     async def task(c: si.IndexConfig, epoch: int):
         def work():
-            try:
-                return {**pipeline.run_index(c), "epoch": epoch}
-            except pipeline.RunError as exc:  # a data limitation, explained in plain words
-                return {"cfg": c, "error": str(exc), "epoch": epoch}
-            except Exception as exc:          # surfaced in the status line
-                return {"cfg": c, "error": f"{type(exc).__name__}: {exc}", "epoch": epoch}
+            # A watched job (stif/watchdog.py): every stage beats, so a stall of HANG_SECONDS is reported on screen
+            # and in the terminal; an unexpected error prints its traceback in the terminal.
+            with watchdog.job(f"STI Index run ({c.state})", ctx.session_id):
+                try:
+                    return {**pipeline.run_index(c), "epoch": epoch}
+                except pipeline.RunError as exc:  # a data limitation, explained in plain words
+                    return {"cfg": c, "error": str(exc), "epoch": epoch}
+                except Exception:                 # surfaced in the status line; the traceback is in the terminal
+                    return {"cfg": c, "error": watchdog.log_exception("The STI Index run"), "epoch": epoch}
         return await asyncio.to_thread(work)
+
+    @reactive.effect
+    def _keep_last_run():
+        # The Population Dashboard can import the last finished run, even after a state switch has cleared it here.
+        if task.status() == "success":
+            r = task.result()
+            if "error" not in r:
+                with reactive.isolate():
+                    ctx.last_index.set(r)
 
     def finished() -> dict | None:
         """The last finished run, or None when there is none for the current state."""
@@ -310,7 +346,13 @@ def panel_server(input, output, session, ctx):
     @render.ui
     def stale():
         if task.status() == "running":
-            return caption("Computing the indexes, regressions and bootstrap…")
+            reactive.invalidate_later(1)
+            step = watchdog.current_step(ctx.session_id, "STI Index run")
+            first = cfg() is not None and sf.uses_ml(cfg())
+            return caption(("First the 2024 STI forecasts by region (Ridge, LASSO, elastic net), then the indexes, "
+                            "regressions and inference… " if first else
+                            "Computing the indexes, regressions and bootstrap… ")
+                           + (f"Now: {step}." if step else ""))
         r = finished()
         if r is not None:
             if "error" in r:
@@ -393,11 +435,58 @@ def panel_server(input, output, session, ctx):
                                                            data.default_regions() else
                                                            "four clusters of county centroids, north to south.")))
 
+    # ---- 2024 STI forecasts: the models that won, and their bands (D-45) ------------------------------------------
+    @render.ui
+    def winners():
+        r = finished()
+        if r is None or "error" in r:
+            return None
+        res = r["res"]
+        info = res.get("sti_forecast") or {}
+        if not info:
+            return None
+        g = sf.winners_grid(res)
+        if info.get("method") == "ml":
+            w = info["winners"]
+            fb = w[w["fallback"].astype(bool)]
+            note = ("Chosen per region and STI by the lowest rolling back-test RMSE (log scale) among Ridge, LASSO "
+                    "and elastic net, trained on the region's counties; the winner's 95% intervals are the bands "
+                    "on the 2024 points in Trends." + (" Fallback to the pooled OLS: " + "; ".join(
+                        f"{r_} {LABEL[j]} ({why})" for r_, j, why in zip(fb["region"], fb["disease"], fb["fallback"]))
+                        + "." if len(fb) else ""))
+            title = "2024 STI forecast models that won, by region"
+        else:
+            note = "The paper's pooled OLS of each STI on its prior-year rate (all of the state's counties)."
+            title = "2024 STI forecasts: pooled OLS"
+        return ui.div(ui.h6(title, class_="mb-1"), html_table(g), caption(note),
+                      class_="border rounded p-2 mb-2")
+
+    @render.ui
+    def forecast_table():
+        r = result()
+        tn = sf.table_num(r["res"])
+        if tn is None:
+            bd = sf.bands(r["res"])
+            if bd.empty:
+                return None
+            t = bd.assign(Region=bd["region"].map(r["cfg"].region_label), STI=bd["disease"].map(LABEL))
+            t["2024 index [95% band]"] = [f"{a:.2f} [{b:.2f}, {c:.2f}]" for a, b, c in zip(t["w_bar"], t["lo"],
+                                                                                         t["hi"])]
+            return TagList(ui.h6("2024 STI forecasts (pooled OLS): regional index and 95% band", class_="mt-3"),
+                           html_table(t[["Region", "STI", "2024 index [95% band]"]]))
+        return TagList(ui.h6("2024 STI forecasts by region: back-test RMSE of each model, the winner's coverage and "
+                             "the 2024 regional index with its band", class_="mt-3"),
+                       ui.div(html_table(tn.display()), class_="stif-scroll"),
+                       caption("RMSE on log(1 + rate); naive = last published value. Coverage: share of back-test "
+                               "county-years inside the winner's 95% interval. Band: the county bounds averaged over "
+                               "the region with the index's own weights (conservative: every county at its bound at "
+                               "once). The regressions' standard errors do not include this forecast error."))
+
     # ---- results --------------------------------------------------------------------------------------------------
     @render_plotly
     def trends():
         r = result()
-        return figures.trends_fig(r["res"]["region_index"], r["cfg"]), CHART_CONFIG
+        return figures.trends_fig(r["res"]["region_index"], r["cfg"], sf.bands(r["res"])), CHART_CONFIG
 
     @render.ui
     def trends_note():
@@ -408,7 +497,8 @@ def panel_server(input, output, session, ctx):
                 if si.no_index_regions(res["region_index"], c, j)]
         return caption("Log scale. Solid lines join reported years (dots); dashed segments in the same colour bridge "
                        "years with no regional index, or an index of 0, which a log axis cannot show; dotted segments "
-                       "lead to hollow circles, the 2024 STI forecasts."
+                       "lead to hollow circles, the 2024 STI forecasts, with the forecast model's 95% band (the "
+                       "regions' 2024 points are nudged apart so the bands do not overlap)."
                        + (f" No index at all for {'; '.join(none)}." if none else ""))
 
     @render.ui
@@ -429,10 +519,37 @@ def panel_server(input, output, session, ctx):
         r = result()
         return figures.coef_fig(r["res"]), CHART_CONFIG
 
+    @reactive.effect
+    def _scatter_year_bounds():
+        # The slider spans the main sample's years of the finished run (e.g. 2008-2024) and keeps a range the user set.
+        r = finished()
+        if r is None or "error" in r:
+            return
+        res = r["res"]
+        yrs = res["wide"]["year"]
+        lo, hi = int(max(2008, yrs.min())), int(min(int(str(res["main_sample"])[-4:]), yrs.max()))
+        with reactive.isolate():
+            cur = input.scatter_years()
+        a, b = (int(cur[0]), int(cur[1])) if cur else (lo, hi)
+        a, b = max(lo, a), min(hi, b)
+        if a > b:
+            a, b = lo, hi
+        ui.update_slider("scatter_years", min=lo, max=hi, value=(a, b))
+
+    def scatter_span(res) -> tuple[int, int] | None:
+        """The years the slider keeps, or None when it covers the run's whole main sample (nothing hidden)."""
+        yrs = input.scatter_years()
+        if not yrs:
+            return None
+        w = res["wide"]["year"]
+        lo, hi = int(max(2008, w.min())), int(min(int(str(res["main_sample"])[-4:]), w.max()))
+        a, b = int(yrs[0]), int(yrs[1])
+        return None if a <= lo and b >= hi else (a, b)
+
     @render_plotly
     def scatter():
         r = result()
-        return figures.scatter_fig(r["res"], input.scatter_hiv()), CHART_CONFIG
+        return figures.scatter_fig(r["res"], input.scatter_hiv(), scatter_span(r["res"])), CHART_CONFIG
 
     @render.ui
     def scatter_note():
@@ -445,6 +562,10 @@ def panel_server(input, output, session, ctx):
                        "out), so the black line through the origin is the regression slope. "
                        + ("Point size is the county's population weight, which is why large counties pull the line. "
                           if wtd else "") + "Hollow points: 2024 (STI value forecast). Hover for the county."
+                       + (f" Showing {scatter_span(res)[0]}-{scatter_span(res)[1]} only: each point is demeaned "
+                          "within its own region-year, so hiding years does not move the others, and the line is "
+                          "still the slope estimated on all years of the main sample."
+                          if scatter_span(res) else "")
                        + (" " + si.unavailable_note(res, hiv, gone) + " Those columns are left out." if gone else ""))
 
     @render.data_frame
@@ -522,9 +643,13 @@ def panel_server(input, output, session, ctx):
                 geojson=gj, locations=gy["fips"], z=gy[col], zmin=lo, zmax=hi,
                 colorscale=[[k / 4, c] for k, c in enumerate(REGION_RAMPS[reg])],
                 marker=dict(line=dict(color="white", width=0.5)),
-                text=[f"<b>{nm.get(f, f)}</b><br>{reg}<br>rate {rt:,.1f}{' (forecast)' if e else ''}<br>"
-                      f"index (own base) {w:.2f}<br>index (statewide base) {ws:.2f}" for f, rt, e, w, ws in
-                      zip(gy["fips"], gy["rate"], gy["is_estimate"], gy["w"], gy["w_state"])],
+                text=[f"<b>{nm.get(f, f)}</b><br>{reg}<br>rate {rt:,.1f}"
+                      + (f" (forecast; 95% {lo_:,.1f}-{hi_:,.1f})" if e and np.isfinite(lo_) else
+                         " (forecast)" if e else "")
+                      + f"<br>index (own base) {w:.2f}<br>index (statewide base) {ws:.2f}"
+                      for f, rt, e, w, ws, lo_, hi_ in
+                      zip(gy["fips"], gy["rate"], gy["is_estimate"], gy["w"], gy["w_state"],
+                          gy["rate_lwr"].astype(float), gy["rate_upr"].astype(float))],
                 hoverinfo="text", colorbar=dict(title=dict(text=reg), x=1.0 + 0.0, y=0.88 - i * 0.25, len=0.2,
                                                 thickness=10, tickformat=".2f")))
         rest = [f for f in fips if f not in shown]
@@ -572,30 +697,64 @@ def panel_server(input, output, session, ctx):
         return ui.div(html_table(t, digits=3), class_="stif-scroll")
 
     # ---- report -------------------------------------------------------------------------------------------------------
-    @render.download_button(filename=lambda: f"stif_index_{state()}_base{input.base_year()}.pdf",
-                     media_type="application/pdf")
-    def report():
-        r = result()
-        pdf, rec = pipeline.index_pdf(r, author=ctx.author(), appendix=input.appendix())
+    @reactive.effect
+    @reactive.event(input.sec_all)
+    def _sec_all():
+        ui.update_checkbox_group("sections", selected=list(reports.INDEX_SECTION_LABELS))
+
+    @reactive.effect
+    @reactive.event(input.sec_none)
+    def _sec_none():
+        ui.update_checkbox_group("sections", selected=[])
+
+    def chosen_sections() -> list[str]:
+        return list(input.sections() or ())
+
+    # Downloads build in a worker thread as watched jobs (stif/watchdog.py): the app stays responsive while a report
+    # builds, and a build that stops progressing for HANG_SECONDS is reported on screen and in the terminal.
+    async def _build(label, fn, *args, **kwargs):
+        try:
+            return await watchdog.run_in_job(label, ctx.session_id, fn, *args, **kwargs)
+        except Exception as exc:
+            ui.notification_show(f"{watchdog.MESSAGE}. {label} failed: {type(exc).__name__}: {exc}", type="error",
+                                 duration=None)
+            raise
+
+    def _part(stem: str) -> str:
+        secs = chosen_sections()
+        return stem if len(secs) == len(reports.INDEX_SECTION_LABELS) else stem + "_" + (
+            secs[0] if len(secs) == 1 else f"{len(secs)}sections")
+
+    @render.download_button(filename=lambda: f"{_part(f'stif_index_{state()}_base{input.base_year()}')}.pdf",
+                            media_type="application/pdf")
+    async def report():
+        r, secs, author, app_ = result(), chosen_sections(), ctx.author(), input.appendix()
+        pdf, rec = await _build("STI Index PDF report", pipeline.index_pdf, r, author=author, appendix=app_,
+                                sections=secs)
         ctx.log_changed.set(ctx.log_changed() + 1)
-        ui.notification_show(f"Report archived under reports/ (configuration {rec['config_hash']})", duration=6)
+        ui.notification_show(f"Report archived under reports/ (configuration {rec['config_hash']}; "
+                             f"{len(secs)} of {len(reports.INDEX_SECTION_LABELS)} sections)", duration=6)
         yield pdf
 
-    @render.download_button(filename=lambda: f"stif_report_assets_index_{state()}_base{input.base_year()}.zip",
-                            media_type="application/zip")
-    def assets():
-        zbytes, _ = pipeline.index_assets(result(), author=ctx.author(), appendix=input.appendix())
+    @render.download_button(
+        filename=lambda: f"{_part(f'stif_report_assets_index_{state()}_base{input.base_year()}')}.zip",
+        media_type="application/zip")
+    async def assets():
+        r, secs, author, app_ = result(), chosen_sections(), ctx.author(), input.appendix()
+        zbytes, _ = await _build("STI Index Report Assets", pipeline.index_assets, r, author=author, appendix=app_,
+                                 sections=secs)
         yield zbytes
 
     @render.download_button(filename=lambda: f"stif_code_index_{state()}_base{input.base_year()}.zip",
                             media_type="application/zip")
-    def code():
-        zbytes, _ = pipeline.index_code(result(), list(input.code_langs() or ("python", "r")))
+    async def code():
+        r, langs = result(), list(input.code_langs() or ("python", "r"))
+        zbytes, _ = await _build("STI Index reproduction code", pipeline.index_code, r, langs)
         yield zbytes
 
     @render.download_button(filename="parquet_data.zip", media_type="application/zip")
-    def data_zip():
-        yield codegen.data_zip()
+    async def data_zip():
+        yield await _build("parquet_data.zip", codegen.data_zip)
 
     @render.ui
     def report_note():
@@ -607,7 +766,12 @@ def panel_server(input, output, session, ctx):
         if r["cfg"] != cfg():
             return alert("The settings changed after the last run; the report will describe the last run, not the "
                          "current settings. Press Compute index to update it.", "warning")
-        return caption("Building takes 10-30 seconds (figures and tables are rendered at print resolution).")
+        n = len(chosen_sections())
+        if n == 0:
+            return alert("No section is ticked: the PDF will hold only the configuration summary and record (and the "
+                         "mathematical appendix if it is ticked).", "warning")
+        return caption("The full report takes 10-30 seconds (figures and tables are rendered at print resolution); "
+                       f"{n} of {len(reports.INDEX_SECTION_LABELS)} sections are ticked.")
 
     return cfg
 

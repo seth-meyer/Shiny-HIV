@@ -120,6 +120,20 @@ def forecast_sti_2024(rates):
     return pd.concat(rows, ignore_index=True) if rows else rates.iloc[:0]
 
 
+def read_sti_forecasts(rates):
+    """The report's 2024 STI values when they were forecast region by region (Ridge / LASSO / elastic net, the model
+    with the lowest back-test error per region and STI): read from sti_forecasts_2024.csv, which this bundle carries."""
+    p = HERE / "sti_forecasts_2024.csv"
+    if not p.exists():
+        sys.exit("This report's 2024 STI values were forecast by region; sti_forecasts_2024.csv must sit beside the "
+                 "script (it comes in the reproduction bundle).")
+    f = pd.read_csv(p, dtype={"fips": str})
+    return pd.DataFrame({"fips": f["fips"], "county": f["county"], "disease": f["disease"], "year": 2024,
+                         "rate": f["rate"].astype(float), "cases": np.nan, "obs_status": "estimate",
+                         "is_bound": False, "population": np.nan, "rate_lwr": f["rate_lwr"].astype(float),
+                         "rate_upr": f["rate_upr"].astype(float), "is_estimate": True})[rates.columns]
+
+
 def pop_weights(pop, source, year):
     """Fixed county weights P_i: the chosen source and year (nearest year if absent); AtlasPlus-implied totals for any
     county the source lacks."""
@@ -854,7 +868,9 @@ def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     rates, pop = load_rates()
     rates_no_fc = rates.copy()
-    if CONFIG["forecast_2024"]:
+    if CONFIG["forecast_2024"] and CONFIG.get("sti_forecast") == "ml":
+        rates = pd.concat([rates, read_sti_forecasts(rates)], ignore_index=True)
+    elif CONFIG["forecast_2024"]:
         rates = pd.concat([rates, forecast_sti_2024(rates)], ignore_index=True)
     rates = rates.sort_values(["disease", "fips", "year"]).reset_index(drop=True)
     P_all = pop_weights(pop, CONFIG["pop_source"], CONFIG["pop_year"])

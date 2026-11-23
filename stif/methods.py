@@ -176,9 +176,20 @@ def sections() -> dict[str, dict]:
         ("h", "2024 STI values"),
         ("eq", r"$y_{ij,2024}=\max\left(0,\ \hat{a}_j+\hat{b}_j\,y_{ij,2023}\right),\qquad "
                r"\hat{y}\pm t_{n-2,0.975}\,\hat{\sigma}\sqrt{1+x_0^{\prime}(X^{\prime}X)^{-1}x_0}$"),
-        ("p", "STI data end in 2023, so 2024 STI rates are forecast per STI by OLS of the rate on the prior-year rate, "
-              "pooled over the state's counties, fitted on 2015-2023 (with a 95% prediction interval), floored at "
-              "zero. They are flagged as estimates and the regressions are also reported without them."),
+        ("p", "STI data end in 2023, so 2024 STI rates are forecast and flagged as estimates; the regressions are also "
+              "reported without them. Default (D-45): before the index is computed, the county forecaster (section "
+              "F) is run for each region and STI with the region's counties as the training pool, on log(1 + rate) "
+              "with own lags t-1..t-5 and the other two STIs at t-1 (no HIV term, so a forecast STI value carries no "
+              "HIV information into the regressions). Ridge, LASSO and elastic net are back-tested by rolling origin "
+              "on published county-years through 2023; the model with the lowest RMSE (within 2%, the one with "
+              "fewer non-zero coefficients) gives each county's 2024 value and its 95% interval (out-of-fold residual "
+              "quantiles within county-size quartiles). A region with fewer than two counties with data keeps the "
+              "pooled OLS below. The regional band averages the county bounds over the base with the index's "
+              "weights, $[\\sum_i \\pi_i \\ell_i, \\sum_i \\pi_i u_i] / (\\bar{y}_{jR,b}\\sum_i \\pi_i)$, "
+              "which puts every county at its bound at once (conservative)."),
+        ("p", "Paper v2 alternative (the setting \"Pooled OLS on the prior year\"): one OLS per STI of the rate on "
+              "the prior-year rate, pooled over the state's counties, fitted on 2015-2023, with the 95% prediction "
+              "interval above, floored at zero."),
     ]}
     S["regression"] = {"title": "M6. Regressions of the HIV index on the STI index", "blocks": [
         ("eq", r"$w^{HIV}_{itR}=\alpha_{tR}+\beta_R\,w^{STI}_{itR}+\varepsilon_{itR}$"),
@@ -240,8 +251,9 @@ def sections() -> dict[str, dict]:
                 "discrete with under about 10 clusters).",
                 "Unweighted indexes weight every county equally; population weighting fixes weights at one base "
                 "year from the chosen source.",
-                "2024 STI values are forecasts close to 2023 and add no independent information; standard errors do "
-                "not account for forecast error.",
+                "2024 STI values are forecasts (by region with the back-test winner among Ridge, LASSO and elastic "
+                "net, or the paper's pooled OLS) and add no independent information; standard errors do not account "
+                "for forecast error.",
                 "Penalised coefficients are shrunk and standardised; they describe the forecast, not structural "
                 "effects. Interactions are on centred log rates.",
                 "Space-time lags use neighbours' published (or bounded) values; Alaska's retired census areas and "

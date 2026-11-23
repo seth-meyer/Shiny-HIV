@@ -15,7 +15,7 @@ import pandas as pd
 from htmltools import TagList
 from shiny import module, reactive, render, req, ui
 
-from .. import codegen, data, figures, pipeline, reports
+from .. import codegen, data, figures, pipeline, reports, watchdog
 from .. import forecast as fc
 from ..config import (FORECAST_TARGETS, LABEL, MODELS, POOLS, STATE_NAMES, STATUS_COLOR,
                       STATUS_LABEL, STIS, WEIGHT_TYPES)
@@ -253,10 +253,13 @@ def panel_server(input, output, session, ctx):
         st, sp, ms, pool_mode, bk = k
 
         def work():
-            try:
-                return {**pipeline.run_forecast(st, sp, ms, pool_mode, bk), "key": k, "epoch": epoch}
-            except (fc.ForecastError, pipeline.RunError) as exc:
-                return {"key": k, "error": str(exc), "epoch": epoch}
+            with watchdog.job(f"Forecasts run ({st})", ctx.session_id):     # watched: stalls are reported
+                try:
+                    return {**pipeline.run_forecast(st, sp, ms, pool_mode, bk), "key": k, "epoch": epoch}
+                except (fc.ForecastError, pipeline.RunError) as exc:
+                    return {"key": k, "error": str(exc), "epoch": epoch}
+                except Exception:
+                    return {"key": k, "error": watchdog.log_exception("The forecast run"), "epoch": epoch}
         return await asyncio.to_thread(work)
 
     @reactive.effect
@@ -278,7 +281,9 @@ def panel_server(input, output, session, ctx):
     @render.ui
     def stale():
         if fit_task.status() == "running":
-            return caption("Fitting… the rest of the app stays usable.")
+            reactive.invalidate_later(1)
+            step = watchdog.current_step(ctx.session_id, "Forecasts run")
+            return caption("Fitting… the rest of the app stays usable." + (f" Now: {step}." if step else ""))
         try:
             r = result()
         except Exception:
@@ -512,7 +517,8 @@ def panel_server(input, output, session, ctx):
     @ui.bind_task_button(button_id="ab_run")
     @reactive.extended_task
     async def ab_task(pool, sp, model, epoch):
-        return await asyncio.to_thread(lambda: (fc.compare_specs(tuple(pool), sp, model), model, epoch))
+        return await watchdog.run_in_job("Specification comparison", ctx.session_id,
+                                         lambda: (fc.compare_specs(tuple(pool), sp, model), model, epoch))
 
     @reactive.effect
     @reactive.event(input.ab_run)
@@ -550,18 +556,31 @@ def panel_server(input, output, session, ctx):
             CHART_CONFIG
 
     # ---- report ------------------------------------------------------------------------------------------------------
-    def report_ctx():
+    def report_inputs():
+        """The reactive inputs of a report, read in the session (the context itself is built in the worker thread)."""
         v = view()
-        a = ablation()
-        return pipeline.ml_context(v, v["year_t"], input.county(), sel_list(),
-                                   ablation=a[0] if a else None, ablation_model=a[1] if a else None)
+        return v, input.county(), sel_list(), ablation()
+
+    def make_ctx(v, county, basket, a):
+        return pipeline.ml_context(v, v["year_t"], county, basket, ablation=a[0] if a else None,
+                                   ablation_model=a[1] if a else None)
+
+    # Downloads build in a worker thread as watched jobs (stif/watchdog.py), as on the STI Index tab.
+    async def _build(label, fn, *args, **kwargs):
+        try:
+            return await watchdog.run_in_job(label, ctx.session_id, fn, *args, **kwargs)
+        except Exception as exc:
+            ui.notification_show(f"{watchdog.MESSAGE}. {label} failed: {type(exc).__name__}: {exc}", type="error",
+                                 duration=None)
+            raise
 
     @render.download_button(filename=lambda: f"stif_forecast_{state()}_{input.target()}_{input.year()}.pdf",
-                     media_type="application/pdf")
-    def report():
-        c = report_ctx()
-        sections = list(input.sections() or ())
-        pdf, rec = pipeline.ml_pdf(c, sections, ctx.index_cfg(), author=ctx.author(), appendix=input.appendix())
+                            media_type="application/pdf")
+    async def report():
+        ins, sections, icfg, au, app_ = report_inputs(), list(input.sections() or ()), ctx.index_cfg(), \
+            ctx.author(), input.appendix()
+        pdf, rec = await _build("Forecast PDF report", lambda: pipeline.ml_pdf(make_ctx(*ins), sections, icfg,
+                                                                                author=au, appendix=app_))
         ctx.log_changed.set(ctx.log_changed() + 1)
         ui.notification_show(f"Report archived under reports/ (configuration {rec['config_hash']})", duration=6)
         yield pdf
@@ -569,22 +588,25 @@ def panel_server(input, output, session, ctx):
     @render.download_button(
         filename=lambda: f"stif_report_assets_forecast_{state()}_{input.target()}_{input.year()}.zip",
         media_type="application/zip")
-    def assets():
-        zbytes, _ = pipeline.ml_assets(report_ctx(), list(input.sections() or ()), ctx.index_cfg(),
-                                       author=ctx.author(), appendix=input.appendix())
+    async def assets():
+        ins, sections, icfg, au, app_ = report_inputs(), list(input.sections() or ()), ctx.index_cfg(), \
+            ctx.author(), input.appendix()
+        zbytes, _ = await _build("Forecast Report Assets", lambda: pipeline.ml_assets(make_ctx(*ins), sections, icfg,
+                                                                                       author=au, appendix=app_))
         yield zbytes
 
     @render.download_button(filename=lambda: f"stif_code_forecast_{state()}_{input.target()}_{input.year()}.zip",
                             media_type="application/zip")
-    def code():
-        c = report_ctx()
-        zbytes, _ = pipeline.ml_code(c, list(input.sections() or ()), ctx.index_cfg(),
-                                     list(input.code_langs() or ("python", "r")))
+    async def code():
+        ins, sections, icfg = report_inputs(), list(input.sections() or ()), ctx.index_cfg()
+        langs = list(input.code_langs() or ("python", "r"))
+        zbytes, _ = await _build("Forecast reproduction code",
+                                 lambda: pipeline.ml_code(make_ctx(*ins), sections, icfg, langs))
         yield zbytes
 
     @render.download_button(filename="parquet_data.zip", media_type="application/zip")
-    def data_zip():
-        yield codegen.data_zip()
+    async def data_zip():
+        yield await _build("parquet_data.zip", codegen.data_zip)
 
     @render.ui
     def report_note():

@@ -51,6 +51,7 @@ import numpy as np
 import pandas as pd
 from scipy import optimize, special, stats
 
+from . import watchdog
 from .config import CENSOR_HI, CENSOR_LO, HIV_MEASURES, MI_BURN, MI_REFRESH, MI_THIN, STIS
 
 K = np.arange(CENSOR_LO, CENSOR_HI + 1)
@@ -102,9 +103,16 @@ def nb_fit(y, Z, off, beta0=None):
 
 
 def draw_truncated_nb(mu, alpha, rng) -> np.ndarray:
-    """One draw of C ~ NegBin2(mu, alpha) truncated to {1, ..., 4}, elementwise."""
-    r = 1 / alpha
-    lp = stats.nbinom.logpmf(K[None, :], r, r / (r + np.asarray(mu, float)[:, None]))
+    """One draw of C ~ NegBin2(mu, alpha) truncated to {1, ..., 4}, elementwise.
+    # R: k <- 1:4; p <- dnbinom(k, size = 1 / alpha, mu = mu); sample(k, 1, prob = p)"""
+    # log f(k) up to a constant in k: k log mu - log k! + sum_{j<k} log((r + j) / (r + mu)). Finite for every mu > 0
+    # and alpha >= 0 (alpha = 0 is the Poisson limit). scipy's nbinom.logpmf rounds p = r / (r + mu) to exactly 1 once
+    # mu alpha < ~1e-16, which makes every k in {1, ..., 4} -inf and the row NaN.
+    mu = np.asarray(mu, float)[:, None]
+    r = np.inf if alpha == 0 else 1 / alpha
+    j = np.arange(K.max())
+    cum = np.cumsum(np.log1p((j[None, :] - mu) / (r + mu)), axis=1)[:, K - 1]
+    lp = K * np.log(mu) - special.gammaln(K + 1) + cum
     p = np.exp(lp - lp.max(axis=1, keepdims=True))
     p /= p.sum(axis=1, keepdims=True)
     u = rng.random(len(p))
@@ -187,6 +195,7 @@ def impute_frame(d: pd.DataFrame, M: int, rng: np.random.Generator, burn: int = 
     al = []
     b_hat, alpha_hat, se_la = None, 1.0, 1.0
     for it in range(burn + M * thin):
+        watchdog.beat()
         if it % MI_REFRESH == 0:
             b_hat, _, _, alpha_hat, se_la = nb_fit(y, Z, off, b_hat)
         a_star = float(np.exp(np.log(alpha_hat) + se_la * rng.standard_normal()))

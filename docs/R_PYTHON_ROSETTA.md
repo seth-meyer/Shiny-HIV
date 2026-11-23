@@ -98,3 +98,18 @@ Each row: what the Python in this project does, and the R you would write for th
 | Table to Markdown | `assets.md_table(df)` | `knitr::kable(df, "pipe")` |
 | Render the report source (Typst) | `quarto render report.qmd` | `quarto::quarto_render("report.qmd")` |
 | Slider play button | `ui.input_slider(..., animate=ui.AnimationOptions(interval=5000, loop=True))` | `sliderInput(..., animate = animationOptions(5000, loop = TRUE))` |
+
+## v1.4 (2026-11-23): forecasts by region, Moran's I by region, a-la-carte reports, hang watchdog
+
+| Step | Python (this project) | R |
+|---|---|---|
+| 2024 STI value per region (D-45) | `sti_forecast.ml_forecasts(state, regions)`: `forecast.rolling_forecast(pool, spec, m)` for Ridge, LASSO, elastic net; `forecast.choose_model` | `purrr::map(models, ~ rolling_forecast(pool, spec, .x))`; `which.min(rmse)` with the 2% tie rule |
+| Winner's interval on the rate scale | `np.expm1(pred_log + q)`, q the size-bin residual quantiles | `expm1(pred + quantile(resid[bin == q], c(.025, .975)))` |
+| Regional band (comonotone) | `np.average(rate_lwr / base, weights=pw)` | `weighted.mean(rate_lwr / base, pw)` |
+| Error bar on a log axis | plotly `error_y=dict(array=hi - w, arrayminus=w - lo)`; matplotlib `ax.vlines(x, lo, hi)` | `geom_linerange(aes(ymin = lo, ymax = hi)) + scale_y_log10()` |
+| Moran's I within a region (D-47) | `spatial.weight_matrix(region_fips, edges)` then `spatial.morans_i(z, W, 499)` | `nb2listw(subset(nb, region == r), style = "W", zero.policy = TRUE)`; `moran.mc(z, lw, 499)` |
+| Local Moran within regions | `spatial.local_morans` per region, rows bound | `purrr::map_dfr(regions, ~ localmoran_perm(...))` |
+| Report sections a la carte (D-46) | `reports.index_report(..., sections=[...])`: `if "trends" in sections:` | Quarto `params$sections`; chunks with `#| eval: !expr "trends" %in% params$sections` |
+| Work off the event loop | `await asyncio.to_thread(fn)` inside an `async def` download | `promises::future_promise(fn())` in `downloadHandler` |
+| Progress heartbeat / hang check (D-48) | `watchdog.beat(step)`; `watchdog.stalled(session, 30)`; `sys._current_frames()` for the stack | write a heartbeat file from the future; `later::later()` polls its mtime; `sys.calls()` |
+| Context carried into a thread | `contextvars.ContextVar` (copied by `asyncio.to_thread`) | `future::future(globals = list(job = job))` |

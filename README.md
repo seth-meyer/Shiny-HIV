@@ -5,8 +5,8 @@ One Shiny for Python app that combines three earlier projects:
 | Tab | What it does | Came from |
 |---|---|---|
 | **Forecasts** | One-year-ahead county forecasts of HIV diagnoses, chlamydia, gonorrhea or syphilis with Ridge, LASSO and elastic net; chosen STI covariates, STI interactions, neighbouring-county (space-time lag) covariates, three neighbour definitions, three training pools; rolling-origin back-test, intervals, model comparison, Moran's I and LISA, a specification comparison, and a PDF report with selectable sections | HW5 `cs715-db-shiny.py` (generalised) |
-| **STI Index** | Four hand-painted regions for any state (any counties, all allowed), base year (default 2019), population-weighting toggle (source and base year from the population parquet), the 24 HIV-on-STI regressions with WCB / CR2 / placebo-chosen inference, robustness, the index-performance check, and the full PDF workup | Paper STI Index v2 (R), generalised |
-| **Population & EHE** | State and county population for every year in the population parquet, EHE county typology, PS21-2102 CBOs, county table with CSV download | ehe-dashboard-shiny |
+| **STI Index** | Four hand-painted regions for any state (any counties, all allowed), base year (default 2019), population-weighting toggle (source and base year from the population parquet); **first** the 2024 STI values are forecast region by region (Ridge, LASSO, elastic net; the back-test winner per region and STI, shown on screen with its 95% bands; the paper's pooled OLS is a setting); then the 24 HIV-on-STI regressions with WCB / CR2 / placebo-chosen inference, robustness, the index-performance check, a county scatter with a year slider, and the PDF workup, whole or section by section (a la carte) | Paper STI Index v2 (R), generalised |
+| **Population Dashboard** | State and county population for every year in the population parquet, EHE county typology, PS21-2102 CBOs, county table with CSV download, and Moran's I (global by year and LISA) for the whole state or within the regions of an imported STI Index run | ehe-dashboard-shiny |
 | **Data & suppression** | Observation status as a unit-level variable (positive / zero / suppressed / not available), transitions, county profiles, and what the suppression toggle changes (default: multiple imputation in the STI Index, D-44) | TDA-EHE convention (style only) |
 | **Methods** | Models, assumptions, weightings and formulas (the same text as every PDF appendix) | |
 | **Report log** | Every PDF built, with its full configuration record | |
@@ -25,6 +25,11 @@ uv run shiny run stif-app.py --launch-browser     # http://127.0.0.1:8000 # can 
 ```
 
 The prebuilt `data/` folder ships with the project, so the app runs without the source folders or the network.
+
+If a run or a report build makes no progress for 30 seconds, the app shows **Error: Check terminal for any error
+codes**, and the terminal running `shiny run` gets the job, its last step and the stack of the stuck thread (or, if
+the whole server is blocked, every thread's stack). A long run that is still moving (multiple imputation takes
+minutes) never triggers it; the status line under each Run button shows the current step.
 `uv run pytest` runs the checks (about 45 tests, a minute or two): the HW5 parity, the R reproduction of the STI Index,
 the closed-form wild bootstrap against brute force, sign conventions, report smoke tests, and the reproduction scripts
 against the app (the R ones run when `Rscript` is on the PATH).
@@ -36,6 +41,8 @@ configuration:
 
 ```bash
 uv run python scripts/make_report.py index --state TX --base-year 2019 --weighted
+uv run python scripts/make_report.py index --state CA --sections forecast trends     # a la carte
+uv run python scripts/make_report.py index --state CA --sti-forecast ols             # the paper's 2024 OLS
 uv run python scripts/make_report.py forecast --state CA --interactions own_x_cov --spatial own \
     --models Ridge LASSO "Elastic net" --county 06037
 ```
@@ -110,6 +117,9 @@ stif/
   data.py                every file read, cached (lru_cache); nothing touches the network
   suppression.py         obs_status, censoring bounds, the suppression toggle (apply_mode)
   imputation.py          multiple imputation of suppressed HIV counts (NB2, data augmentation) + Rubin's rules
+  sti_forecast.py        2024 STI values: Ridge / LASSO / elastic net per region, the back-test winner and its bands
+  moran.py               Moran's I and LISA for the whole state or within the regions of an STI Index run
+  watchdog.py            hang detection: progress beats, the 30-second rule, terminal diagnostics, browser banner
   spatial.py             neighbour edges (contiguity / k-nearest / inverse distance), W, Moran's I, LISA
   forecast.py            design matrix, Ridge/LASSO/elastic net, back-test, intervals, model choice
   sti_index.py           index, weighting, regressions, robustness, predictive check, tables

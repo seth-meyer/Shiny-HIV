@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 
-from . import data, spatial
+from . import data, spatial, watchdog
 from .tables import LongTable
 from .config import (CROSS_LAGS, CV_FOLDS, FORECAST_TARGETS, INTERVAL, L1_RATIOS, LAGS, MIN_BIN_ROWS,
                      MIN_COUNTY_BACKTEST, MIN_TRAIN_YEARS, MODELS, NAIVE, RIDGE_ALPHAS, SHORT, SIZE_BINS,
@@ -348,6 +348,7 @@ def run_backtest(fips: list[str], spec: Spec, models=MODELS) -> dict:
                      "n_nonzero": 1, "cv_rmse": float(np.sqrt(np.mean(resid ** 2))), "r2": np.nan})
 
         for name in models:
+            watchdog.beat(f"{SHORT[spec.target]} forecasts: {name}, forecast year {T} ({len(fips)} counties)")
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", ConvergenceWarning)
                 warnings.filterwarnings("ignore", message="Skipping features without any observed")

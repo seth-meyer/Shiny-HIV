@@ -31,7 +31,7 @@ DEFAULT_REGIONS = DATA_DIR / "reference" / "default_regions.json"
 WWW_DIR = APP_DIR / "www"
 REPORTS_DIR = APP_DIR / "reports"
 REPORT_LOG = REPORTS_DIR / "report_log.jsonl"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Geography: 50 states + DC (CDC surveillance scope; the HW5 and EHE dashboards use the same set).
@@ -137,6 +137,13 @@ STI_FORECAST_FIT_START = 2015
 WCB_DRAWS = 9999
 PLACEBO_REPS, PLACEBO_DRAWS = 200, 199          # the paper used 1,000 x 399; see DECISIONS D-11
 SEED = 20261101
+# 2024 STI values (D-25, D-45): "ml" = Ridge / LASSO / elastic net fitted per region, the model with the lowest
+# back-test error chosen per region and STI (default); "ols" = the paper's pooled OLS on the prior year.
+STI_FORECAST_METHODS = {"ml": "Ridge, LASSO or elastic net, chosen per region by back-test",
+                        "ols": "Pooled OLS on the prior year (paper v2)"}
+DEFAULT_STI_FORECAST = "ml"
+# Hang detection (stif/watchdog.py): a job with no progress for this many seconds is reported as hung.
+HANG_SECONDS = 30
 POP_SOURCES = {"atlas_total": "AtlasPlus-implied total population (2000-2023)",
                "atlas_13plus": "AtlasPlus-implied population aged 13+ (2008-2024)",
                "census2020": "2020 Census (PS21-2102 workbook)",

@@ -120,6 +120,19 @@ forecast_sti_2024 <- function(rates) {
   do.call(rbind, rows)
 }
 
+read_sti_forecasts <- function(rates) {
+  # The report's 2024 STI values when they were forecast region by region (Ridge / LASSO / elastic net, the model
+  # with the lowest back-test error per region and STI): read from sti_forecasts_2024.csv, carried by this bundle.
+  p <- file.path(HERE, "sti_forecasts_2024.csv")
+  if (!file.exists(p)) stop("This report's 2024 STI values were forecast by region; sti_forecasts_2024.csv must sit ",
+                            "beside the script (it comes in the reproduction bundle).", call. = FALSE)
+  f <- read.csv(p, colClasses = c(fips = "character"))
+  out <- data.frame(fips = f$fips, county = f$county, disease = f$disease, year = 2024L, rate = as.numeric(f$rate),
+                    cases = NA_real_, obs_status = "estimate", is_bound = FALSE, population = NA_real_,
+                    rate_lwr = as.numeric(f$rate_lwr), rate_upr = as.numeric(f$rate_upr), is_estimate = TRUE)
+  out[, names(rates)]
+}
+
 pop_weights <- function(pop, source, year) {
   # Fixed county weights P_i: the chosen source and year (nearest year if absent); AtlasPlus-implied totals for any
   # county the source lacks.
@@ -698,7 +711,11 @@ main <- function() {
   L <- load_rates()
   rates <- L$rates
   rates_no_fc <- rates
-  if (isTRUE(CONFIG$forecast_2024)) rates <- rbind(rates, forecast_sti_2024(rates))
+  if (isTRUE(CONFIG$forecast_2024) && identical(CONFIG$sti_forecast, "ml")) {
+    rates <- rbind(rates, read_sti_forecasts(rates))
+  } else if (isTRUE(CONFIG$forecast_2024)) {
+    rates <- rbind(rates, forecast_sti_2024(rates))
+  }
   rates <- rates[order(rates$disease, rates$fips, rates$year), ]
   P_all <- pop_weights(L$pop, CONFIG$pop_source, CONFIG$pop_year)
   P <- if (isTRUE(CONFIG$weighted)) P_all else NULL

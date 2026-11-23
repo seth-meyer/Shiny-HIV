@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import functools
 import itertools
+import warnings
 from dataclasses import asdict, dataclass
 
 import numpy as np
@@ -29,8 +30,9 @@ from scipy import stats
 from . import data
 from . import imputation as imp
 from . import inference as inf
+from . import watchdog
 from .tables import NumTable
-from .config import (DEFAULT_BASE_YEAR, DEFAULT_MODE, HIV_MEASURES, LABEL, MI_IMPUTATIONS, MI_PREDICTIVE,
+from .config import (DEFAULT_BASE_YEAR, DEFAULT_MODE, DEFAULT_STI_FORECAST, HIV_MEASURES, LABEL, MI_IMPUTATIONS, MI_PREDICTIVE,
                      PLACEBO_DRAWS, PLACEBO_REPS, POP_SOURCES, REGIONS, SEED, STI_FORECAST_FIT_START, STIS, WCB_DRAWS)
 
 MI_SEED = SEED + 44                                   # the imputation stream (D-44); the bootstrap keeps SEED
@@ -57,6 +59,7 @@ class IndexConfig:
     placebo_reps: int = PLACEBO_REPS
     placebo_draws: int = PLACEBO_DRAWS
     mi_imputations: int = MI_IMPUTATIONS                 # used when mode == "impute"
+    sti_forecast: str = DEFAULT_STI_FORECAST             # 2024 STI values: "ml" (D-45, by region) | "ols" (D-25)
 
     @property
     def regions(self) -> dict[str, list[str]]:
@@ -100,6 +103,18 @@ def state_rates(state: str, mode: str, forecast_2024: bool) -> pd.DataFrame:
     out = out.rename(columns={"rate_used": "rate"}).assign(rate_lwr=np.nan, rate_upr=np.nan, is_estimate=False)
     if forecast_2024:
         out = pd.concat([out, forecast_sti_2024(out)], ignore_index=True)
+    return out.sort_values(["disease", "fips", "year"]).reset_index(drop=True)
+
+
+def index_rates(cfg: IndexConfig, mode: str | None = None) -> pd.DataFrame:
+    """The rates an index run uses: state_rates, with the 2024 STI values from the forecaster fitted region by region
+    when cfg.sti_forecast is "ml" (stif/sti_forecast.py, D-45), else the pooled OLS of D-25."""
+    mode = cfg.mode if mode is None else mode
+    from . import sti_forecast as sf
+    if not sf.uses_ml(cfg):
+        return state_rates(cfg.state, mode, cfg.forecast_2024)
+    base = state_rates(cfg.state, mode, False)
+    out = pd.concat([base, sf.ml_forecasts(cfg.state, sf.region_key(cfg))["forecasts"]], ignore_index=True)
     return out.sort_values(["disease", "fips", "year"]).reset_index(drop=True)
 
 
@@ -187,9 +202,12 @@ def compute(cfg: IndexConfig) -> dict:
     """Everything the tab and the report need for one configuration (cached per configuration). Under multiple
     imputation (mode "impute", the default) every estimate is computed on each completed panel and pooled; with no
     suppressed HIV county-year to impute, that is the published-data analysis."""
+    from . import sti_forecast as sf
+    info = sf.info(cfg)                     # the 2024 STI forecasts come first: they are inputs to everything below
     if cfg.mode == "impute":
         out = compute_mi(cfg)
         if out is not None:
+            out["sti_forecast"] = info
             return out
     res = _compute_published(cfg)
     if cfg.mode == "impute":
@@ -197,11 +215,13 @@ def compute(cfg: IndexConfig) -> dict:
                      "No assigned county has a suppressed HIV count, so there is nothing to impute: the estimates are "
                      "the published-data ones."}
         res["imputed_keys"] = frozenset()
+    res["sti_forecast"] = info
     return res
 
 
 def _compute_published(cfg: IndexConfig) -> dict:
-    rates = state_rates(cfg.state, cfg.mode, cfg.forecast_2024)
+    watchdog.beat("indexes and regressions")
+    rates = index_rates(cfg)
     weights, wnotes = pop_weights(cfg.state, cfg.pop_source, cfg.pop_year_used, tuple(f for f, _ in cfg.assignment))
     ci = county_index(cfg, rates, weights if cfg.weighted else None)
     ri = region_index(ci, weights if cfg.weighted else None)
@@ -227,7 +247,7 @@ def compute_mi(cfg: IndexConfig) -> dict | None:
     slopes). The wild bootstrap and the placebo test have no standard multiple-imputation pooling, so inference here
     is CR2 pooled by Rubin's rules; they remain available in exclude mode. Returns None when nothing is suppressed.
     """
-    rates0 = state_rates(cfg.state, "exclude", cfg.forecast_2024)
+    rates0 = index_rates(cfg, "exclude")
     weights, wnotes = pop_weights(cfg.state, cfg.pop_source, cfg.pop_year_used, tuple(f for f, _ in cfg.assignment))
     P = weights if cfg.weighted else None
     ci0 = county_index(cfg, rates0, P)
@@ -242,9 +262,11 @@ def compute_mi(cfg: IndexConfig) -> dict | None:
     fits, robs, xs, stack = [], [], [], []
     ci_m = None
     for m in range(M):
+        watchdog.beat(f"multiple imputation: completed panel {m + 1} of {M}")
         ci_m = county_index(cfg, imp.complete(rates0, draws, m), P)
         wide_m = index_wide(ci_m)
         for (sample, last), hiv, sti, r in designs:
+            watchdog.beat()
             d = get_panel(wide_m, r, hiv, sti, last, P)
             if len(d) < 3:
                 continue
@@ -256,7 +278,9 @@ def compute_mi(cfg: IndexConfig) -> dict | None:
     F = pd.DataFrame(fits)
     results = pool_results(F, M)
     ci = ci_m.copy()
-    ci[["rate", "w", "w_state", "base", "base_state"]] = np.nanmean(np.stack(stack), axis=0)
+    with warnings.catch_warnings():  # cells missing in every imputation (never imputed) stay NaN, as they should
+        warnings.filterwarnings("ignore", "Mean of empty slice", RuntimeWarning)
+        ci[["rate", "w", "w_state", "base", "base_state"]] = np.nanmean(np.stack(stack), axis=0)
     ri = region_index(ci, P)
     pub = ci.assign(pub=ci["w"].notna() & ~ci["is_imputed"], imp=ci["w"].notna() & ci["is_imputed"])
     cnt = pub.groupby(["region", "disease", "year"])[["pub", "imp"]].sum().reset_index()
@@ -585,6 +609,7 @@ def regressions(cfg: IndexConfig, ci: pd.DataFrame, P_all: pd.Series) -> dict:
     rng = np.random.default_rng(SEED)
     shared, cr2, wcb = [], [], []
     for (sample, last), hiv, sti, r in itertools.product(samples.items(), HIV_MEASURES, STIS, regions):
+        watchdog.beat(f"regressions: {r}, {LABEL[hiv]} on {LABEL[sti]} ({sample})")
         d = get_panel(wide, r, hiv, sti, last, P)
         key = {"sample": sample, "hiv": hiv, "sti": sti, "region": r}
         if len(d) < 3:
@@ -619,6 +644,7 @@ def run_placebo(cfg: IndexConfig, wide: pd.DataFrame, P) -> pd.DataFrame:
     rng = np.random.default_rng(SEED + 1)
     rows = []
     for hiv, sti, r in itertools.product(HIV_MEASURES, STIS, cfg.regions):
+        watchdog.beat(f"placebo test: {r}, {LABEL[hiv]} on {LABEL[sti]}")
         sub = wide[wide["region"] == r]
         if hiv not in sub or sti not in sub:
             continue
@@ -638,6 +664,7 @@ def _slope(d: pd.DataFrame) -> float:
 def robustness(cfg, wide, P, last) -> pd.DataFrame:
     rows = []
     for hiv, sti, r in itertools.product(HIV_MEASURES, STIS, cfg.regions):
+        watchdog.beat(f"robustness: {r}, {LABEL[hiv]} on {LABEL[sti]}")
         d = get_panel(wide, r, hiv, sti, last, P)
         if len(d) < 3:
             continue
@@ -724,7 +751,7 @@ def predictive_check(cfg: IndexConfig) -> pd.DataFrame:
     compare with the published rate. The benchmark is the naive w^HIV_{i,t-1}. Skill = 1 - RMSE / RMSE_naive. Errors
     are on the rate scale, so the two weighting configurations (different bases) are compared on the same footing.
     """
-    rates = state_rates(cfg.state, cfg.mode, cfg.forecast_2024)
+    rates = index_rates(cfg)
     if cfg.mode == "impute":
         mi = compute(cfg).get("mi") or {}
         draws = mi.get("draws")
@@ -752,6 +779,8 @@ def _predictive(cfg: IndexConfig, rates: pd.DataFrame, published: pd.DataFrame) 
         wide = index_wide(ci)
         base = ci.drop_duplicates(["region", "disease"]).set_index(["region", "disease"])["base"]
         for hiv, sti, r in itertools.product(HIV_MEASURES, STIS, cfg.regions):
+            watchdog.beat(f"index performance: {r}, {LABEL[hiv]} on {LABEL[sti]}"
+                          f"{', weighted' if weighted else ''}")
             if hiv not in wide or sti not in wide:
                 continue
             d = wide[wide["region"] == r][["fips", "year", hiv, sti]].sort_values(["fips", "year"])

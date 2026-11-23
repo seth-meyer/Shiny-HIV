@@ -10,8 +10,8 @@ from its record alone.
 from __future__ import annotations
 
 from . import data
-from .config import (CV_FOLDS, INTERVAL, L1_RATIOS, MIN_TRAIN_YEARS, POOLS, POP_SOURCES, RIDGE_ALPHAS, SHORT,
-                     SPARSE_ALPHAS, SUPPRESSION_MODES, WEIGHT_TYPES)
+from .config import (CV_FOLDS, INTERVAL, L1_RATIOS, MIN_TRAIN_YEARS, MODELS, NAIVE, POOLS, POP_SOURCES,
+                     RIDGE_ALPHAS, SHORT, SPARSE_ALPHAS, SUPPRESSION_MODES, TIE_TOLERANCE, WEIGHT_TYPES)
 from .reports import finalize_record
 
 
@@ -71,8 +71,17 @@ def index_record(res: dict, pc) -> dict:
             "inference": res["method"], "inference_setting": cfg.inference, "wcb_draws": cfg.wcb_draws,
             "wcb_weights": "Webb six-point", "placebo_reps": cfg.placebo_reps if cfg.inference == "placebo" else None,
             "placebo_draws": cfg.placebo_draws if cfg.inference == "placebo" else None,
-            "sti_2024_forecast": ("OLS rate ~ prior-year rate per STI, state counties, 2015-2023, floored at 0"
+            "sti_2024_forecast": (("Ridge / LASSO / elastic net per region and STI on log(1 + rate): own lags t-1..t-5 "
+                                   "and the other two STIs at t-1 (no HIV), region's counties as the training pool; "
+                                   "the model with the lowest rolling back-test RMSE (log scale, published county-"
+                                   "years through 2023; ties within 2% to the sparser) gives each county's 2024 value "
+                                   "and its 95% interval"
+                                   if cfg.sti_forecast == "ml" else
+                                   "OLS rate ~ prior-year rate per STI, state counties, 2015-2023, floored at 0")
                                   if cfg.forecast_2024 else "not used"),
+            **({"sti_2024_forecast_method": cfg.sti_forecast} if cfg.forecast_2024 else {}),
+            **({"sti_2024_forecast_models": sti_forecast_block(res)} if cfg.forecast_2024 and cfg.sti_forecast == "ml"
+               else {}),
             "predictive_check": "WLS/OLS of w_HIV(t) on w_HIV(t-1), w_STI(t-1), rolling origin; rate-scale RMSE",
             "measures": "chlamydia, gonorrhea, P&S syphilis (2000-2023); HIV diagnoses, HIV prevalence (2008-2024)",
         },
@@ -85,6 +94,36 @@ def index_record(res: dict, pc) -> dict:
         },
     }
     return finalize_record(rec)
+
+
+def sti_forecast_block(res: dict) -> dict:
+    """The 2024 STI forecasts by region (D-45): the forecaster's settings and, per region x STI, the model chosen,
+    its back-test and the RMSE of every model, so the record says which model made every 2024 value."""
+    sf = res.get("sti_forecast") or {}
+    w = sf.get("winners")
+    chosen, detail = {}, []
+    if w is not None and len(w):
+        for _, q in w.iterrows():
+            chosen.setdefault(q["region"], {})[q["disease"]] = q["model"]
+            detail.append({"region": q["region"], "sti": q["disease"], "model": q["model"],
+                           "fallback": q["fallback"] or None, "training_counties": int(q["pool"]),
+                           "counties_forecast": int(q["counties_forecast"]),
+                           "backtest_years": (f"{int(q['backtest_first'])}-{int(q['backtest_last'])}"
+                                              if q["backtest_first"] == q["backtest_first"] else None),
+                           "backtest_rmse_log": {m: (None if q[f"rmse {m}"] != q[f"rmse {m}"] else
+                                                     round(float(q[f"rmse {m}"]), 6))
+                                                 for m in (*MODELS, NAIVE)},
+                           "interval_coverage": (None if q["coverage"] != q["coverage"] else
+                                                 round(float(q["coverage"]), 4))})
+    return {"models": list(MODELS), "specification": {j: s.get("description") for j, s in
+                                                      (sf.get("specs") or {}).items()},
+            "training_pool": "the region's counties with a published rate of the STI",
+            "selection": f"lowest rolling-origin back-test RMSE on log(1 + rate); within {TIE_TOLERANCE:.0%} the "
+                         "model with fewer non-zero coefficients in the 2024 fit (Forecasts tab rule, D-24)",
+            "interval": f"{INTERVAL:.0%} out-of-fold residual quantiles within county-size quartiles",
+            "regional_band": "mean of the county bounds over the base (weighted as the index); comonotone",
+            "fallback": "pooled OLS (D-25) where a region has fewer than two counties with data or no back-test year",
+            "chosen": chosen, "by_region": detail}
 
 
 def imputation_block(cfg, res: dict) -> dict:

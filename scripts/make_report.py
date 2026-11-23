@@ -50,6 +50,10 @@ def main(argv=None) -> int:
     ix.add_argument("--inference", default="wcb", choices=["wcb", "cr2", "placebo"])
     ix.add_argument("--draws", type=int, default=9999)
     ix.add_argument("--no-forecast-2024", action="store_true")
+    ix.add_argument("--sti-forecast", default="ml", choices=["ml", "ols"],
+                    help="2024 STI values: forecaster by region (default, D-45) or the paper's pooled OLS")
+    ix.add_argument("--sections", nargs="*", default=list(reports.INDEX_SECTION_LABELS),
+                    choices=list(reports.INDEX_SECTION_LABELS), help="build only these sections (a la carte, D-46)")
     fp = sub.choices["forecast"]
     fp.add_argument("--target", default="hiv_diagnoses", choices=list(FORECAST_TARGETS))
     fp.add_argument("--models", nargs="+", default=["Ridge"], choices=list(MODELS))
@@ -73,10 +77,12 @@ def main(argv=None) -> int:
     if a.kind == "index":
         cfg = pipeline.default_index_config(
             st, base_year=a.base_year, weighted=a.weighted, pop_source=a.pop_source, pop_year=a.pop_year,
-            mode=a.mode, forecast_2024=not a.no_forecast_2024, inference=a.inference, wcb_draws=a.draws)
+            mode=a.mode, forecast_2024=not a.no_forecast_2024, inference=a.inference, wcb_draws=a.draws,
+            sti_forecast=a.sti_forecast)
         run = pipeline.run_index(cfg)
-        pdf, rec = pipeline.index_pdf(run, author=a.author, appendix=not a.no_appendix)
-        assets = (lambda: pipeline.index_assets(run, author=a.author, appendix=not a.no_appendix))
+        pdf, rec = pipeline.index_pdf(run, author=a.author, appendix=not a.no_appendix, sections=a.sections)
+        assets = (lambda: pipeline.index_assets(run, author=a.author, appendix=not a.no_appendix,
+                                                sections=a.sections))
         code = (lambda langs: pipeline.index_code(run, langs)) if a.code is not None else None
     else:
         covs = tuple(a.covariates) if a.covariates is not None else tuple(c for c in FORECAST_TARGETS

@@ -19,7 +19,7 @@ import functools
 import numpy as np
 import pandas as pd
 
-from . import data
+from . import data, watchdog
 
 EARTH_KM = 6371.0088
 
@@ -107,6 +107,7 @@ def morans_i(z: np.ndarray, W: np.ndarray, permutations: int = 499, seed: int = 
     S0 = W.sum()
     stat = lambda v: (n / S0) * (v @ W @ v) / (v @ v)
     I = stat(zc)
+    watchdog.beat()
     rng = np.random.default_rng(seed)
     sims = np.array([stat(rng.permutation(zc)) for _ in range(permutations)])
     larger = int((sims >= I).sum())
@@ -139,6 +140,7 @@ def local_morans(z: np.ndarray, W: np.ndarray, permutations: int = 499, seed: in
     rng = np.random.default_rng(seed)
     p = np.full(n, np.nan)
     for i in range(n):
+        watchdog.beat()
         nb = np.nonzero(Wr[i])[0]
         k = len(nb)
         if k == 0:

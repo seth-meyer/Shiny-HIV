@@ -52,6 +52,24 @@
 - [x] Reproduction: Python template pools from the bundled `imputations.csv` (exact); R template stops with a message
 - [x] Tests: tests/test_imputation.py; codegen MI parity; exclude-mode parity fixtures pinned to `mode="exclude"`
 
+## v1.4.0 (2026-11-23): forecasts by region, Population Dashboard, a-la-carte reports, hang watchdog
+
+- [x] STI Index runs the forecaster first: Ridge, LASSO and elastic net per region and STI, the back-test winner gives
+      the 2024 STI values and their 95% bands (D-45; `stif/sti_forecast.py`); winners grid under the header, bands
+      on the trends (app and PDF), forecast table under the trends, county bands in the map hover, report section
+      "2024 STI forecasts by region"; "Pooled OLS on the prior year (paper v2)" kept as a setting
+- [x] A-la-carte STI Index report: section checkboxes, only the ticked sections are computed and drawn; sections are
+      outside the hash (D-46); CLI `--sections`, `--sti-forecast`
+- [x] "Population & EHE" renamed "Population Dashboard"; new Moran's I panel with "Import STI Index results" (switches
+      to the run's state), Moran's I by year within each region or across the state, LISA map within regions, CSV
+      (D-47; `stif/moran.py`)
+- [x] Hang watchdog: 30 s without progress -> "Error: Check terminal for any error codes" on screen, diagnostic and
+      stack in the terminal; event-loop and browser layers; report downloads build in a worker thread (D-48;
+      `stif/watchdog.py`)
+- [x] County scatter: year-range slider; the line stays the full-sample slope (D-49)
+- [x] Tests: tests/test_sti_forecast.py, tests/test_dashboard_and_watchdog.py, an OLS-path codegen parity test;
+      paper-parity fixtures pinned to `sti_forecast="ols"`. Methods M5 text and docs/METHODS.md updated; Rosetta rows
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -76,8 +94,25 @@
   Fixed on the way: Table 7 column widths; imputed points dark-ringed (the pink edge vanished on R4's pink).
   Memo to Adams (claude.ai doc "Memo to Dr. Adams: suppressed HIV counts now multiply imputed") drafted, not sent.
 
-**Next action:** on the Mac, `uv run pytest` (R parity in exclude mode), then read report f8a3c6c67633's R1
-section and the memo, and send the memo to Adams.
+- 2026-11-23: v1.4.0 built in a VM on the Mac (Linux Python 3.13 venv outside the project, no R, no browser).
+  Every test file passes there file by file (R parity and the browser test skipped). With Seth's permission the app
+  was then launched headless in a copy of the project inside the VM (its own reports/, nothing logged here) and
+  driven over Shiny's websocket protocol by a script: CA and NH runs, winners grid (NH shows the single-county OLS
+  fallback), bands in the trends figure, scatter slider and note, section boxes and a one-section PDF, the Forecasts
+  run, specification comparison and PDF / code downloads from worker threads, and the Moran's I import from another
+  state: 24 + 7 checks pass. The watchdog was tested end to end with the threshold set to 3 s and a simulated stall:
+  the message reached the browser after 3.5 s, the terminal printed the stuck line, and the message was withdrawn when
+  the job moved again. Not tested: the browser-side banner (JavaScript; no browser in the VM). Check renders of the
+  CA v2 report are in reports/_claude_checks/ (not logged; delete freely).
+- error-11-23-26.md: the "Mean of empty slice" RuntimeWarning is harmless (np.nanmean over county-years missing in
+  every imputation; they stay NaN, as they should). The working tree already silences it and fixes NaN rows in
+  `imputation.draw_truncated_nb` (uncommitted edits made before this session, kept). The hang Seth saw was most likely
+  the report build blocking the event loop for the length of the build; D-48 moves builds off the loop and reports a
+  real stall. Not moved to resolved/ until Seth says so (CLAUDE.md rule 10).
+
+**Next action:** on the Mac, `uv run pytest`, then `uv run shiny run stif-app.py --launch-browser` and run California
+(paper regions, default settings) on the STI Index tab: check the winners grid, the 2024 bands in Trends, the scatter
+slider, a one-section PDF, and "Import STI Index results" on the Population Dashboard's Moran's I tab.
 
 ## Open questions for Seth
 
@@ -98,3 +133,11 @@ section and the memo, and send the memo to Adams.
 6. (2026-11-21) Designs with no positive published count (Vermont R2-R4 diagnoses) are now estimated under
    imputation, with very wide intervals. Report them, or blank designs below a minimum number of positive
    county-years?
+7. (2026-11-23, D-45) One winning model per region and STI (up to 12), shown as a region x STI grid. Or one model per
+   region, chosen on the RMSE pooled over its three STIs?
+8. (2026-11-23, D-45) In CA, R2 and R4 gonorrhea's winner does not beat the naive last value. Keep the choice among
+   Ridge, LASSO and elastic net only (as asked), or let the naive forecast win too?
+9. (2026-11-23, D-45) Forecasts are on log(1 + rate) and back-transformed with expm1, a median-type forecast; the OLS
+   was on the rate scale. Add a smearing (Duan) factor so the 2024 values are mean-type?
+10. (2026-11-23, D-49) With years hidden, also draw the slope fitted to the shown years (a different estimator)?
+11. (2026-11-23) Move error-11-23-26.md to resolved/ (see Where we left off)?

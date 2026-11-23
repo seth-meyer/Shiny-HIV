@@ -153,8 +153,11 @@ def trends(res: dict) -> bytes:
     reached by a dotted segment. Regions with nothing to draw are named in the panel.
     """
     from .figures import _log_ticks as log_ticks
+    from .sti_forecast import bands as forecast_bands
     from .sti_index import gap_bridges, no_index_regions
     cfg, ri = res["cfg"], res["region_index"]
+    bd = forecast_bands(res)
+    nudge = {r: 0.16 * (k - (len(cfg.regions) - 1) / 2) for k, r in enumerate(cfg.regions)}
     ri = ri[ri["year"] >= 2008]
     years = np.arange(2008, int(ri["year"].max()) + 1 if len(ri) else 2025)
     fig, axes = plt.subplots(2, 3, figsize=(10, 6.2))
@@ -179,12 +182,31 @@ def trends(res: dict) -> bytes:
                 any_est = True
                 prev = np.flatnonzero(np.isfinite(obs_y[:e.min()]))
                 seg = ([prev[-1]] if len(prev) else []) + list(e)
-                ax.plot(years[seg], w[seg], color=c, lw=1.0, ls=(0, (1, 1.6)))
-                ax.scatter(years[e], w[e], s=14, facecolor=SURFACE, edgecolor=c, lw=0.8, zorder=3)
+                xe = years[e] + nudge.get(r, 0.0)
+                xs = np.concatenate([years[seg][:-len(e)], xe]) if len(seg) > len(e) else xe
+                ax.plot(xs, w[seg], color=c, lw=1.0, ls=(0, (1, 1.6)))
+                q = bd[(bd["region"] == r) & (bd["disease"] == j)]
+                if len(q) and np.isfinite(q["lo"].iat[0]) and np.isfinite(q["hi"].iat[0]):   # forecast band (D-45)
+                    lo = max(float(q["lo"].iat[0]), w[e][0] * 0.02)                       # log axis: no 0
+                    ax.vlines(xe, lo, float(q["hi"].iat[0]), color=c, lw=0.9, zorder=2)
+                    ax.hlines([lo, float(q["hi"].iat[0])], xe - 0.07, xe + 0.07, color=c, lw=0.7, zorder=2)
+                ax.scatter(xe, w[e], s=14, facecolor=SURFACE, edgecolor=c, lw=0.8, zorder=3)
         ax.set_yscale("log", base=2)
         v = ri.loc[(ri["disease"] == j) & (ri["w_bar"] > 0), "w_bar"]
         if len(v):                                        # readable ticks even when the range is under one doubling
             ax.set_yticks(log_ticks(float(v.min()), float(v.max())))
+            # The 2024 bands may reach far past the trend; the axis follows the trend (at most 1.35 times beyond it)
+            # and a band cut by the axis ends in an arrowhead, so the lines are not squashed.
+            q = bd[(bd["disease"] == j) & np.isfinite(bd["lo"]) & np.isfinite(bd["hi"])]
+            ylo = max(min(float(v.min()), float(q["lo"].min()) if len(q) else np.inf), float(v.min()) / 1.35) / 1.04
+            yhi = min(max(float(v.max()), float(q["hi"].max()) if len(q) else 0.0), float(v.max()) * 1.35) * 1.04
+            ax.set_ylim(ylo, yhi)
+            for _, b_ in q.iterrows():
+                xb = 2024 + nudge.get(b_["region"], 0.0)
+                if b_["hi"] > yhi:
+                    ax.plot(xb, yhi, marker=6, ms=4, color=REGION_COLORS[b_["region"]], clip_on=False, zorder=4)
+                if b_["lo"] < ylo:
+                    ax.plot(xb, ylo, marker=7, ms=4, color=REGION_COLORS[b_["region"]], clip_on=False, zorder=4)
         ax.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:g}"))
         ax.yaxis.set_minor_formatter(plt.NullFormatter())
         ax.set_title(LABEL[j])
@@ -201,7 +223,7 @@ def trends(res: dict) -> bytes:
         l.append("Missing years (bridged)")
     if any_est:
         h.append(plt.Line2D([], [], color=INK_SOFT, lw=1.0, ls=(0, (1, 1.6)), marker="o", ms=4, mfc=SURFACE))
-        l.append("2024 STI forecast")
+        l.append("2024 STI forecast" + (" (95% band)" if len(bd) else ""))
     ax.legend(h, l, loc="center", fontsize=8)
     fig.supylabel(f"Regional index (own region's {cfg.base_year} mean = 1), log scale", fontsize=8, color=INK_SOFT)
     fig.suptitle(f"All five measures, indexed to each region's own {cfg.base_year} level", fontweight="bold",
@@ -211,8 +233,9 @@ def trends(res: dict) -> bytes:
                   "base level, not relative burden (see the statewide-base table). Solid lines join reported years. "
                   + ("Dashed segments bridge years with no regional index or an index of 0, which a log axis cannot "
                      "show. " if any_gap else "")
-                  + ("Dotted segments and hollow points: 2024 STI values are forecasts; 2024 HIV values are "
-                     "published. " if any_est else "") + "Grey band: 2020 (COVID-19).")
+                  + ("Dotted segments and hollow points: 2024 STI values are forecasts, with the forecast model's "
+                     "95% band (an arrowhead marks a band cut by the axis); 2024 HIV values are published. "
+                     if any_est else "") + "Grey band: 2020 (COVID-19).")
     return _png(fig)
 
 

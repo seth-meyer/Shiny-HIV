@@ -8,12 +8,20 @@ app would have built for the same configuration (same configuration hash).
 """
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 
 from . import assets, codegen, data
 from . import forecast as fc
 from . import records, reports
+from . import sti_forecast as sf
 from . import sti_index as si
+from . import watchdog
+
+# matplotlib's pyplot and the report Builder's temporary files are not safe for two builds at once; report downloads
+# now run in worker threads (so the app stays responsive and the hang watchdog can speak), so they take turns.
+BUILD_LOCK = threading.Lock()
 from .config import HIV_MEASURES, LABEL, POOLS, STATE_NAMES, STIS
 
 
@@ -30,6 +38,7 @@ def run_forecast(state: str, spec: fc.Spec, models: tuple[str, ...], pool_mode: 
 
     # R: purrr::map(models, ~ rolling_forecast(pool, spec, .x)) |> combine_forecasts()
     """
+    watchdog.beat("training pool")
     pool = fc.pool_counties(state, pool_mode, tuple(basket), spec)
     what = f"{LABEL[spec.target]} data in {STATE_NAMES.get(state, state)}"
     if len(pool) < 2:
@@ -42,7 +51,9 @@ def run_forecast(state: str, spec: fc.Spec, models: tuple[str, ...], pool_mode: 
         raise RunError(f"Too few years of {what} to back-test: the model needs {spec.lags} lagged years plus at least "
                        "one training year before the first forecast.")
     actual = fc.actuals(pool, spec.target, spec.mode)
+    watchdog.beat("Moran's I of the rates")
     mr = fc.moran_by_year(pool, spec.target, spec)
+    watchdog.beat("Moran's I of the forecast errors")
     rr = fc.residual_moran(bt, pool, models[0], spec)
     return {"key": (state, spec, tuple(models), pool_mode, tuple(sorted(basket))), "pool": pool, "bt": bt,
             "actual": actual, "moran": (mr, rr)}
@@ -69,7 +80,8 @@ def ml_context(run: dict, year_t: int, county: str | None, basket: list[str], ab
 def ml_pdf(ctx: dict, sections: list[str], index_cfg=None, author: str = "Seth Meyer",
            archive: bool = True, appendix: bool = True) -> tuple[bytes, dict]:
     rec = {**records.ml_record(ctx, sections, index_cfg), "math_appendix": bool(appendix)}
-    pdf = reports.ml_report(ctx, rec, sections, author=author, appendix=appendix)
+    with BUILD_LOCK:
+        pdf = reports.ml_report(ctx, rec, sections, author=author, appendix=appendix)
     if archive:
         reports.archive(pdf, rec)
     return pdf, rec
@@ -80,8 +92,9 @@ def ml_assets(ctx: dict, sections: list[str], index_cfg=None, author: str = "Set
     """Report Assets (stif/assets.py): report.qmd + the PDF's figures and tables, same configuration hash."""
     rec = {**records.ml_record(ctx, sections, index_cfg), "math_appendix": bool(appendix)}
     cap = {"pdf": False}
-    reports.ml_report(ctx, rec, sections, author=author, appendix=appendix, capture=cap)
-    zbytes, name = assets.build(cap, rec, rec["report_type"])
+    with BUILD_LOCK:
+        reports.ml_report(ctx, rec, sections, author=author, appendix=appendix, capture=cap)
+        zbytes, name = assets.build(cap, rec, rec["report_type"])
     if archive:
         reports.archive_extra(zbytes, rec, "assets")
     return zbytes, name
@@ -91,14 +104,21 @@ def ml_assets(ctx: dict, sections: list[str], index_cfg=None, author: str = "Set
 # STI Index
 # ---------------------------------------------------------------------------------------------------------------------
 def run_index(cfg: si.IndexConfig) -> dict:
-    """Index, regressions, inference, robustness, the predictive check and the STI forecast back-test."""
+    """The 2024 STI forecasts by region (first, D-45), then the index, regressions, inference, robustness, the
+    predictive check and the OLS forecast back-test (Table A)."""
     if not cfg.regions:
         raise RunError("Assign counties to at least one region first.")
+    if sf.uses_ml(cfg):
+        watchdog.beat("2024 STI forecasts by region: Ridge, LASSO and elastic net")
+        sf.ml_forecasts(cfg.state, sf.region_key(cfg))          # cached: si.compute() reads the same forecasts
     res = si.compute(cfg)
     r = res.get("results")
     if r is None or len(r) == 0:
         raise RunError(_no_overlap_message(cfg, res))
-    return {"cfg": cfg, "res": res, "pc": si.predictive_check(cfg), "bt": si.forecast_backtest(cfg.state, cfg.mode)}
+    watchdog.beat("index performance check")
+    pc = si.predictive_check(cfg)
+    watchdog.beat("STI forecast back-test (Table A)")
+    return {"cfg": cfg, "res": res, "pc": pc, "bt": si.forecast_backtest(cfg.state, cfg.mode)}
 
 
 def _no_overlap_message(cfg: si.IndexConfig, res: dict) -> str:
@@ -126,22 +146,32 @@ def _no_overlap_message(cfg: si.IndexConfig, res: dict) -> str:
     return msg + notes.get(cfg.state, "")
 
 
-def index_pdf(run: dict, author: str = "Seth Meyer", archive: bool = True,
-              appendix: bool = True) -> tuple[bytes, dict]:
-    rec = {**records.index_record(run["res"], run["pc"]), "math_appendix": bool(appendix)}
-    pdf = reports.index_report(run["res"], run["pc"], run["bt"], rec, author=author, appendix=appendix)
+def index_pdf(run: dict, author: str = "Seth Meyer", archive: bool = True, appendix: bool = True,
+              sections: list[str] | None = None) -> tuple[bytes, dict]:
+    """The STI Index PDF; `sections` (keys of reports.INDEX_SECTION_LABELS) builds only those sections, a la carte
+    (D-46); None builds them all. The configuration summary and record are always included."""
+    sections = reports.index_sections(sections)
+    rec = {**records.index_record(run["res"], run["pc"]), "math_appendix": bool(appendix),
+           "report_sections": sections}
+    with BUILD_LOCK:
+        pdf = reports.index_report(run["res"], run["pc"], run["bt"], rec, author=author, appendix=appendix,
+                                   sections=sections)
     if archive:
         reports.archive(pdf, rec)
     return pdf, rec
 
 
 def index_assets(run: dict, author: str = "Seth Meyer", appendix: bool = True,
-                 archive: bool = True) -> tuple[bytes, str]:
+                 archive: bool = True, sections: list[str] | None = None) -> tuple[bytes, str]:
     """Report Assets (stif/assets.py): report.qmd + the PDF's figures and tables, same configuration hash."""
-    rec = {**records.index_record(run["res"], run["pc"]), "math_appendix": bool(appendix)}
+    sections = reports.index_sections(sections)
+    rec = {**records.index_record(run["res"], run["pc"]), "math_appendix": bool(appendix),
+           "report_sections": sections}
     cap = {"pdf": False}
-    reports.index_report(run["res"], run["pc"], run["bt"], rec, author=author, appendix=appendix, capture=cap)
-    zbytes, name = assets.build(cap, rec, rec["report_type"])
+    with BUILD_LOCK:
+        reports.index_report(run["res"], run["pc"], run["bt"], rec, author=author, appendix=appendix, capture=cap,
+                             sections=sections)
+        zbytes, name = assets.build(cap, rec, rec["report_type"])
     if archive:
         reports.archive_extra(zbytes, rec, "assets")
     return zbytes, name
@@ -189,6 +219,9 @@ def index_config_from_record(rec: dict, **overrides) -> si.IndexConfig:
               base_year=int(rec["index_base_year"]), weighted=bool(w.get("enabled", False)),
               pop_source=w.get("source", "atlas_total"), pop_year=w.get("pop_year"),
               mode=rec.get("suppression_mode", "exclude"),
-              inference=ms.get("inference_setting", "WCB"), wcb_draws=int(ms.get("wcb_draws", si.WCB_DRAWS)))
+              inference=ms.get("inference_setting", "WCB"), wcb_draws=int(ms.get("wcb_draws", si.WCB_DRAWS)),
+              forecast_2024=ms.get("sti_2024_forecast", "") != "not used",
+              # records written before D-45 have no method key: they used the pooled OLS
+              sti_forecast=ms.get("sti_2024_forecast_method", "ols"))
     kw.update(overrides)
     return si.IndexConfig(**kw)

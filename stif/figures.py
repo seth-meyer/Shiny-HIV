@@ -253,6 +253,30 @@ def moran_fig(rates: pd.DataFrame, resid: pd.DataFrame | None) -> go.Figure:
     return fig
 
 
+def moran_groups_fig(df: pd.DataFrame, labels: dict[str, str], year: int | None = None) -> go.Figure:
+    """Global Moran's I by year, one line per group (the state in blue, or each region in its colour); a point with
+    permutation p < 0.05 is outlined in black; the selected year is marked (Population Dashboard, D-47)."""
+    fig = go.Figure()
+    for g, d in df.groupby("group", sort=False):
+        col = REGION_COLORS.get(g, "#2a78d6")
+        d = d.sort_values("year")
+        sig = np.where(d["p_sim"] < 0.05, "p < 0.05", "n.s.")
+        fig.add_trace(go.Scatter(
+            x=d["year"], y=d["I"], mode="lines+markers", name=labels.get(g, g), line=dict(color=col, width=1.8),
+            marker=dict(size=8, color=col, line=dict(width=2, color=np.where(d["p_sim"] < 0.05, "#111111",
+                                                                              col).tolist())),
+            customdata=np.column_stack([d["p_sim"], d["n"], sig, d["z_norm"]]),
+            hovertemplate=("%{x}: I = %{y:.3f}<br>permutation p = %{customdata[0]:.3f} (%{customdata[2]}); "
+                           "z = %{customdata[3]:.2f}<br>%{customdata[1]} counties<extra>" + labels.get(g, g)
+                           + "</extra>")))
+    fig.add_hline(y=0, line_color=MUTED, line_dash="dot")
+    if year is not None:
+        fig.add_vline(x=year, line_color="#c3c2b7", line_width=1)
+    fig.update_layout(height=340, yaxis_title="Global Moran's I", margin=dict(l=10, r=10, t=20, b=10),
+                      legend=dict(orientation="h", y=-0.2), paper_bgcolor="rgba(0,0,0,0)")
+    return fig
+
+
 def bars(df: pd.DataFrame, x: str, y: str, title: str, color: str = "#2a78d6", height: int = 300) -> go.Figure:
     fig = go.Figure(go.Bar(x=df[x], y=df[y], marker_color=color, orientation="h",
                            text=[f"{v:.3f}" for v in df[x]], textposition="outside"))
@@ -283,12 +307,15 @@ def _key_trace(name: str, dash: str, symbol: str | None = None, color: str = MUT
                       marker=dict(symbol=symbol or "circle", size=7, color=color) if symbol else None)
 
 
-def trends_fig(ri: pd.DataFrame, cfg) -> go.Figure:
+def trends_fig(ri: pd.DataFrame, cfg, bands: pd.DataFrame | None = None) -> go.Figure:
     """Regional indexes on a log axis (D-34, D-42). Reported years are solid dots joined by a solid line in the
     region's colour; a year with no index, or an index of 0 (not drawable on a log axis), is a gap that a dashed
     segment in the same colour bridges, dot to dot, instead of a drop or a jump. 2024 STI forecasts are hollow
-    circles reached by a dotted segment. Panels name regions with nothing to draw."""
+    circles reached by a dotted segment, with the forecast model's 95% band (sti_forecast.bands, D-45) as an error
+    bar; the regions' 2024 points are nudged apart so the bands do not overlap. Panels name regions with nothing to
+    draw."""
     from .sti_index import gap_bridges, no_index_regions
+    nudge = {r: 0.16 * (k - (len(cfg.regions) - 1) / 2) for k, r in enumerate(cfg.regions)}
     measures = ["chlamydia", "gonorrhea", "syphilis", "hiv_diagnoses", "hiv_prevalence"]
     fig = make_subplots(rows=2, cols=3, subplot_titles=[LABEL[m] for m in measures], horizontal_spacing=0.07,
                         vertical_spacing=0.14)
@@ -324,20 +351,46 @@ def trends_fig(ri: pd.DataFrame, cfg) -> go.Figure:
                 any_est = True
                 prev = np.flatnonzero(np.isfinite(yv[:e.min()]))
                 seg = ([prev[-1]] if len(prev) else []) + list(e)
+                xe = years[e] + nudge.get(reg, 0.0)
+                xs = np.concatenate([years[seg][:-len(e)], xe]) if len(seg) > len(e) else xe
                 fig.add_trace(go.Scatter(
-                    x=years[seg], y=w[seg], mode="lines", legendgroup=reg, showlegend=False, hoverinfo="skip",
+                    x=xs, y=w[seg], mode="lines", legendgroup=reg, showlegend=False, hoverinfo="skip",
                     line=dict(color=col, width=1.4, dash="dot")), r, c)
+                q = (bands[(bands["region"] == reg) & (bands["disease"] == m)] if bands is not None and len(bands)
+                     else pd.DataFrame())
+                lo = float(q["lo"].iat[0]) if len(q) else np.nan
+                hi = float(q["hi"].iat[0]) if len(q) else np.nan
+                band = np.isfinite(lo) and np.isfinite(hi)
+                lo_d = max(lo, w[e][0] * 0.02) if band else np.nan          # a bound at 0 cannot sit on a log axis
+                mdl = (f" ({q['model'].iat[0]})" if len(q) and q["model"].iat[0] else "")
                 fig.add_trace(go.Scatter(
-                    x=years[e], y=w[e], mode="markers", legendgroup=reg, showlegend=False,
+                    x=xe, y=w[e], mode="markers", legendgroup=reg, showlegend=False,
                     marker=dict(size=8, symbol="circle-open", color=col, line=dict(width=1.5)),
-                    hovertemplate=f"{label} %{{x}} forecast: %{{y:.2f}}<extra></extra>"), r, c)
+                    error_y=(dict(type="data", symmetric=False, array=[hi - w[e][0]], arrayminus=[w[e][0] - lo_d],
+                                  color=col, thickness=1.3, width=3) if band else None),
+                    hovertemplate=(f"{label} 2024 forecast{mdl}: %{{y:.2f}}"
+                                   + (f"<br>95% band {lo:.2f}-{hi:.2f}" if band else "") + "<extra></extra>")), r, c)
         fig.add_hline(y=1, line_color="#c3c2b7", line_width=1, row=r, col=c)
         fig.add_vrect(x0=2019.6, x1=2020.4, fillcolor="#e1e0d9", opacity=0.6, line_width=0, row=r, col=c)
         v = ri.loc[ri["disease"] == m, "w_bar"]
         v = v[v > 0]
         if len(v):
             t = _log_ticks(float(v.min()), float(v.max()))
-            fig.update_yaxes(type="log", tickvals=t, ticktext=[f"{x:g}" for x in t], row=r, col=c)
+            # The axis follows the trend (at most 1.35 times beyond it); a 2024 band cut by it ends in an arrowhead
+            # (zoom out to see all of it), as in the PDF.
+            q = (bands[(bands["disease"] == m) & np.isfinite(bands["lo"]) & np.isfinite(bands["hi"])]
+                 if bands is not None and len(bands) else pd.DataFrame(columns=["region", "lo", "hi"]))
+            ylo = max(min(float(v.min()), float(q["lo"].min()) if len(q) else np.inf), float(v.min()) / 1.35) / 1.04
+            yhi = min(max(float(v.max()), float(q["hi"].max()) if len(q) else 0.0), float(v.max()) * 1.35) * 1.04
+            fig.update_yaxes(type="log", tickvals=t, ticktext=[f"{x:g}" for x in t],
+                             range=[math.log10(ylo), math.log10(yhi)], row=r, col=c)
+            for _, b_ in q.iterrows():
+                for cut, yv, sym in ((b_["hi"] > yhi, yhi, "triangle-up"), (b_["lo"] < ylo, ylo, "triangle-down")):
+                    if cut:
+                        fig.add_trace(go.Scatter(x=[2024 + nudge.get(b_["region"], 0.0)], y=[yv], mode="markers",
+                                                 showlegend=False, hoverinfo="skip", cliponaxis=False,
+                                                 marker=dict(symbol=sym, size=7,
+                                                             color=REGION_COLORS[b_["region"]])), r, c)
         none = no_index_regions(ri, cfg, m)
         if none:
             fig.add_annotation(text="No index: " + ", ".join(cfg.region_label(x) for x in none), x=0.02, y=0.03,
@@ -346,7 +399,8 @@ def trends_fig(ri: pd.DataFrame, cfg) -> go.Figure:
     if any_gap:
         fig.add_trace(_key_trace("Missing years (bridged)", "dash"), 1, 1)
     if any_est:
-        fig.add_trace(_key_trace("2024 STI forecast", "dot", "circle-open"), 1, 1)
+        fig.add_trace(_key_trace("2024 STI forecast" + (" (95% band)" if bands is not None and len(bands) else ""),
+                                 "dot", "circle-open"), 1, 1)
     fig.update_yaxes(type="log")
     fig.update_layout(height=560, margin=dict(l=10, r=10, t=40, b=10), legend=dict(x=0.72, y=0.2),
                       paper_bgcolor="rgba(0,0,0,0)")
@@ -406,11 +460,15 @@ def coef_fig(res: dict) -> go.Figure:
     return fig
 
 
-def scatter_fig(res: dict, hiv: str) -> go.Figure:
+def scatter_fig(res: dict, hiv: str, years: tuple[int, int] | None = None) -> go.Figure:
     """County-years behind each slope (the PDF's county scatter): rows chlamydia, gonorrhea, syphilis; one column per
     region with data, R1 first. Both axes are differences from the region's mean that year (population-weighted in a
     weighted run, where point size shows the county's weight), so the black line through the origin is the regression
-    slope exactly. Hollow points: 2024 (STI value forecast)."""
+    slope exactly. Hollow points: 2024 (STI value forecast).
+
+    `years` (first, last) shows only those years' points (the Regressions tab's year slider, to cut visual noise).
+    Each point is demeaned within its own region-year, so a point does not move when other years are hidden; the
+    line stays the slope estimated on the full sample, and the panel says so when years are hidden."""
     from .sti_index import main_slope, scatter_points, scatter_regions
     cfg = res["cfg"]
     stis = ["chlamydia", "gonorrhea", "syphilis"]
@@ -426,6 +484,8 @@ def scatter_fig(res: dict, hiv: str) -> go.Figure:
     for k, sti in enumerate(stis):
         for c, reg in enumerate(regions):
             d = scatter_points(res, hiv, sti, reg)
+            if years is not None and len(d):
+                d = d[d["year"].between(int(years[0]), int(years[1]))]
             col = REGION_COLORS[reg]
             if d.empty:
                 fig.add_annotation(text="no county-years", x=0.5, y=0.5, xref="x domain", yref="y domain",
@@ -453,7 +513,8 @@ def scatter_fig(res: dict, hiv: str) -> go.Figure:
                 xs = np.array([d["x"].min(), d["x"].max()])
                 fig.add_trace(go.Scatter(x=xs, y=s * xs, mode="lines", showlegend=False, hoverinfo="skip",
                                          line=dict(color=INK, width=1.2)), k + 1, c + 1)
-                fig.add_annotation(text=f"slope {s:.2f}", x=0.03, y=0.97, xref="x domain", yref="y domain",
+                fig.add_annotation(text=f"slope {s:.2f}" + (" (all years)" if years is not None else ""),
+                                   x=0.03, y=0.97, xref="x domain", yref="y domain",
                                    xanchor="left", yanchor="top", showarrow=False, font=dict(size=11, color=MUTED),
                                    row=k + 1, col=c + 1)
     fig.update_xaxes(zeroline=True, zerolinecolor="#e1e0d9")

@@ -132,7 +132,10 @@ def index_config(run: dict, rec: dict) -> dict:
             "forecast_2024": cfg.forecast_2024, "inference": cfg.inference, "eval_years": list(cfg.eval_years),
             "wcb_draws": cfg.wcb_draws, "placebo_reps": cfg.placebo_reps, "placebo_draws": cfg.placebo_draws,
             "seed": SEED, "sti_forecast_fit_start": STI_FORECAST_FIT_START, "data_md5": data_md5("sti_index"),
-            "mi_imputations": cfg.mi_imputations, "mi_predictive": MI_PREDICTIVE}
+            "mi_imputations": cfg.mi_imputations, "mi_predictive": MI_PREDICTIVE,
+            # 2024 STI values: "ml" reads sti_forecasts_2024.csv (the app's forecasts by region, D-45); "ols" refits
+            # the pooled OLS of D-25
+            "sti_forecast": cfg.sti_forecast}
 
 
 def index_extras(run: dict) -> dict[str, str]:
@@ -140,7 +143,17 @@ def index_extras(run: dict) -> dict[str, str]:
     (imputations.csv: one row per suppressed HIV county-year, a column m0, m1, ... per imputation), an input like the
     data, since R cannot reproduce numpy's random draws (D-29, D-44)."""
     d = (run["res"].get("mi") or {}).get("draws")
-    return {"imputations.csv": d.to_csv(index=False)} if d is not None and len(d) else {}
+    out = {"imputations.csv": d.to_csv(index=False)} if d is not None and len(d) else {}
+    cfg = run["cfg"]
+    if cfg.forecast_2024 and cfg.sti_forecast == "ml":
+        # The 2024 STI values the report used: the forecaster's winner per region and STI (D-45), with its 95%
+        # interval. An input, like the imputations: refitting Ridge / LASSO / elastic net is the forecast bundle's job.
+        from . import sti_forecast as sf
+        ml = sf.ml_forecasts(cfg.state, sf.region_key(cfg))
+        fc = ml["forecasts"].merge(ml["counties"], on=["fips", "disease"], how="left")
+        out["sti_forecasts_2024.csv"] = fc[["fips", "county", "disease", "year", "rate", "rate_lwr", "rate_upr",
+                                            "region", "model"]].to_csv(index=False)
+    return out
 
 
 def forecast_config(ctx: dict, rec: dict) -> dict:
@@ -229,7 +242,12 @@ AGREE = {
         "- Multiple imputation (the default suppression mode): the imputations are an input (imputations.csv, drawn by "
         "the app); the Python script recomputes every estimate on each completed panel and pools by Rubin's rules, "
         "reproducing the report exactly. The R script does not have that path yet and stops with a message; rebuild "
-        "the report in exclude mode for an R reproduction."),
+        "the report in exclude mode for an R reproduction.\n"
+        "- 2024 STI values forecast by region (Ridge / LASSO / elastic net, the default since D-45): the forecasts are "
+        "an input (sti_forecasts_2024.csv: each county's 2024 value, its 95% interval, its region and the model that "
+        "made it); both scripts read them in place of refitting, so everything downstream agrees as above. To check "
+        "the forecasts themselves, build the Forecasts tab's reproduction code for that STI with the region's counties "
+        "as the pool."),
     "ml_forecast": (
         "- Python: every forecast, interval, penalty and coefficient (scikit-learn with the app's settings and the "
         "app's year folds written out explicitly).\n"

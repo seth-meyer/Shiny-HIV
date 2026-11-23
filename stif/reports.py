@@ -39,7 +39,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table,
                                 TableStyle)
 
-from . import data, methods
+from . import data, methods, watchdog
 from . import pdf_figures as pf
 from .tables import NumTable
 from .config import APP_VERSION, LABEL, REPORT_LOG, REPORTS_DIR, SHORT, STATE_NAMES, STIS, SUPPRESSION_MODES
@@ -131,6 +131,7 @@ class Builder:
                        + [Paragraph(author, self.st["author"])])
 
     def h1(self, t):
+        watchdog.beat(f"report: {t}")                    # progress for the hang watchdog (D-48)
         self.log.append({"kind": "h1", "text": t})
         self.story.append(Paragraph(self.md(t), self.st["h1"]))
 
@@ -165,6 +166,7 @@ class Builder:
         head = []
         if self.story and isinstance(self.story[-1], Paragraph) and self.story[-1].style.name in ("h1", "h2"):
             head = [self.story.pop()]
+        watchdog.beat()
         cap = (7.8 if head else 8.3) * inch          # 9 in frame minus heading and caption
         h = width * ih / iw
         if h > cap:
@@ -229,6 +231,7 @@ class Builder:
         buf = io.BytesIO()
 
         def footer(canvas, doc):
+            watchdog.beat(f"report: laying out page {doc.page}")
             canvas.saveState()
             canvas.setFont("Serif", 8)
             canvas.setFillColor(colors.HexColor("#52514e"))
@@ -271,7 +274,9 @@ def _fmt_cell(v) -> str:
 # =====================================================================================================================
 # Configuration record
 # =====================================================================================================================
-NOT_HASHED = ("generated", "config_hash", "pdf", "math_appendix")   # presentation, not configuration
+# Presentation, not configuration (D-33, D-46): the appendix toggle and the a-la-carte section choice change what is
+# printed, never a number, so a PDF, its Report Assets and its reproduction code keep one hash whichever is chosen.
+NOT_HASHED = ("generated", "config_hash", "pdf", "math_appendix", "report_sections")
 
 
 def finalize_record(rec: dict) -> dict:
@@ -440,14 +445,45 @@ def _methods_appendix(b: Builder, keys, rec: dict):
 # =====================================================================================================================
 # STI Index report
 # =====================================================================================================================
+INDEX_SECTION_LABELS = {
+    "summary": "Summary",
+    "definitions": "Data and index definitions (region map, base rates)",
+    "forecast": "2024 STI forecasts (models by region, bands)",
+    "trends": "Trends in the regional index",
+    "regressions": "Regressions (inference, slopes, Table 2)",
+    "scatter": "County scatter (HIV prevalence and diagnoses)",
+    "levels": "Levels: statewide-base index",
+    "cross_section": "2024 cross-section",
+    "performance": "Index performance (predictive check)",
+    "suppression": "Observation status and suppression",
+    "limits": "Limits and next steps",
+    "map": "Index map",
+    "appendix_tables": "Appendix tables (placebo, back-test, robustness)",
+}
+
+
+def index_sections(sections) -> list[str]:
+    """The sections to build, in report order (None: all of them). Unknown keys are ignored."""
+    if sections is None:
+        return list(INDEX_SECTION_LABELS)
+    chosen = set(sections)
+    return [k for k in INDEX_SECTION_LABELS if k in chosen]
+
+
 def _fmt(v, d=2):
     return "—" if v is None or (isinstance(v, float) and not np.isfinite(v)) else f"{v:.{d}f}"
 
 
 def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict, author: str = "Seth Meyer",
-                 appendix: bool = True, capture: dict | None = None) -> bytes:
-    """The full workup for one state, mirroring Paper STI Index (STI_Index_v2.qmd) section by section."""
+                 appendix: bool = True, capture: dict | None = None, sections: list[str] | None = None) -> bytes:
+    """The full workup for one state, mirroring Paper STI Index (STI_Index_v2.qmd) section by section.
+
+    `sections` builds only the chosen sections (a la carte, D-46; keys of INDEX_SECTION_LABELS, None = all): a
+    section left out is neither computed nor drawn. The configuration summary, the configuration record and (unless
+    `appendix` is False) the mathematical appendix are always included."""
+    from . import sti_forecast as sf
     from . import sti_index as si
+    sections = index_sections(sections)
     cfg = res["cfg"]
     sname = STATE_NAMES.get(cfg.state, cfg.state)
     b = Builder()
@@ -460,420 +496,478 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
     regions = cfg.regions
     n_regions = len(regions)
     mm = res["results"][res["results"]["sample"] == res["main_sample"]]
+    nbound = int(ci["is_bound"].sum())
+    sfi = res.get("sti_forecast") or {}
 
     # ---- Summary ------------------------------------------------------------------------------------------------
-    b.h1("Summary")
-    lead = (f"Across {sname} counties in the same year, this report asks whether counties with higher STI indexes "
-            f"have higher HIV indexes. The state's counties were split by hand into {n_regions} regions "
-            f"({', '.join(cfg.region_label(r) + f' ({len(v)})' for r, v in regions.items())}); each measure was "
-            f"indexed to its region's {cfg.base_year} "
-            f"{'population-weighted' if cfg.weighted else 'unweighted county'} mean, and "
-            f"{facts['n_designs']} regressions of an HIV index on an STI index were run with year fixed effects and "
-            f"county-clustered inference ({res['method']}).")
-    b.p(lead)
-    bl = [f"**Direction:** {facts['n_positive']} of {facts['n_designs']} slopes are positive.",
-          f"**Strength:** the 95% interval excludes zero in {facts['n_sig']} of {facts['n_designs']}: "
-          f"{facts['n_sig_hiv_diagnoses']} of {facts['n_hiv_diagnoses']} for HIV diagnoses and "
-          f"{facts['n_sig_hiv_prevalence']} of {facts['n_hiv_prevalence']} for HIV prevalence."]
-    for sti, d in facts["by_sti"].items():
-        dx, pv = d["hiv_diagnoses"], d["hiv_prevalence"]
-        bl.append(f"**{LABEL[sti]}:** excludes zero for diagnoses in "
-                  f"{', '.join(dx) if dx else 'no region'} and for prevalence in {', '.join(pv) if pv else 'no region'}.")
-    for hiv in ("hiv_diagnoses", "hiv_prevalence"):
-        lo, hi = facts[f"r2_range_{hiv}"]
-        if np.isfinite(lo):
-            bl.append(f"**Explanatory power ({LABEL[hiv]}):** partial R² ranges from {lo:.2f} to {hi:.2f} across "
-                      "regions and STIs.")
-    if facts.get("fe_n"):
-        bl.append(f"**Between counties, not over time:** with county fixed effects in place of year fixed effects "
-                  f"the slope shrinks in {facts['fe_n_shrink']} of {facts['fe_n']} regressions (median ratio "
-                  f"{facts['fe_median_ratio']:.2f}) and {facts['fe_n_negative']} turn negative.")
-    if facts.get("influential"):
-        top = ", ".join(f"{k} ({v})" for k, v in facts["influential"].items() if k)
-        bl.append(f"**Influential counties:** the county whose removal moves a slope most is, most often, {top}.")
-    mi = res.get("mi") or {}
-    if mi.get("M"):
-        bl.append(f"**Inference:** CR2 with Satterthwaite degrees of freedom on each of {mi['M']} imputed panels, "
-                  "pooled by Rubin's rules (Barnard-Rubin degrees of freedom). The wild bootstrap and the placebo test "
-                  "have no standard pooling rule for multiple imputation; they are used in exclude mode.")
-    else:
-      bl.append(f"**Inference:** {res['method']}" + (
-        f" was chosen by the placebo test (false-positive rate closer to 5%: WCB {100 * res['choice']['rej_wcb_mean']:.1f}%, "
-        f"CR2 {100 * res['choice']['rej_cr2_mean']:.1f}% on average)." if res.get("choice") else
-        " was selected in the configuration (the placebo test was not run for this report)."))
-    if "slope_change_2024_median" in facts:
-        bl.append(f"**2024:** with forecast 2024 STI values included the median slope moves by "
-                  f"{facts['slope_change_2024_median']:.3f} (largest change {facts['slope_change_2024_max']:.3f}).")
-    if pc is not None and len(pc):
-        sk = pc.groupby("weighting")["skill"].median()
-        better = (pc.pivot_table(index=["hiv", "sti", "region"], columns="weighting", values="skill")
-                  .dropna())
-        nb = int((better.get("population-weighted", 0) > better.get("unweighted", 0)).sum()) if len(better) else 0
-        bl.append(f"**Index performance:** over {cfg.eval_years[0]}-{cfg.eval_years[1]} the lagged STI index changes "
-                  f"one-year-ahead county HIV error relative to persistence by a median skill of "
-                  f"{sk.get('unweighted', np.nan):+.3f} unweighted and {sk.get('population-weighted', np.nan):+.3f} "
-                  f"population-weighted; weighting improves skill in {nb} of {len(better)} designs.")
-    nbound = int(ci["is_bound"].sum())
-    if mi.get("M"):
-        nimp = int(mi["diagnostics"]["n_suppressed"].sum())
-        lam = mm.dropna(subset=["mi_lambda"])
-        worst = lam.loc[lam["mi_lambda"].idxmax()] if len(lam) else None
-        bl.append(f"**Suppression:** multiply imputed. The {nimp} suppressed HIV county-years (each known to hold 1-4 "
-                  f"cases) were drawn {mi['M']} times from a negative binomial with county, year and STI terms; every "
-                  "estimate was computed on each completed panel and pooled."
-                  + (f" The imputation accounts for at most {worst.mi_lambda:.0%} of a slope's variance "
-                     f"({worst.region}, {LABEL[worst.hiv]} on {LABEL[worst.sti]})." if worst is not None else ""))
-    else:
-      bl.append(f"**Suppression:** {SUPPRESSION_MODES[cfg.mode].lower()}"
-              + (f"; {nbound} suppressed HIV county-years enter at the bound." if cfg.mode != "exclude" else
-                 "; suppressed rates are left out of every mean and regression, not treated as zero."))
-    b.bullets(bl)
-    b.p("None of this is causal: these are descriptive associations between county STI and HIV indexes.")
+    if "summary" in sections:
+        b.h1("Summary")
+        lead = (f"Across {sname} counties in the same year, this report asks whether counties with higher STI indexes "
+                f"have higher HIV indexes. The state's counties were split by hand into {n_regions} regions "
+                f"({', '.join(cfg.region_label(r) + f' ({len(v)})' for r, v in regions.items())}); each measure was "
+                f"indexed to its region's {cfg.base_year} "
+                f"{'population-weighted' if cfg.weighted else 'unweighted county'} mean, and "
+                f"{facts['n_designs']} regressions of an HIV index on an STI index were run with year fixed effects and "
+                f"county-clustered inference ({res['method']}).")
+        b.p(lead)
+        bl = [f"**Direction:** {facts['n_positive']} of {facts['n_designs']} slopes are positive.",
+              f"**Strength:** the 95% interval excludes zero in {facts['n_sig']} of {facts['n_designs']}: "
+              f"{facts['n_sig_hiv_diagnoses']} of {facts['n_hiv_diagnoses']} for HIV diagnoses and "
+              f"{facts['n_sig_hiv_prevalence']} of {facts['n_hiv_prevalence']} for HIV prevalence."]
+        for sti, d in facts["by_sti"].items():
+            dx, pv = d["hiv_diagnoses"], d["hiv_prevalence"]
+            bl.append(f"**{LABEL[sti]}:** excludes zero for diagnoses in "
+                      f"{', '.join(dx) if dx else 'no region'} and for prevalence in {', '.join(pv) if pv else 'no region'}.")
+        for hiv in ("hiv_diagnoses", "hiv_prevalence"):
+            lo, hi = facts[f"r2_range_{hiv}"]
+            if np.isfinite(lo):
+                bl.append(f"**Explanatory power ({LABEL[hiv]}):** partial R² ranges from {lo:.2f} to {hi:.2f} across "
+                          "regions and STIs.")
+        if facts.get("fe_n"):
+            bl.append(f"**Between counties, not over time:** with county fixed effects in place of year fixed effects "
+                      f"the slope shrinks in {facts['fe_n_shrink']} of {facts['fe_n']} regressions (median ratio "
+                      f"{facts['fe_median_ratio']:.2f}) and {facts['fe_n_negative']} turn negative.")
+        if facts.get("influential"):
+            top = ", ".join(f"{k} ({v})" for k, v in facts["influential"].items() if k)
+            bl.append(f"**Influential counties:** the county whose removal moves a slope most is, most often, {top}.")
+        mi = res.get("mi") or {}
+        if mi.get("M"):
+            bl.append(f"**Inference:** CR2 with Satterthwaite degrees of freedom on each of {mi['M']} imputed panels, "
+                      "pooled by Rubin's rules (Barnard-Rubin degrees of freedom). The wild bootstrap and the placebo test "
+                      "have no standard pooling rule for multiple imputation; they are used in exclude mode.")
+        else:
+          bl.append(f"**Inference:** {res['method']}" + (
+            f" was chosen by the placebo test (false-positive rate closer to 5%: WCB {100 * res['choice']['rej_wcb_mean']:.1f}%, "
+            f"CR2 {100 * res['choice']['rej_cr2_mean']:.1f}% on average)." if res.get("choice") else
+            " was selected in the configuration (the placebo test was not run for this report)."))
+        if sfi.get("method") == "ml":
+            ch = sfi["winners"]["model"].value_counts()
+            bl.append("**2024 STI values:** forecast region by region before the index was computed; the chosen "
+                      "models: " + ", ".join(f"{m} in {n}" for m, n in ch.items()) + f" of {int(ch.sum())} "
+                      "region-STI designs (models by region in the forecast section).")
+        if "slope_change_2024_median" in facts:
+            bl.append(f"**2024:** with forecast 2024 STI values included the median slope moves by "
+                      f"{facts['slope_change_2024_median']:.3f} (largest change {facts['slope_change_2024_max']:.3f}).")
+        if pc is not None and len(pc):
+            sk = pc.groupby("weighting")["skill"].median()
+            better = (pc.pivot_table(index=["hiv", "sti", "region"], columns="weighting", values="skill")
+                      .dropna())
+            nb = int((better.get("population-weighted", 0) > better.get("unweighted", 0)).sum()) if len(better) else 0
+            bl.append(f"**Index performance:** over {cfg.eval_years[0]}-{cfg.eval_years[1]} the lagged STI index changes "
+                      f"one-year-ahead county HIV error relative to persistence by a median skill of "
+                      f"{sk.get('unweighted', np.nan):+.3f} unweighted and {sk.get('population-weighted', np.nan):+.3f} "
+                      f"population-weighted; weighting improves skill in {nb} of {len(better)} designs.")
+        if mi.get("M"):
+            nimp = int(mi["diagnostics"]["n_suppressed"].sum())
+            lam = mm.dropna(subset=["mi_lambda"])
+            worst = lam.loc[lam["mi_lambda"].idxmax()] if len(lam) else None
+            bl.append(f"**Suppression:** multiply imputed. The {nimp} suppressed HIV county-years (each known to hold 1-4 "
+                      f"cases) were drawn {mi['M']} times from a negative binomial with county, year and STI terms; every "
+                      "estimate was computed on each completed panel and pooled."
+                      + (f" The imputation accounts for at most {worst.mi_lambda:.0%} of a slope's variance "
+                         f"({worst.region}, {LABEL[worst.hiv]} on {LABEL[worst.sti]})." if worst is not None else ""))
+        else:
+          bl.append(f"**Suppression:** {SUPPRESSION_MODES[cfg.mode].lower()}"
+                  + (f"; {nbound} suppressed HIV county-years enter at the bound." if cfg.mode != "exclude" else
+                     "; suppressed rates are left out of every mean and regression, not treated as zero."))
+        b.bullets(bl)
+        b.p("None of this is causal: these are descriptive associations between county STI and HIV indexes.")
 
     # ---- Data and definitions --------------------------------------------------------------------------------------
-    b.h1("Data and index definitions")
-    b.p(f"Rates come from the CDC AtlasPlus county panel for {sname}. \"Syphilis\" throughout means primary and "
-        "secondary syphilis. With $y_{ijt}$ as the rate per 100,000 in county *i* of region *R* for measure *j* in "
-        "year *t*, and $n_{jtR}$ as the number of counties in *R* with an observed rate:")
-    if cfg.weighted:
-        b.equation(r"$\bar{y}_{jR,b}=\frac{\sum_{i}P_{i}\,y_{ijb}}{\sum_{i}P_{i}},\qquad w_{ijtR}=\frac{y_{ijt}}"
-                   r"{\bar{y}_{jR,b}},\qquad \bar{w}_{jtR}=\frac{\sum_{i}P_{i}\,w_{ijtR}}{\sum_{i}P_{i}}$")
-        b.p(f"The base and the regional means are **population-weighted**: $P_i$ is the county's population in "
-            f"{cfg.pop_year_used} from {rec['weighting'].get('source_label', '')}, held fixed across years, so the "
-            "base approximates the region's pooled rate and large counties count in proportion to their size. "
-            + " ".join(res["weight_notes"]))
-    else:
-        b.equation(r"$\bar{y}_{jR,b}=\frac{1}{n_{jR,b}}\sum_{i\in R}y_{ij,b},\qquad w_{ijtR}=\frac{y_{ijt}}"
-                   r"{\bar{y}_{jR,b}},\qquad \bar{w}_{jtR}=\frac{1}{n_{jtR}}\sum_{i\in R}w_{ijtR}$")
-        b.p("The base is an **unweighted** county mean, so small counties count as much as large ones. Turn on "
-            "population weighting in the app to weight by county population (the predictive check below compares "
-            "the two).")
-    b.p(f"Base year *b* = {cfg.base_year}. A statewide-base version divides by the {cfg.base_year} mean across all of "
-        f"{sname}'s counties instead, which makes levels comparable across regions.")
-    if res.get("zero_base_note"):
-        b.p("**Undefined index.** " + res["zero_base_note"])
-    b.p("**Regions.** " + "; ".join(f"{cfg.region_label(r)} ({len(v)} counties)" for r, v in regions.items())
-        + ". The full county lists are in the configuration record at the end. "
-        + (f"{len(rec.get('excluded_counties', []))} counties are not assigned to any region and are left out."
-           if rec.get("excluded_counties") else "Every county of the state is assigned."))
-    single = [r for r in regions if len(regions[r]) == 1]
-    if single:
-        b.p(f"{', '.join(single)} has one county, so it has no between-county variation, cannot take year fixed "
-            "effects and cannot be clustered; its R² is the plain R², and it should not be ranked with the others.")
-    pair = [cfg.region_label(r) for r in regions if len(regions[r]) == 2]
-    if pair:
-        b.p(f"{', '.join(pair)} {'has' if len(pair) == 1 else 'have'} two counties. With two clusters and year "
-            "effects one county's demeaned data mirror the other's, so their scores are equal, and they sum to zero, so "
-            "both are zero and the cluster-robust variance is exactly zero; "
-            "cluster-robust standard errors, intervals and p-values (CR2 and the wild bootstrap) need at least three "
-            "counties and are left blank there. The slope and R² are reported.")
-    b.figure(pf.region_map(cfg.state, dict(cfg.assignment), cfg.names, f"{sname}: regional assignment"),
-             "Regional assignment used in this report.", width=3.9 * inch)
-    t1 = si.table1_num(res)
-    b.table(t1.display(), f"{cfg.base_year} base rates per 100,000 "
-            f"({'population-weighted' if cfg.weighted else 'unweighted county'} mean)",
-            notes=["Parentheses show the counties with a published rate where some are suppressed. Syphilis means "
-                   "primary and secondary syphilis. Counts after region names are the counties assigned."]
-            + (["Under multiple imputation the HIV bases include the imputed base-year values (mean over "
-                "imputations)."] if (res.get("mi") or {}).get("M") else []), num=t1)
+    if "definitions" in sections:
+        b.h1("Data and index definitions")
+        b.p(f"Rates come from the CDC AtlasPlus county panel for {sname}. \"Syphilis\" throughout means primary and "
+            "secondary syphilis. With $y_{ijt}$ as the rate per 100,000 in county *i* of region *R* for measure *j* in "
+            "year *t*, and $n_{jtR}$ as the number of counties in *R* with an observed rate:")
+        if cfg.weighted:
+            b.equation(r"$\bar{y}_{jR,b}=\frac{\sum_{i}P_{i}\,y_{ijb}}{\sum_{i}P_{i}},\qquad w_{ijtR}=\frac{y_{ijt}}"
+                       r"{\bar{y}_{jR,b}},\qquad \bar{w}_{jtR}=\frac{\sum_{i}P_{i}\,w_{ijtR}}{\sum_{i}P_{i}}$")
+            b.p(f"The base and the regional means are **population-weighted**: $P_i$ is the county's population in "
+                f"{cfg.pop_year_used} from {rec['weighting'].get('source_label', '')}, held fixed across years, so the "
+                "base approximates the region's pooled rate and large counties count in proportion to their size. "
+                + " ".join(res["weight_notes"]))
+        else:
+            b.equation(r"$\bar{y}_{jR,b}=\frac{1}{n_{jR,b}}\sum_{i\in R}y_{ij,b},\qquad w_{ijtR}=\frac{y_{ijt}}"
+                       r"{\bar{y}_{jR,b}},\qquad \bar{w}_{jtR}=\frac{1}{n_{jtR}}\sum_{i\in R}w_{ijtR}$")
+            b.p("The base is an **unweighted** county mean, so small counties count as much as large ones. Turn on "
+                "population weighting in the app to weight by county population (the predictive check below compares "
+                "the two).")
+        b.p(f"Base year *b* = {cfg.base_year}. A statewide-base version divides by the {cfg.base_year} mean across all of "
+            f"{sname}'s counties instead, which makes levels comparable across regions.")
+        if res.get("zero_base_note"):
+            b.p("**Undefined index.** " + res["zero_base_note"])
+        b.p("**Regions.** " + "; ".join(f"{cfg.region_label(r)} ({len(v)} counties)" for r, v in regions.items())
+            + ". The full county lists are in the configuration record at the end. "
+            + (f"{len(rec.get('excluded_counties', []))} counties are not assigned to any region and are left out."
+               if rec.get("excluded_counties") else "Every county of the state is assigned."))
+        single = [r for r in regions if len(regions[r]) == 1]
+        if single:
+            b.p(f"{', '.join(single)} has one county, so it has no between-county variation, cannot take year fixed "
+                "effects and cannot be clustered; its R² is the plain R², and it should not be ranked with the others.")
+        pair = [cfg.region_label(r) for r in regions if len(regions[r]) == 2]
+        if pair:
+            b.p(f"{', '.join(pair)} {'has' if len(pair) == 1 else 'have'} two counties. With two clusters and year "
+                "effects one county's demeaned data mirror the other's, so their scores are equal, and they sum to zero, so "
+                "both are zero and the cluster-robust variance is exactly zero; "
+                "cluster-robust standard errors, intervals and p-values (CR2 and the wild bootstrap) need at least three "
+                "counties and are left blank there. The slope and R² are reported.")
+        b.figure(pf.region_map(cfg.state, dict(cfg.assignment), cfg.names, f"{sname}: regional assignment"),
+                 "Regional assignment used in this report.", width=3.9 * inch)
+        t1 = si.table1_num(res)
+        b.table(t1.display(), f"{cfg.base_year} base rates per 100,000 "
+                f"({'population-weighted' if cfg.weighted else 'unweighted county'} mean)",
+                notes=["Parentheses show the counties with a published rate where some are suppressed. Syphilis means "
+                       "primary and secondary syphilis. Counts after region names are the counties assigned."]
+                + (["Under multiple imputation the HIV bases include the imputed base-year values (mean over "
+                    "imputations)."] if (res.get("mi") or {}).get("M") else []), num=t1)
 
     # ---- 2024 forecast ----------------------------------------------------------------------------------------------
-    if cfg.forecast_2024:
-        b.h1("Note: 2024 STI forecast")
-        b.p("No STI data exist yet for 2024, so county values were forecast with one OLS per disease, pooled across "
-            "the state's counties, of the rate on the county's prior-year rate, fitted on 2015 to 2023 and floored "
-            "at zero.")
-        if backtest is not None and len(backtest):
-            bt = backtest.set_index("Disease")
-            beats = [d for d in bt.index if bt.at[d, "Prior-year model (used)"] < bt.at[d, "County linear trend"]]
-            rep = [d for d in bt.index if bt.at[d, "Prior-year model (used)"] < bt.at[d, "Repeat last year"]]
-            b.p(f"Back-testing the last three STI years from earlier years only (Table A), the model beats county "
-                f"linear trends for {', '.join(beats) if beats else 'no STI'} and beats simply repeating the prior "
-                f"year for {', '.join(rep) if rep else 'no STI'}. **The forecast is therefore close to a "
-                "restatement of 2023.**")
+    if "forecast" in sections:
+        if cfg.forecast_2024 and sfi.get("method") == "ml":
+            b.h1("2024 STI forecasts by region")
+            b.p("No STI data exist yet for 2024. Before the index was computed, the county forecaster was run for each "
+                "region and STI: Ridge, LASSO and elastic net on log(1 + rate), with the county's own rates at *t*-1 to "
+                "*t*-5 and the other two STIs at *t*-1, trained on the region's counties and back-tested by rolling "
+                "origin on published county-years through 2023. HIV is not a covariate, so a forecast STI value carries "
+                "no HIV information into the HIV-on-STI regressions. In each region the model with the lowest back-test "
+                "error (log scale; within 2% the one with fewer non-zero coefficients) gives every county's 2024 value "
+                "and its 95% interval (out-of-fold residual quantiles within county-size quartiles).")
+            tn = sf.table_num(res)
+            if tn is not None:
+                b.table(tn.display(), "2024 STI forecast models by region: back-test RMSE of each model (log scale), the "
+                        "chosen model's interval coverage in the back-test, and the 2024 regional index with its band",
+                        notes=["RMSE on log(1 + rate per 100,000); naive = last published value. Coverage: share of "
+                               "back-test county-years inside the chosen model's 95% interval.",
+                               "Band: the county 95% bounds averaged over the region with the index's own weights, so "
+                               "it puts every county at its bound at once (conservative). The regressions' standard "
+                               "errors do not include this forecast error."], font_size=6.0, num=tn,
+                        col_widths=[x * inch for x in (0.72, 0.68, 0.62, 0.46, 0.46, 0.5, 0.46, 0.55, 0.64, 0.52,
+                                                       0.89)])
+            w = sfi["winners"]
+            fb = w[w["fallback"].astype(bool)]
+            if len(fb):
+                b.p("**Fallback to the pooled OLS:** " + "; ".join(
+                    f"{cfg.region_label(r)} {LABEL[j]} ({why})" for r, j, why in zip(fb["region"], fb["disease"],
+                                                                                     fb["fallback"])) + ".")
+            beat = w[w["model"].isin(["Ridge", "LASSO", "Elastic net"])]
+            chosen_rmse = np.array([q[f"rmse {m}"] for m, (_, q) in zip(beat["model"], beat.iterrows())], float)
+            nb_ = int((chosen_rmse < beat["rmse Naive (last value)"].to_numpy(float)).sum()) if len(beat) else 0
+            b.p(f"The chosen model beats the naive last-value forecast in {nb_} of {len(beat)} region-STI designs. "
+                "2024 STI values remain forecasts, not data: they add no independent information, and the 2024 "
+                "cross-section below should be replaced when 2024 STI data are released.")
+        elif cfg.forecast_2024:
+            b.h1("Note: 2024 STI forecast")
+            b.p("No STI data exist yet for 2024, so county values were forecast with one OLS per disease, pooled across "
+                "the state's counties, of the rate on the county's prior-year rate, fitted on 2015 to 2023 and floored "
+                "at zero.")
+            if backtest is not None and len(backtest):
+                bt = backtest.set_index("Disease")
+                beats = [d for d in bt.index if bt.at[d, "Prior-year model (used)"] < bt.at[d, "County linear trend"]]
+                rep = [d for d in bt.index if bt.at[d, "Prior-year model (used)"] < bt.at[d, "Repeat last year"]]
+                b.p(f"Back-testing the last three STI years from earlier years only (Table A), the model beats county "
+                    f"linear trends for {', '.join(beats) if beats else 'no STI'} and beats simply repeating the prior "
+                    f"year for {', '.join(rep) if rep else 'no STI'}. **The forecast is therefore close to a "
+                    "restatement of 2023.**")
 
     # ---- Trends -----------------------------------------------------------------------------------------------------
-    b.h1("Trends in the regional index")
-    no_idx = [f"{LABEL[j]} in {', '.join(cfg.region_label(r) for r in si.no_index_regions(res['region_index'], cfg, j))}"
-              for j in ("chlamydia", "gonorrhea", "syphilis", "hiv_diagnoses", "hiv_prevalence")
-              if si.no_index_regions(res["region_index"], cfg, j)]
-    b.figure(pf.trends(res), f"Regional index by year, 2008 to 2024, base {cfg.base_year}. 2024 STI values are "
-             "forecasts (dotted, hollow points); 2024 HIV values are published; solid lines join reported years "
-             "and dashed segments bridge years with no index."
-             + (f" No index at all for {'; '.join(no_idx)} (see Definitions)." if no_idx else ""))
-    b.p(f"The figure shows change from each region's own {cfg.base_year} level. All lines meet at 1 in "
-        f"{cfg.base_year} by construction, so the figure says nothing about which region has more disease.")
-    tb = []
-    last_sti = 2023
-    for j in ("chlamydia", "gonorrhea", "syphilis", "hiv_diagnoses", "hiv_prevalence"):
-        d = ri[(ri["disease"] == j) & (ri["year"] == (last_sti if j in STIS else 2024)) & ri["w_bar"].notna()]
-        e = ri[(ri["disease"] == j) & (ri["year"] == 2008) & ri["w_bar"].notna()]
-        if d.empty:
-            continue
-        lo, hi = d.loc[d["w_bar"].idxmin()], d.loc[d["w_bar"].idxmax()]
-        txt = (f"**{LABEL[j]}:** in {int(lo.year)} the index ranged from {lo.w_bar:.2f} ({lo.region}) to "
-               f"{hi.w_bar:.2f} ({hi.region})")
-        if len(e):
-            e0, e1 = e.loc[e["w_bar"].idxmin()], e.loc[e["w_bar"].idxmax()]
-            txt += f"; in 2008 it ranged from {e0.w_bar:.2f} ({e0.region}) to {e1.w_bar:.2f} ({e1.region})"
-        nobs = ri[(ri["disease"] == j) & (ri["year"] >= 2008)]
-        thin = nobs[nobs["n_obs"] < nobs["n_counties"]]
-        if len(thin):
-            worst = thin.loc[(thin["n_obs"] / thin["n_counties"]).idxmin()]
-            txt += (f". Coverage is thinnest in {worst.region}, where only {int(worst.n_obs)} of "
-                    f"{int(worst.n_counties)} counties are observed in {int(worst.year)}")
-        tb.append(txt + ".")
-    b.bullets(tb)
-    ehe = data.ehe_counties()
-    ehe = ehe[(ehe["state_abbr"] == cfg.state) & (ehe["ehe"] == 1)]
-    if len(ehe):
-        where = {f: r for f, r in cfg.assignment}
-        lst = "; ".join(f"{n} ({where.get(f, 'not assigned')})" for f, n in zip(ehe["GEOID"], ehe["county_name"]))
-        b.p(f"{sname} has {len(ehe)} county EHE jurisdiction{'s' if len(ehe) > 1 else ''} (Phase 1): {lst}. "
-            "Regions holding EHE counties carry a large share of the state's HIV burden, so they can dominate a "
-            "population-weighted regional index while counting as one county each in the unweighted index.")
-    cbo = data.ehe_cbos()
-    cbo = cbo[cbo["state_abbr"] == cfg.state]
-    if len(cbo):
-        where = {f: r for f, r in cfg.assignment}
-        b.p(f"PS21-2102 funded {len(cbo)} community-based organization{'s' if len(cbo) > 1 else ''} in {sname}: "
-            + "; ".join(f"{n} ({c}, {where.get(g, 'not assigned')})" for n, c, g in
-                        zip(cbo["cbo_name"], cbo["county"], cbo["GEOID"])) + ".")
+    if "trends" in sections:
+        b.h1("Trends in the regional index")
+        no_idx = [f"{LABEL[j]} in {', '.join(cfg.region_label(r) for r in si.no_index_regions(res['region_index'], cfg, j))}"
+                  for j in ("chlamydia", "gonorrhea", "syphilis", "hiv_diagnoses", "hiv_prevalence")
+                  if si.no_index_regions(res["region_index"], cfg, j)]
+        b.figure(pf.trends(res), f"Regional index by year, 2008 to 2024, base {cfg.base_year}. 2024 STI values are "
+                 "forecasts (dotted, hollow points, with the forecast model's 95% band); 2024 HIV values are published; solid lines join reported years "
+                 "and dashed segments bridge years with no index."
+                 + (f" No index at all for {'; '.join(no_idx)} (see Definitions)." if no_idx else ""))
+        b.p(f"The figure shows change from each region's own {cfg.base_year} level. All lines meet at 1 in "
+            f"{cfg.base_year} by construction, so the figure says nothing about which region has more disease.")
+        tb = []
+        last_sti = 2023
+        for j in ("chlamydia", "gonorrhea", "syphilis", "hiv_diagnoses", "hiv_prevalence"):
+            d = ri[(ri["disease"] == j) & (ri["year"] == (last_sti if j in STIS else 2024)) & ri["w_bar"].notna()]
+            e = ri[(ri["disease"] == j) & (ri["year"] == 2008) & ri["w_bar"].notna()]
+            if d.empty:
+                continue
+            lo, hi = d.loc[d["w_bar"].idxmin()], d.loc[d["w_bar"].idxmax()]
+            txt = (f"**{LABEL[j]}:** in {int(lo.year)} the index ranged from {lo.w_bar:.2f} ({lo.region}) to "
+                   f"{hi.w_bar:.2f} ({hi.region})")
+            if len(e):
+                e0, e1 = e.loc[e["w_bar"].idxmin()], e.loc[e["w_bar"].idxmax()]
+                txt += f"; in 2008 it ranged from {e0.w_bar:.2f} ({e0.region}) to {e1.w_bar:.2f} ({e1.region})"
+            nobs = ri[(ri["disease"] == j) & (ri["year"] >= 2008)]
+            thin = nobs[nobs["n_obs"] < nobs["n_counties"]]
+            if len(thin):
+                worst = thin.loc[(thin["n_obs"] / thin["n_counties"]).idxmin()]
+                txt += (f". Coverage is thinnest in {worst.region}, where only {int(worst.n_obs)} of "
+                        f"{int(worst.n_counties)} counties are observed in {int(worst.year)}")
+            tb.append(txt + ".")
+        b.bullets(tb)
+        ehe = data.ehe_counties()
+        ehe = ehe[(ehe["state_abbr"] == cfg.state) & (ehe["ehe"] == 1)]
+        if len(ehe):
+            where = {f: r for f, r in cfg.assignment}
+            lst = "; ".join(f"{n} ({where.get(f, 'not assigned')})" for f, n in zip(ehe["GEOID"], ehe["county_name"]))
+            b.p(f"{sname} has {len(ehe)} county EHE jurisdiction{'s' if len(ehe) > 1 else ''} (Phase 1): {lst}. "
+                "Regions holding EHE counties carry a large share of the state's HIV burden, so they can dominate a "
+                "population-weighted regional index while counting as one county each in the unweighted index.")
+        cbo = data.ehe_cbos()
+        cbo = cbo[cbo["state_abbr"] == cfg.state]
+        if len(cbo):
+            where = {f: r for f, r in cfg.assignment}
+            b.p(f"PS21-2102 funded {len(cbo)} community-based organization{'s' if len(cbo) > 1 else ''} in {sname}: "
+                + "; ".join(f"{n} ({c}, {where.get(g, 'not assigned')})" for n, c, g in
+                            zip(cbo["cbo_name"], cbo["county"], cbo["GEOID"])) + ".")
 
     # ---- Regressions ------------------------------------------------------------------------------------------------
-    b.h1("Regressions")
-    b.h2("Specification")
-    b.p("Each regression is OLS of a county's HIV index on its STI index, with year fixed effects and standard "
-        "errors clustered by county within the region" + (" (weighted least squares with the population weights)"
-                                                        if cfg.weighted else "") + ":")
-    b.equation(r"$w^{HIV}_{itR}=\alpha_{tR}+\beta_R\,w^{STI}_{itR}+\varepsilon_{itR}$")
-    b.p("Year fixed effects mean each county is compared with others in its region in the same year. A slope of 0.6 "
-        "means a county one full base-year regional mean higher on the STI index has an HIV index 0.6 regional "
-        "means higher. Both indexes are unit-free, so slopes compare across regions.")
-    b.h2("CR2 or wild cluster bootstrap")
-    if (res.get("mi") or {}).get("M"):
-        b.p(f"Suppressed HIV counts are multiply imputed ({res['mi']['M']} imputations), so inference is CR2 with "
-            "Satterthwaite degrees of freedom on each completed panel, pooled by Rubin's rules: the pooled slope is "
-            "the mean over imputations, its variance adds the between-imputation variance to the mean CR2 variance, "
-            "and the degrees of freedom fall with the share of the variance that comes from the imputation "
-            "(Barnard-Rubin). A design with nothing imputed keeps its published-data interval exactly. The wild "
-            "bootstrap and the placebo test have no standard pooling rule for multiple imputation and are used in "
-            "exclude mode.")
-    elif res.get("choice"):
-        c = res["choice"]
-        b.p(f"Both methods start from the same OLS slopes and R², so the choice was made on false positives. Whole "
-            f"county HIV series were shuffled across counties within each region ({cfg.placebo_reps} times per "
-            f"design, {cfg.placebo_draws} bootstrap draws each). **{res['method']} was closer to 5%**: WCB averaged "
-            f"{100 * c['rej_wcb_mean']:.1f}% (max {100 * c['rej_wcb_max']:.1f}%), CR2 {100 * c['rej_cr2_mean']:.1f}% "
-            f"(max {100 * c['rej_cr2_max']:.1f}%).")
-    else:
-        b.p(f"Intervals use {'the wild cluster restricted bootstrap (WCB, Webb weights, ' + format(cfg.wcb_draws, ',') + ' draws, test inversion)' if res['method'] == 'WCB' else 'CR2 with Satterthwaite degrees of freedom'}, "
-            "as set in the configuration; the placebo test that chooses between the methods was not run for this "
-            "report. Both methods share the OLS slopes, fitted values and R²; they differ only in standard errors, "
-            "intervals and p-values.")
-    both = res["results_cr2"].merge(res["results_wcb"], on=["sample", "hiv", "sti", "region"], suffixes=("_c", "_w"))
-    both = both[both["sample"] == res["main_sample"]]
-    if len(both):
-        dis = int((((both["p_c"] < 0.05) != (both["p_w"] < 0.05)) & both["p_c"].notna()).sum())
-        b.p(f"The two methods disagree at the 5% level in {dis} of {len(both)} regressions "
-            f"(WCB finds {int((both['p_w'] < 0.05).sum())} significant, CR2 {int((both['p_c'] < 0.05).sum())}).")
-    b.h2("Results")
-    miss_all = si.missing_note(res)
-    b.figure(pf.coefficients(res), f"HIV index on STI index, by region. 95% intervals ({res['method']}); pale "
-                  "band: leave-one-county-out range." + (f" Empty grey circles: no estimate. {miss_all}" if miss_all
-                                                        else ""))
-    t2 = si.table2_num(res)
-    b.table(t2.display() if t2 is not None else None, f"HIV index on STI index, by region: slope, {res['method']} "
-                 "95% interval, and "
-                 "partial R²", notes=[f"OLS{' (WLS)' if cfg.weighted else ''} with year fixed effects, "
-                                      f"{res['main_sample']}, standard errors clustered by county. R² is partial: the "
-                                      "share of within-year HIV variation explained by the STI index.",
-                                      "Single-county regions get OLS without year fixed effects and no interval."]
-                 + ([miss_all] if miss_all else []),
-                 font_size=6.6, num=t2)
-    rb = []
-    for hiv in ("hiv_diagnoses", "hiv_prevalence"):
-        q = mm[(mm["hiv"] == hiv) & (mm["counties"] > 1) & mm["r2_partial"].notna()]
-        if q.empty:
-            continue
-        best = q.loc[q["r2_partial"].idxmax()]
-        rb.append(f"**{LABEL[hiv]}:** the highest partial R² is {best.r2_partial:.2f} ({best.region}, "
-                  f"{LABEL[best.sti]}, slope {best.slope:.2f}).")
-    rob = res["robustness"]
-    if len(rob):
-        rob = rob.assign(span=rob["loo_max"] - rob["loo_min"])
-        w = rob.loc[rob["span"].idxmax()] if rob["span"].notna().any() else None
-        if w is not None:
-            rb.append(f"**Most fragile design:** {w.region}, {LABEL[w.hiv]} on {LABEL[w.sti]}: dropping one county "
-                      f"moves the slope between {w.loo_min:.2f} and {w.loo_max:.2f}; the most influential county is "
-                      f"{w.loo_county}.")
-    b.bullets(rb)
-    for hiv, cap in (("hiv_prevalence", "County-years behind each slope, HIV prevalence. Both axes are differences "
-                                        "from the region's mean in that year, so each line is the regression slope."),
-                     ("hiv_diagnoses", "County-years behind each slope, HIV diagnoses.")):
-        gone = [r for r in cfg.regions if r not in pf.scatter_regions(res, hiv)]
-        if gone:
-            cap += " " + si.unavailable_note(res, hiv, gone) + " Those columns are left out."
+    if "regressions" in sections:
+        b.h1("Regressions")
+        b.h2("Specification")
+        b.p("Each regression is OLS of a county's HIV index on its STI index, with year fixed effects and standard "
+            "errors clustered by county within the region" + (" (weighted least squares with the population weights)"
+                                                            if cfg.weighted else "") + ":")
+        b.equation(r"$w^{HIV}_{itR}=\alpha_{tR}+\beta_R\,w^{STI}_{itR}+\varepsilon_{itR}$")
+        b.p("Year fixed effects mean each county is compared with others in its region in the same year. A slope of 0.6 "
+            "means a county one full base-year regional mean higher on the STI index has an HIV index 0.6 regional "
+            "means higher. Both indexes are unit-free, so slopes compare across regions.")
+        b.h2("CR2 or wild cluster bootstrap")
         if (res.get("mi") or {}).get("M"):
-            cap += (" Dark-ringed points are suppressed county-years at their mean imputed value; the line is the "
-                    "pooled slope.")
-        b.figure(pf.scatter(res, hiv), cap)
+            b.p(f"Suppressed HIV counts are multiply imputed ({res['mi']['M']} imputations), so inference is CR2 with "
+                "Satterthwaite degrees of freedom on each completed panel, pooled by Rubin's rules: the pooled slope is "
+                "the mean over imputations, its variance adds the between-imputation variance to the mean CR2 variance, "
+                "and the degrees of freedom fall with the share of the variance that comes from the imputation "
+                "(Barnard-Rubin). A design with nothing imputed keeps its published-data interval exactly. The wild "
+                "bootstrap and the placebo test have no standard pooling rule for multiple imputation and are used in "
+                "exclude mode.")
+        elif res.get("choice"):
+            c = res["choice"]
+            b.p(f"Both methods start from the same OLS slopes and R², so the choice was made on false positives. Whole "
+                f"county HIV series were shuffled across counties within each region ({cfg.placebo_reps} times per "
+                f"design, {cfg.placebo_draws} bootstrap draws each). **{res['method']} was closer to 5%**: WCB averaged "
+                f"{100 * c['rej_wcb_mean']:.1f}% (max {100 * c['rej_wcb_max']:.1f}%), CR2 {100 * c['rej_cr2_mean']:.1f}% "
+                f"(max {100 * c['rej_cr2_max']:.1f}%).")
+        else:
+            b.p(f"Intervals use {'the wild cluster restricted bootstrap (WCB, Webb weights, ' + format(cfg.wcb_draws, ',') + ' draws, test inversion)' if res['method'] == 'WCB' else 'CR2 with Satterthwaite degrees of freedom'}, "
+                "as set in the configuration; the placebo test that chooses between the methods was not run for this "
+                "report. Both methods share the OLS slopes, fitted values and R²; they differ only in standard errors, "
+                "intervals and p-values.")
+        both = res["results_cr2"].merge(res["results_wcb"], on=["sample", "hiv", "sti", "region"], suffixes=("_c", "_w"))
+        both = both[both["sample"] == res["main_sample"]]
+        if len(both):
+            dis = int((((both["p_c"] < 0.05) != (both["p_w"] < 0.05)) & both["p_c"].notna()).sum())
+            b.p(f"The two methods disagree at the 5% level in {dis} of {len(both)} regressions "
+                f"(WCB finds {int((both['p_w'] < 0.05).sum())} significant, CR2 {int((both['p_c'] < 0.05).sum())}).")
+        b.h2("Results")
+        miss_all = si.missing_note(res)
+        b.figure(pf.coefficients(res), f"HIV index on STI index, by region. 95% intervals ({res['method']}); pale "
+                      "band: leave-one-county-out range." + (f" Empty grey circles: no estimate. {miss_all}" if miss_all
+                                                            else ""))
+        t2 = si.table2_num(res)
+        b.table(t2.display() if t2 is not None else None, f"HIV index on STI index, by region: slope, {res['method']} "
+                     "95% interval, and "
+                     "partial R²", notes=[f"OLS{' (WLS)' if cfg.weighted else ''} with year fixed effects, "
+                                          f"{res['main_sample']}, standard errors clustered by county. R² is partial: the "
+                                          "share of within-year HIV variation explained by the STI index.",
+                                          "Single-county regions get OLS without year fixed effects and no interval."]
+                     + ([miss_all] if miss_all else []),
+                     font_size=6.6, num=t2)
+        rb = []
+        for hiv in ("hiv_diagnoses", "hiv_prevalence"):
+            q = mm[(mm["hiv"] == hiv) & (mm["counties"] > 1) & mm["r2_partial"].notna()]
+            if q.empty:
+                continue
+            best = q.loc[q["r2_partial"].idxmax()]
+            rb.append(f"**{LABEL[hiv]}:** the highest partial R² is {best.r2_partial:.2f} ({best.region}, "
+                      f"{LABEL[best.sti]}, slope {best.slope:.2f}).")
+        rob = res["robustness"]
+        if len(rob):
+            rob = rob.assign(span=rob["loo_max"] - rob["loo_min"])
+            w = rob.loc[rob["span"].idxmax()] if rob["span"].notna().any() else None
+            if w is not None:
+                rb.append(f"**Most fragile design:** {w.region}, {LABEL[w.hiv]} on {LABEL[w.sti]}: dropping one county "
+                          f"moves the slope between {w.loo_min:.2f} and {w.loo_max:.2f}; the most influential county is "
+                          f"{w.loo_county}.")
+        b.bullets(rb)
+
+    # ---- County scatter ----------------------------------------------------------------------------------------
+    if "scatter" in sections:
+        for hiv, cap in (("hiv_prevalence", "County-years behind each slope, HIV prevalence. Both axes are differences "
+                                            "from the region's mean in that year, so each line is the regression slope."),
+                         ("hiv_diagnoses", "County-years behind each slope, HIV diagnoses.")):
+            gone = [r for r in cfg.regions if r not in pf.scatter_regions(res, hiv)]
+            if gone:
+                cap += " " + si.unavailable_note(res, hiv, gone) + " Those columns are left out."
+            if (res.get("mi") or {}).get("M"):
+                cap += (" Dark-ringed points are suppressed county-years at their mean imputed value; the line is the "
+                        "pooled slope.")
+            b.figure(pf.scatter(res, hiv), cap)
 
     # ---- Levels ----------------------------------------------------------------------------------------------------
-    b.h1("Levels: statewide-base index")
-    b.p(f"The statewide-base index puts every region on one base: the {cfg.base_year} mean across all of "
-        f"{sname}'s counties.")
-    lv = []
-    for hiv in ("hiv_prevalence", "hiv_diagnoses"):
-        q = ri[(ri["disease"] == hiv) & (ri["year"] == cfg.base_year) & ri["w_state_bar"].notna()]
-        if len(q):
-            top = q.loc[q["w_state_bar"].idxmax()]
-            low = q.loc[q["w_state_bar"].idxmin()]
-            lv.append(f"**{LABEL[hiv]}, {cfg.base_year}:** highest in {top.region} ({top.w_state_bar:.2f} times the "
-                      f"average county), lowest in {low.region} ({low.w_state_bar:.2f}).")
-    b.bullets(lv)
-    t3n = si.table3_num(res)
-    b.table(t3n.display(), f"Statewide-base index by region ({cfg.base_year} mean across the state's counties = 1)",
-            notes=["2024 STI columns are forecasts; HIV columns are published."], font_size=6.8, num=t3n)
+    if "levels" in sections:
+        b.h1("Levels: statewide-base index")
+        b.p(f"The statewide-base index puts every region on one base: the {cfg.base_year} mean across all of "
+            f"{sname}'s counties.")
+        lv = []
+        for hiv in ("hiv_prevalence", "hiv_diagnoses"):
+            q = ri[(ri["disease"] == hiv) & (ri["year"] == cfg.base_year) & ri["w_state_bar"].notna()]
+            if len(q):
+                top = q.loc[q["w_state_bar"].idxmax()]
+                low = q.loc[q["w_state_bar"].idxmin()]
+                lv.append(f"**{LABEL[hiv]}, {cfg.base_year}:** highest in {top.region} ({top.w_state_bar:.2f} times the "
+                          f"average county), lowest in {low.region} ({low.w_state_bar:.2f}).")
+        b.bullets(lv)
+        t3n = si.table3_num(res)
+        b.table(t3n.display(), f"Statewide-base index by region ({cfg.base_year} mean across the state's counties = 1)",
+                notes=["2024 STI columns are forecasts; HIV columns are published."], font_size=6.8, num=t3n)
 
     # ---- 2024 cross-section ---------------------------------------------------------------------------------------
-    xs = res["cross_section"]
-    if cfg.forecast_2024 and len(xs):
-        b.h1("Forecasted 2024 STIs against actual 2024 HIV")
-        if "slope_change_2024_median" in facts:
-            b.p(f"Including 2024 changes the pooled results little: the median slope moves by "
-                f"{facts['slope_change_2024_median']:.3f} and the largest change is "
-                f"{facts['slope_change_2024_max']:.3f}, as expected when each county's 2024 STI value is close to "
-                "its 2023 value. The single-year correlations below compare 2023 (published STIs) with 2024 "
-                "(forecast STIs); they are not independent evidence and should be replaced when 2024 STI data are "
-                "released.")
-        x = xs.pivot_table(index=["hiv", "sti"], columns=["region", "year"], values="r")
-        rows = []
-        for (hiv, sti), r in x.iterrows():
-            row = {"HIV": LABEL[hiv].replace("HIV ", "").capitalize(), "STI": LABEL[sti]}
-            for reg in regions:
-                row[f"{reg} 2023"] = float(r.get((reg, 2023), np.nan))
-                row[f"{reg} 2024"] = float(r.get((reg, 2024), np.nan))
-            rows.append(row)
-        t4 = NumTable(pd.DataFrame(rows), [("HIV", "text", "HIV"), ("STI", "text", "STI")]
-                      + [(reg, "pair", f"{reg} 2023", f"{reg} 2024", 2) for reg in regions])
-        b.table(t4.display(), "Single-year county correlation of STI and HIV indexes: 2023 (published STI) / "
-                "2024 (forecast STI)", font_size=6.8, num=t4)
+    if "cross_section" in sections:
+        xs = res["cross_section"]
+        if cfg.forecast_2024 and len(xs):
+            b.h1("Forecasted 2024 STIs against actual 2024 HIV")
+            if "slope_change_2024_median" in facts:
+                b.p(f"Including 2024 changes the pooled results little: the median slope moves by "
+                    f"{facts['slope_change_2024_median']:.3f} and the largest change is "
+                    f"{facts['slope_change_2024_max']:.3f}, as expected when each county's 2024 STI value is close to "
+                    "its 2023 value. The single-year correlations below compare 2023 (published STIs) with 2024 "
+                    "(forecast STIs); they are not independent evidence and should be replaced when 2024 STI data are "
+                    "released.")
+            x = xs.pivot_table(index=["hiv", "sti"], columns=["region", "year"], values="r")
+            rows = []
+            for (hiv, sti), r in x.iterrows():
+                row = {"HIV": LABEL[hiv].replace("HIV ", "").capitalize(), "STI": LABEL[sti]}
+                for reg in regions:
+                    row[f"{reg} 2023"] = float(r.get((reg, 2023), np.nan))
+                    row[f"{reg} 2024"] = float(r.get((reg, 2024), np.nan))
+                rows.append(row)
+            t4 = NumTable(pd.DataFrame(rows), [("HIV", "text", "HIV"), ("STI", "text", "STI")]
+                          + [(reg, "pair", f"{reg} 2023", f"{reg} 2024", 2) for reg in regions])
+            b.table(t4.display(), "Single-year county correlation of STI and HIV indexes: 2023 (published STI) / "
+                    "2024 (forecast STI)", font_size=6.8, num=t4)
 
     # ---- Index performance ---------------------------------------------------------------------------------------
-    b.h1("Index performance: does the STI index improve prediction?")
-    b.p(f"For each region, HIV measure and STI, each county's HIV rate in year *t* "
-        f"({cfg.eval_years[0]}-{cfg.eval_years[1]}) was predicted from its HIV and STI indexes in *t*-1 with "
-        "coefficients fitted on earlier years only, and compared with simple persistence (the *t*-1 index). Errors "
-        "are on the rate scale, so the unweighted and population-weighted configurations can be compared directly; "
-        "skill = 1 - RMSE(model) / RMSE(persistence).")
-    if pc is not None and len(pc):
-        b.figure(pf.predictive(pc, cfg), "Skill of the lagged STI index over persistence, by region (R1 at the top) "
-                 "and design: hollow dot unweighted, filled dot population-weighted, joined by a bar in the region's "
-                 "colour; an empty grey circle at 0 marks a design with no estimate.")
-        t = pc.pivot_table(index=["hiv", "sti", "region"], columns="weighting",
-                           values=["rmse_model", "rmse_naive", "skill"]).reset_index()
-        t.columns = [" ".join(c).strip() for c in t.columns]
-        order = si.performance_rows(pc, cfg)[["region", "hiv", "sti"]]          # the figure's reading order
-        t = order.merge(t, on=["region", "hiv", "sti"], how="inner")
-        t["hiv"] = t["hiv"].map(LABEL)
-        t["sti"] = t["sti"].map(LABEL)
-        keep = ["region", "hiv", "sti"] + [c for c in ("rmse_naive unweighted", "rmse_model unweighted",
-                                                       "skill unweighted", "rmse_naive population-weighted",
-                                                       "rmse_model population-weighted",
-                                                       "skill population-weighted") if c in t.columns]
-        tt = t[keep].rename(columns={"hiv": "HIV", "sti": "STI", "region": "Region"})
-        if "skill unweighted" in tt and "skill population-weighted" in tt:
-            tt["Δ skill (weighted - unweighted)"] = tt["skill population-weighted"] - tt["skill unweighted"]
-        tt.columns = [c.replace("rmse_model ", "RMSE model, ").replace("rmse_naive ", "RMSE naive, ")
-                      .replace("skill ", "Skill, ").replace("population-weighted", "weighted") for c in tt.columns]
-        b.table(tt, "Predictive check by design (RMSE per 100,000; skill vs persistence)", font_size=6.4)
-        sk = pc.groupby("weighting")["skill"].median()
-        b.p(f"Median skill: {sk.get('unweighted', np.nan):+.3f} unweighted, "
-            f"{sk.get('population-weighted', np.nan):+.3f} population-weighted. "
-            + ("Population weighting improves the index's predictive performance on balance."
-               if sk.get("population-weighted", -9) > sk.get("unweighted", -9) else
-               "Population weighting does not improve the index's predictive performance on balance."))
+    if "performance" in sections:
+        b.h1("Index performance: does the STI index improve prediction?")
+        b.p(f"For each region, HIV measure and STI, each county's HIV rate in year *t* "
+            f"({cfg.eval_years[0]}-{cfg.eval_years[1]}) was predicted from its HIV and STI indexes in *t*-1 with "
+            "coefficients fitted on earlier years only, and compared with simple persistence (the *t*-1 index). Errors "
+            "are on the rate scale, so the unweighted and population-weighted configurations can be compared directly; "
+            "skill = 1 - RMSE(model) / RMSE(persistence).")
+        if pc is not None and len(pc):
+            b.figure(pf.predictive(pc, cfg), "Skill of the lagged STI index over persistence, by region (R1 at the top) "
+                     "and design: hollow dot unweighted, filled dot population-weighted, joined by a bar in the region's "
+                     "colour; an empty grey circle at 0 marks a design with no estimate.")
+            t = pc.pivot_table(index=["hiv", "sti", "region"], columns="weighting",
+                               values=["rmse_model", "rmse_naive", "skill"]).reset_index()
+            t.columns = [" ".join(c).strip() for c in t.columns]
+            order = si.performance_rows(pc, cfg)[["region", "hiv", "sti"]]          # the figure's reading order
+            t = order.merge(t, on=["region", "hiv", "sti"], how="inner")
+            t["hiv"] = t["hiv"].map(LABEL)
+            t["sti"] = t["sti"].map(LABEL)
+            keep = ["region", "hiv", "sti"] + [c for c in ("rmse_naive unweighted", "rmse_model unweighted",
+                                                           "skill unweighted", "rmse_naive population-weighted",
+                                                           "rmse_model population-weighted",
+                                                           "skill population-weighted") if c in t.columns]
+            tt = t[keep].rename(columns={"hiv": "HIV", "sti": "STI", "region": "Region"})
+            if "skill unweighted" in tt and "skill population-weighted" in tt:
+                tt["Δ skill (weighted - unweighted)"] = tt["skill population-weighted"] - tt["skill unweighted"]
+            tt.columns = [c.replace("rmse_model ", "RMSE model, ").replace("rmse_naive ", "RMSE naive, ")
+                          .replace("skill ", "Skill, ").replace("population-weighted", "weighted") for c in tt.columns]
+            b.table(tt, "Predictive check by design (RMSE per 100,000; skill vs persistence)", font_size=6.4)
+            sk = pc.groupby("weighting")["skill"].median()
+            b.p(f"Median skill: {sk.get('unweighted', np.nan):+.3f} unweighted, "
+                f"{sk.get('population-weighted', np.nan):+.3f} population-weighted. "
+                + ("Population weighting improves the index's predictive performance on balance."
+                   if sk.get("population-weighted", -9) > sk.get("unweighted", -9) else
+                   "Population weighting does not improve the index's predictive performance on balance."))
 
     # ---- Suppression -------------------------------------------------------------------------------------------------
-    b.h1("Observation status and suppression")
-    st = ci.assign(status=ci["obs_status"].astype(str))
-    tab = st[st["disease"].isin(["hiv_diagnoses", "hiv_prevalence"])].groupby(["region", "disease"])["status"] \
-        .value_counts().unstack(fill_value=0).reset_index()
-    tab["disease"] = tab["disease"].map(LABEL)
-    b.p("Suppression is recorded as a unit-level status for every county-year (positive, zero, suppressed, not "
-        "available). The table counts HIV county-years by status and region, 2008-2024.")
-    b.table(tab.rename(columns={"region": "Region", "disease": "Measure"}), "HIV county-years by observation status",
-            font_size=6.8)
-    if (res.get("mi") or {}).get("M"):
-        mt = si.mi_table_num(res)
-        b.p(f"Mode used: **{SUPPRESSION_MODES[cfg.mode]}**. A suppressed HIV count is interval-censored: AtlasPlus "
-            "publishes HIV counts only as 0 or at least 5, so a suppressed county-year holds 1-4 cases. Excluding it "
-            "drops exactly the county-years with a few cases while keeping the zeros, so small counties enter only "
-            "in their zero years. Here each suppressed count is drawn from a negative binomial fitted to the region's "
-            "county-years (county effects, year effects and the three STI indexes, so the imputation model holds "
-            "every variable of the regressions), truncated to 1-4, and every estimate is pooled over the "
-            f"{res['mi']['M']} completed panels (Methods M2). The imputation matters most in small counties; in "
-            "large counties counts are rarely suppressed.")
-        if mt is not None:
-            b.table(mt.display(), "Imputation model by region and HIV measure",
-                    notes=["Imputed: suppressed county-years drawn; mean count: mean imputed count (1-4); dispersion: "
-                           "negative binomial alpha (0 = Poisson); g: change in log HIV rate per index unit of each "
-                           "STI, within county and year (median and 95% of draws); max lambda: the largest share of a "
-                           "slope's variance due to the imputation over the three STIs (main sample)."],
-                    font_size=6.4, num=mt,                     # widths so no header breaks mid-word (6.5 in)
-                    col_widths=[w * inch for w in (0.55, 0.58, 0.6, 0.42, 0.7, 1.09, 1.09, 1.09, 0.36)])
-    else:
-      b.p(f"Mode used: **{SUPPRESSION_MODES[cfg.mode]}**." + (
-        " Suppressed rates are excluded, not treated as zero, so estimates lean on counties with enough cases to "
-        "report." if cfg.mode == "exclude" else
-        f" {nbound} suppressed HIV county-years enter at the bound; rerun with the other bounds to bracket the "
-        "results (the true counts lie between 1 and 4)."))
+    if "suppression" in sections:
+        b.h1("Observation status and suppression")
+        st = ci.assign(status=ci["obs_status"].astype(str))
+        tab = st[st["disease"].isin(["hiv_diagnoses", "hiv_prevalence"])].groupby(["region", "disease"])["status"] \
+            .value_counts().unstack(fill_value=0).reset_index()
+        tab["disease"] = tab["disease"].map(LABEL)
+        b.p("Suppression is recorded as a unit-level status for every county-year (positive, zero, suppressed, not "
+            "available). The table counts HIV county-years by status and region, 2008-2024.")
+        b.table(tab.rename(columns={"region": "Region", "disease": "Measure"}), "HIV county-years by observation status",
+                font_size=6.8)
+        if (res.get("mi") or {}).get("M"):
+            mt = si.mi_table_num(res)
+            b.p(f"Mode used: **{SUPPRESSION_MODES[cfg.mode]}**. A suppressed HIV count is interval-censored: AtlasPlus "
+                "publishes HIV counts only as 0 or at least 5, so a suppressed county-year holds 1-4 cases. Excluding it "
+                "drops exactly the county-years with a few cases while keeping the zeros, so small counties enter only "
+                "in their zero years. Here each suppressed count is drawn from a negative binomial fitted to the region's "
+                "county-years (county effects, year effects and the three STI indexes, so the imputation model holds "
+                "every variable of the regressions), truncated to 1-4, and every estimate is pooled over the "
+                f"{res['mi']['M']} completed panels (Methods M2). The imputation matters most in small counties; in "
+                "large counties counts are rarely suppressed.")
+            if mt is not None:
+                b.table(mt.display(), "Imputation model by region and HIV measure",
+                        notes=["Imputed: suppressed county-years drawn; mean count: mean imputed count (1-4); dispersion: "
+                               "negative binomial alpha (0 = Poisson); g: change in log HIV rate per index unit of each "
+                               "STI, within county and year (median and 95% of draws); max lambda: the largest share of a "
+                               "slope's variance due to the imputation over the three STIs (main sample)."],
+                        font_size=6.4, num=mt,                     # widths so no header breaks mid-word (6.5 in)
+                        col_widths=[w * inch for w in (0.55, 0.58, 0.6, 0.42, 0.7, 1.09, 1.09, 1.09, 0.36)])
+        else:
+          b.p(f"Mode used: **{SUPPRESSION_MODES[cfg.mode]}**." + (
+            " Suppressed rates are excluded, not treated as zero, so estimates lean on counties with enough cases to "
+            "report." if cfg.mode == "exclude" else
+            f" {nbound} suppressed HIV county-years enter at the bound; rerun with the other bounds to bracket the "
+            "results (the true counts lie between 1 and 4)."))
 
     # ---- Limits ---------------------------------------------------------------------------------------------------
-    b.h1("Limits and next steps")
-    sizes = [len(v) for v in regions.values()]
-    b.bullets([
-        f"**Few clusters.** Regions have {min(sizes)} to {max(sizes)} counties; intervals are imprecise and sensitive "
-        "to single counties (see the leave-one-out bands).",
-        "**Weighting.** " + ("The base and means are population-weighted with fixed base-period weights."
-                             if cfg.weighted else "The base is unweighted: small counties count as much as large ones."),
-        "**Suppression.** HIV diagnoses are missing for many small counties; " + (
-            "they are multiply imputed within 1-4 cases; the imputation model assumes a level for each county fixed over "
-            "time, common year effects and a common STI association within the region." if cfg.mode == "impute" else
-            "they are excluded, not treated as zero." if cfg.mode == "exclude" else
-            "they enter at an imputed bound in this report."),
-        "**Small counts.** A few cases can produce large index values in small counties.",
-        "**2024 is estimated** for the STIs; standard errors do not account for forecast error." if cfg.forecast_2024
-        else "**2024 STI forecasts were not used** in this report.",
-        "**Association only.** No controls for population, testing or other county differences.",
-    ])
+    if "limits" in sections:
+        b.h1("Limits and next steps")
+        sizes = [len(v) for v in regions.values()]
+        b.bullets([
+            f"**Few clusters.** Regions have {min(sizes)} to {max(sizes)} counties; intervals are imprecise and sensitive "
+            "to single counties (see the leave-one-out bands).",
+            "**Weighting.** " + ("The base and means are population-weighted with fixed base-period weights."
+                                 if cfg.weighted else "The base is unweighted: small counties count as much as large ones."),
+            "**Suppression.** HIV diagnoses are missing for many small counties; " + (
+                "they are multiply imputed within 1-4 cases; the imputation model assumes a level for each county fixed over "
+                "time, common year effects and a common STI association within the region." if cfg.mode == "impute" else
+                "they are excluded, not treated as zero." if cfg.mode == "exclude" else
+                "they enter at an imputed bound in this report."),
+            "**Small counts.** A few cases can produce large index values in small counties.",
+            ("**2024 is estimated** for the STIs (" + ("by region with the chosen Ridge, LASSO or elastic-net model; "
+                                                        "its 95% bands are in the trends figure and the forecast "
+                                                        "section" if sfi.get("method") == "ml" else
+                                                        "pooled OLS on the prior year")
+             + "); standard errors do not account for forecast error.") if cfg.forecast_2024
+            else "**2024 STI forecasts were not used** in this report.",
+            "**Association only.** No controls for population, testing or other county differences.",
+        ])
 
     # ---- Map --------------------------------------------------------------------------------------------------------
-    b.figure(pf.index_map(res, [("hiv_prevalence", 2024, "HIV prevalence, 2024"),
-                                ("gonorrhea", 2023, "Gonorrhea, 2023"),
-                                ("syphilis", cfg.base_year, f"Syphilis, {cfg.base_year} (base year)")]),
-             "Static map using the dashboard's colour rule (region hue; shade within the region's range).")
+    if "map" in sections:
+        b.figure(pf.index_map(res, [("hiv_prevalence", 2024, "HIV prevalence, 2024"),
+                                    ("gonorrhea", 2023, "Gonorrhea, 2023"),
+                                    ("syphilis", cfg.base_year, f"Syphilis, {cfg.base_year} (base year)")]),
+                 "Static map using the dashboard's colour rule (region hue; shade within the region's range).")
 
     # ---- Appendix ---------------------------------------------------------------------------------------------------
-    b.page_break()
-    b.h1("Appendix: supporting tables")
-    if res.get("placebo") is not None and len(res["placebo"]):
-        pl = res["placebo"].groupby("region")[["rej_cr2", "rej_wcb"]].agg(["mean", "min", "max"]) * 100
-        pl.columns = [f"{'CR2' if a == 'rej_cr2' else 'WCB'} {b_}" for a, b_ in pl.columns]
-        b.table(pl.reset_index().rename(columns={"region": "Region"}), "Placebo test: share of shuffled datasets "
-                "rejected at the 5% level (percent)", notes=["The target is 5.0."])
-    if backtest is not None and len(backtest):
-        b.table(backtest, "Forecast back-test (Table A): mean absolute error per 100,000, predicting the last three STI "
-                "years from earlier years", notes=["Bias is the mean of predicted minus actual for the prior-year "
-                                                   "model."])
-    rr = res["robustness"].copy()
-    if len(rr):
-        rr["hiv"], rr["sti"] = rr["hiv"].map(LABEL), rr["sti"].map(LABEL)
-        b.table(rr.rename(columns={"hiv": "HIV", "sti": "STI", "region": "Region", "slope": "Slope (year FE)",
-                                   "slope_no_fe": "No FE", "slope_county_fe": "County FE", "loo_min": "LOO min",
-                                   "loo_max": "LOO max", "loo_county": "Most influential"}),
-                "Robustness: slope under other specifications and leave-one-county-out range", font_size=6.2)
+    if "appendix_tables" in sections:
+        b.page_break()
+        b.h1("Appendix: supporting tables")
+        if res.get("placebo") is not None and len(res["placebo"]):
+            pl = res["placebo"].groupby("region")[["rej_cr2", "rej_wcb"]].agg(["mean", "min", "max"]) * 100
+            pl.columns = [f"{'CR2' if a == 'rej_cr2' else 'WCB'} {b_}" for a, b_ in pl.columns]
+            b.table(pl.reset_index().rename(columns={"region": "Region"}), "Placebo test: share of shuffled datasets "
+                    "rejected at the 5% level (percent)", notes=["The target is 5.0."])
+        if backtest is not None and len(backtest) and sfi.get("method") != "ml":     # ML: the forecast section's table
+            b.table(backtest, "Forecast back-test (Table A): mean absolute error per 100,000, predicting the last three STI "
+                    "years from earlier years", notes=["Bias is the mean of predicted minus actual for the prior-year "
+                                                       "model."])
+        rr = res["robustness"].copy()
+        if len(rr):
+            rr["hiv"], rr["sti"] = rr["hiv"].map(LABEL), rr["sti"].map(LABEL)
+            b.table(rr.rename(columns={"hiv": "HIV", "sti": "STI", "region": "Region", "slope": "Slope (year FE)",
+                                       "slope_no_fe": "No FE", "slope_county_fe": "County FE", "loo_min": "LOO min",
+                                       "loo_max": "LOO max", "loo_county": "Most influential"}),
+                    "Robustness: slope under other specifications and leave-one-county-out range", font_size=6.2)
+
     _record_section(b, rec, full=True)
     if appendix:
         _methods_appendix(b, methods.INDEX_SECTIONS, rec)

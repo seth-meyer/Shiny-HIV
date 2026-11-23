@@ -358,3 +358,91 @@ What the app does now (`stif/imputation.py`, `sti_index.compute_mi`; Methods M2)
   which are 1-4, and the pooled intervals say so (df 0.6-2, half-widths 3-43). D-30 now binds under imputation only
   when every base-year county-year is a published zero. Tested (test_imputation.py); the D-30 rendering tests run
   the Vermont fixture in exclude mode.
+
+**D-45 (2026-11-23) 2024 STI values come from the forecaster, fitted region by region, first (Seth: "Configure the
+app so that, when the STI Index is run, FIRST the machine learning forecasts (ridge, lasso, elastic net) are run for
+the relative regions as selected, and the forecast selection from that report is used in STI Index. Report the CI
+bands in STI Index from the forecast model that won. Report the models that won for each region R1, ..., R4 on the STI
+Index app screen."); amends D-25.** `stif/sti_forecast.py`; `IndexConfig.sti_forecast` ("ml", the new default, or
+"ols", the paper's pooled OLS of D-25). `pipeline.run_index` runs the forecasts before anything else; `si.index_rates`
+puts them into every rate panel the run uses (published, exclude-mode panel under imputation, predictive check).
+- **One winner per region and STI** (12 at most), because the forecaster forecasts one target at a time; the screen
+  shows them as a region x STI grid ("for each region R1-R4"). Pool: the region's counties with a published rate.
+  Choice: the Forecasts tab's own rule (D-24: lowest rolling back-test RMSE on log(1 + rate), ties within 2% to the
+  sparser fit), scored on the region's published county-years through 2023. 2024 value and band: the winner's
+  forecast and 95% interval (out-of-fold residual quantiles within county-size quartiles) for every county with a
+  published 2023 rate, the same county-years the OLS fills, so the method change moves values, not coverage.
+- **No HIV covariate.** The Forecasts tab's default for an STI target includes HIV diagnoses at t-1. Here that would
+  build each 2024 STI value partly from 2023 HIV and manufacture part of the 2024 HIV-on-STI association the
+  regressions then measure, so the specification is own lags t-1..t-5 plus the other two STIs at t-1, no
+  interactions, no neighbour lags, published values (STI suppression has no bounds, D-04, so the suppression mode
+  does not matter and the forecasts depend only on the state and the regions; cached on those).
+- **Fallback:** a region with fewer than two counties with data, or no back-test year, keeps the pooled OLS for that
+  STI and says so (screen, report, record).
+- **Bands:** the regional 2024 band averages the county bounds over the region's base with the index's weights
+  (`sti_forecast.bands`), the comonotone rule of the Forecasts tab's basket total: conservative. Shown as error bars
+  on the 2024 points of the trends figure (app and PDF; the regions' 2024 points are nudged apart, the axis follows
+  the trend to 1.35 times beyond it and a band cut by it ends in an arrowhead), in a table under the trends, in the
+  Levels & map hover (county bands) and in the report's forecast section. As before, the regressions' standard errors
+  ignore forecast error.
+- **Records and reproduction:** the record carries `sti_2024_forecast_method` and `sti_2024_forecast_models` (settings,
+  and per region x STI the model, the back-test span and every model's RMSE); records without the method key (all
+  reports before today) rebuild as "ols" (`pipeline.index_config_from_record`). The reproduction bundle carries
+  `sti_forecasts_2024.csv` and both templates read it in place of refitting, the D-44 precedent: the forecaster has
+  its own reproduction code. Tests pin the paper-parity fixtures (California v2 vs the R outputs) to "ols"; the NH
+  codegen parity now runs the "ml" path, and a new test covers the "ols" path.
+- **California v2 (exclude, CR2) under "ml":** winners R1 Ridge/EN/LASSO, R2 EN/Ridge/LASSO, R3 EN/Ridge/LASSO,
+  R4 EN/LASSO/EN (chlamydia/gonorrhea/syphilis). The winner beats the naive last-value forecast in 10 of 12 designs
+  (not R2 or R4 gonorrhea). 2008-2024 slopes move by at most 0.044 (R1 HIV diagnoses on syphilis, 0.523 -> 0.567);
+  no 5% verdict changes. The ML syphilis forecasts revert toward the 2019-2022 level (R4 index 0.79 in 2023 -> 1.04
+  in 2024; the OLS gave 0.93), where the OLS mostly restates 2023.
+
+**D-46 (2026-11-23) A-la-carte STI Index reports (Seth: "Add a set of boxes to generate 'a la carte' reports, so that
+if a specific section is all that is wanted, the entire report is not generated at the end.").** The STI Index Report
+tab gets section checkboxes (`reports.INDEX_SECTION_LABELS`: summary, definitions, 2024 forecasts, trends,
+regressions, county scatter, levels, 2024 cross-section, index performance, suppression, limits, map, appendix tables;
+"All sections" / "None" buttons). A section left out is neither computed nor drawn (a one-section CA report builds in
+0.3 s instead of 6 s); the configuration summary and the full configuration record are always in (D-15), the
+mathematical appendix keeps its own checkbox (D-33). The Forecasts report already had sections. `report_sections`
+joins `NOT_HASHED`: like the appendix, sections are presentation, so a PDF, its Report Assets and its reproduction
+code keep one hash whichever sections are ticked; this applies to the forecast report too (its hash previously
+changed with the sections; every hash changes with the 1.4.0 version anyway). CLI: `make_report.py index
+--sections forecast trends`. File names carry the section when one is chosen (`..._forecast.pdf`).
+
+**D-47 (2026-11-23) Population Dashboard with Moran's I by region (Seth: "Build and integrate a panel to visualize
+Moran's I in the Population & EHE tab. Rename that tab to Population Dashboard. Include an option to import STI Index
+results (if one was run), linking the user directly to the state that the index result was run in. Then, within the
+regions the user defined, visualize Moran's I within the state of choice, using the same report as before.").**
+`stif/moran.py`, tab "Moran's I". The import holds the last finished STI Index run of the session (kept in
+`ctx.last_index`, so a state switch that clears the STI Index tab, D-38, does not lose it); "Import STI Index
+results" switches the global state selector to the run's state and sets the scope to its regions. Read "the same
+report" as the same run: its state, regions and names. Statistics are the Forecasts tab's (D-09: global I with 499
+permutations seeded by year and the normal z; LISA by conditional permutation), on log(1 + published rate) of any of
+the five measures or log population of the chosen source; per region, W keeps only pairs inside the region
+(row-standardised there), five counties per group-year. Published values only: 2024 STI forecasts and imputed HIV
+counts are not data. Within a region the index is the rate over a constant and I is scale-invariant, so the panel's
+I holds for the index too (tested). Outputs: I by year per region (outlined points p < 0.05), the selected year's
+table (I, E[I], z, p, counties), a LISA map computed within regions, a cluster count table and a CSV with the
+configuration in every row. Without an import the panel works for the whole state.
+
+**D-48 (2026-11-23) Hang watchdog (Seth: "In the case that a process is hung (for 30 seconds), throw a message
+'Error: Check terminal for any error codes'.").** `stif/watchdog.py`, `HANG_SECONDS = 30`. Hung means no progress,
+not long: a multiply imputed run takes minutes and is healthy. Every long computation calls `watchdog.beat()`
+(imputation draws, each completed panel, each regression design, placebo shuffles, each forecast year of each model,
+Moran's I years, LISA counties, report pages), a no-op outside a job. Three layers: (1) the STI Index, Forecasts,
+specification-comparison and Moran's I runs and every report download are watched jobs; the app polls every 2 s and a
+job with no beat for 30 s puts the message on screen and writes the job, its last step and the worker thread's stack
+to the terminal (withdrawn if it moves again); an exception prints its traceback; (2) a pulse on the event loop with a
+daemon thread dumps every thread's stack if the loop itself is blocked for 30 s; (3) the browser shows the message if
+the session stays busy for 30 s or the connection drops. To make (1) possible, report downloads became async: the PDF,
+Assets and code bundles build in a worker thread (`watchdog.run_in_job`; one build at a time, `pipeline.BUILD_LOCK`,
+because pyplot is not thread-safe). Before, a 10-30 s build ran on the event loop and froze the whole app, which is
+the likely "hang" behind error-11-23-26 (the RuntimeWarning logged there is harmless; see PROGRESS). The STI Index and
+Forecasts status lines now show the current step of a running job.
+
+**D-49 (2026-11-23) County scatter year slider (Seth: "Under the County Scatter regressions tab, add a slider for all
+the years that it displays ... so that only 2020 - 2024 might be displayed ... This will cut down the visual
+noise.").** A range slider over the run's main-sample years (`figures.scatter_fig(res, hiv, years)`); app only, the
+PDF scatter is unchanged. Each point is demeaned within its own region-year, so hiding years does not move the
+others; the black line stays the slope estimated on all years, and the panel ("slope 0.83 (all years)") and caption
+say so. Not drawn: a slope fitted to the shown years only, which would be a different estimator (open question).

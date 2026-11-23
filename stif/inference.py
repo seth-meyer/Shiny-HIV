@@ -19,6 +19,8 @@ import numpy as np
 import pandas as pd
 from scipy import optimize, stats
 
+from . import watchdog
+
 WEBB = np.array([-np.sqrt(1.5), -1.0, -np.sqrt(0.5), np.sqrt(0.5), 1.0, np.sqrt(1.5)])
 MIN_CLUSTERS = 3          # cluster-robust inference needs at least three counties (D-31)
 
@@ -221,6 +223,7 @@ def placebo(panel: pd.DataFrame, reps: int, B: int, rng: np.random.Generator) ->
     Ym = Y.to_numpy()
     p_cr2, p_wcb = [], []
     for _ in range(reps):
+        watchdog.beat()
         long_y = Ym[rng.permutation(len(counties))].ravel(order="F")
         keep = ~np.isnan(long_y) & ~np.isnan(long_x)
         dd = pd.DataFrame({"geography": long_g[keep], "year": long_t[keep], "y": long_y[keep], "x": long_x[keep],
