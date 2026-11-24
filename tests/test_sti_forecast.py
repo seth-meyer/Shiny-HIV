@@ -183,7 +183,7 @@ def test_python_script_reads_the_forecasts_from_the_bundle(nh_ml):
 def test_a_la_carte_sections_build_only_what_is_asked_and_keep_the_hash(nh_ml):
     from stif import pipeline, reports
     full, rf = pipeline.index_pdf(nh_ml, archive=False, appendix=False)
-    assert rf["report_sections"] == list(reports.INDEX_SECTION_LABELS)
+    assert rf["report_sections"] == list(reports.INDEX_DEFAULT_SECTIONS)     # every section but Index OLS (D-50)
     cap = {"pdf": False}
     rec = {**rf, "report_sections": ["forecast"]}
     reports.index_report(nh_ml["res"], nh_ml["pc"], nh_ml["bt"], rec, appendix=False, capture=cap,

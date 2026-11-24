@@ -84,7 +84,7 @@ def _tt_call(df: pd.DataFrame) -> str:
 def build(capture: dict, rec: dict, kind: str) -> tuple[bytes, str]:
     """Zip bytes and file name of the Report Assets for one report (capture = the Builder's log and title block)."""
     log, meta = capture["log"], capture.get("meta", {})
-    tag = "index" if kind == "sti_index" else "forecast"
+    tag = {"sti_index": "index", "sti_index_ols": "index_ols"}.get(kind, "forecast")
     top = f"report_assets_{tag}_{rec['state']}_{rec['config_hash']}"
     files: dict[str, bytes] = {}
     body = []

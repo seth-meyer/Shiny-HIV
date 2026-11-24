@@ -218,3 +218,43 @@ Positive skill means the lagged STI index improves on persistence; the weighted-
 - Penalised coefficients are shrunk and standardised; they describe the forecast, not structural effects. Interactions are on centred log rates.
 - Space-time lags use neighbours' published (or bounded) values; Alaska's retired census areas and island counties have no contiguity neighbours (k-nearest weights avoid this).
 - Connecticut changed geography in 2022: legacy counties carry STIs through 2021, planning regions carry 2022+ STIs and all published HIV rates.
+
+## M9. Index OLS: regional time-series regressions
+
+The Index OLS tab (and the report section of that name) regresses a region's HIV index on regional STI indexes with one observation per year: the regional index $\bar w_{jRt}$ of M5 (the region's unweighted or population-weighted mean of its county indexes), over a chosen window of years $t=a,\ldots,b$ (default every HIV year, 2008-2024; 2024 STI values are forecasts). The models are computed on demand, after the index run. Primary model, one per region R and HIV measure, with G, C and S the gonorrhea, chlamydia and P&S syphilis indexes:
+
+$$
+\bar{w}^{HIV}_{R,t}=\beta_{0,R}+\beta_{G}\,\bar{w}^{G}_{R,t}+\beta_{C}\,\bar{w}^{C}_{R,t}+\beta_{S}\,\bar{w}^{S}_{R,t}+\varepsilon_{R,t}
+$$
+
+$\beta_{0,R}$ is the region's fixed effect: each region has its own regression, so it is that regression's intercept. Ad hoc cross-region tests take one STI *j* at a time and put every assigned region's index of it on the right-hand side, one regression per dependent region *k* (an intercept by default; without one, R² is uncentred and F tests every coefficient):
+
+$$
+\bar{w}^{HIV}_{k,t}=\beta_{0}+\sum_{R}\beta_{R}\,\bar{w}^{j}_{R,t}+\varepsilon_{k,t},\qquad j\in\{G,C,S\}
+$$
+
+Supplemental equations add the region's HIV index a year earlier (its AR(1) behaviour), alone or with one cross interaction: the lagged HIV index times one STI index *j*. Both factors are centred at their sample means (as M3 centres interactions), so $\rho$ is the persistence at the mean STI index and $\beta_j$ the STI effect at the mean lagged HIV index; the fitted values, $\gamma$ and F do not depend on the centring. The lag comes from the full series, so only a window starting in 2008 (the first HIV year) loses its first year:
+
+$$
+\bar{w}^{HIV}_{R,t}=\beta_{0,R}+\sum_{j}\beta_{j}\,\bar{w}^{j}_{R,t}+\rho\,\bar{w}^{HIV}_{R,t-1}+\gamma\,(\bar{w}^{HIV}_{R,t-1}-\bar{h})(\bar{w}^{j}_{R,t}-\bar{z}_{j})+\varepsilon_{R,t}
+$$
+
+Estimation and inference are classical. A year with any missing index is dropped; a regressor with no index in the window (an undefined base, M5) is left out with a note. With *n* years, *p* coefficients and *S* the *k* slopes (every coefficient without an intercept):
+
+$$
+\hat{\beta}=(X'X)^{-1}X'y,\quad \hat{V}=s^{2}(X'X)^{-1},\quad s^{2}=\frac{e'e}{n-p},\quad F=\frac{\hat{\beta}_{S}'\hat{V}_{SS}^{-1}\hat{\beta}_{S}}{k}\sim F_{k,\,n-p}
+$$
+
+$$
+DW=\frac{\sum_{t}(e_{t}-e_{t-1})^{2}}{\sum_{t}e_{t}^{2}},\qquad \mathrm{VIF}_{j}=\left[\mathrm{corr}(Z)^{-1}\right]_{jj}
+$$
+
+Coefficients carry stars at p < 0.10, 0.05 and 0.01. Under multiple imputation (M2) each model is fitted to the regional HIV index of every completed panel (the STI indexes are not imputed, but the lagged HIV index of the supplemental models is); coefficients are pooled by Rubin's rules with the Barnard-Rubin df of M2 ($\nu_{com}=n-p$), and the F-test by the D1 statistic of Li, Raghunathan and Rubin (1991):
+
+$$
+D_{1}=\frac{\bar{Q}'\bar{U}^{-1}\bar{Q}}{k\,(1+r)},\quad r=\frac{(1+1/M)\,\mathrm{tr}(B\bar{U}^{-1})}{k},\quad \nu=\min\left(\nu_{LRR},\ n-p\right)
+$$
+
+$\nu_{LRR}$ is $4+(t-4)[1+(1-2/t)/r]^{2}$ with $t=k(M-1)>4$ (else $t(1+1/k)(1+1/r)^{2}/2$). The cap at the complete-data df keeps a model with nothing imputed (*r* = 0) on its classical $F_{k,\,n-p}$ exactly. R², Durbin-Watson and VIF are averaged over imputations; the figures plot the mean observed index against $\bar{X}\bar{\beta}$.
+
+**Reading the results.** These are associations between regional series over a handful of years. Over 2008-2024 (17 years) the primary model has 13 residual df, the ad hoc tests 12 with four regions, the supplemental models 10-11; a short window leaves few (8 years: 4, 3 and 1-2); the regional STI indexes trend together, so large VIFs make individual coefficients imprecise even when F is large; a Durbin-Watson far from 2 means serially correlated residuals, under which classical standard errors are too small. 2024 STI values are forecasts (M5).

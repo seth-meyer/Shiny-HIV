@@ -14,6 +14,8 @@ Display kinds (all print "—" for a missing value unless said otherwise):
     ("count", val, k, n, d)               "val" when k == n, else "val (k of n)"
     ("pair", a, b, d)                     "a / b"
     ("range", lo, hi)                     integers: "lo" or "lo-hi"
+    ("coefse", est, se, p, d)             "est*** (se)": stars for p < 0.01 / 0.05 / 0.10; "est" without se (D-50)
+    ("ftest", F, df1, df2, d)             "F (df1, df2)": df printed as integers, or to 1 decimal when not whole
 A LongTable is the long form of a table whose cells differ row by row (the forecast report's model comparison): one
 row per (row keys, column) with value, lo, hi, a per-cell format and optional text, widened for printing.
 
@@ -84,6 +86,32 @@ def fmt_range(lo, hi) -> str:
     return str(int(lo)) if _missing(hi) or int(lo) == int(hi) else f"{int(lo)}-{int(hi)}"
 
 
+def stars(p) -> str:
+    if _missing(p):
+        return ""
+    return "***" if p < 0.01 else "**" if p < 0.05 else "*" if p < 0.10 else ""
+
+
+def fmt_coefse(est, se, p, d: int = 3) -> str:
+    if _missing(est):
+        return DASH
+    if _missing(se):
+        return f"{est:.{d}f}"
+    return f"{est:.{d}f}{stars(p)} ({se:.{d}f})"
+
+
+def _df(v) -> str:
+    return str(int(round(v))) if abs(v - round(v)) < 1e-9 else f"{v:.1f}"
+
+
+def fmt_ftest(F, df1, df2, d: int = 2) -> str:
+    if _missing(F):
+        return DASH
+    if _missing(df1) or _missing(df2) or math.isinf(df2):
+        return f"{F:.{d}f}"
+    return f"{F:.{d}f} ({_df(df1)}, {_df(df2)})"
+
+
 def long_cell(fmt: str, value, lo, hi, text) -> str:
     """One cell of a LongTable. fmt: f1, f3, pct0, int, g3, coef, interval1, text, blank."""
     if fmt == "blank":
@@ -114,10 +142,34 @@ def _comma(v, d: int) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+# Table numbers carry 15 significant digits (D-51). A mean of rates published to one decimal can sit exactly on a
+# rounding tie (122.95), and floating-point summation puts it a hair to one side (122.94999999999999); a 17-digit CSV
+# string of that value is then read differently by R where `long double` is `double` (Apple Silicon: R_strtod
+# accumulates the digits in long double, and 17 digits exceed 2^53), so R printed 123.0 where the PDF printed 122.9.
+# At 15 significant digits every decimal string round-trips through a double, R parses it exactly on every platform,
+# and the PDF, the CSV and R format the same number. 15 digits is far beyond any printed precision.
+SIG_DIGITS = 15
+
+
+def clean(df: pd.DataFrame) -> pd.DataFrame:
+    """Float columns rounded to SIG_DIGITS significant digits (missing and infinite values kept)."""
+    out = df.copy()
+    for c in out.columns:
+        if pd.api.types.is_float_dtype(out[c]):
+            v = out[c].to_numpy(dtype=float, copy=True)
+            ok = np.isfinite(v)
+            v[ok] = [float(f"{x:.{SIG_DIGITS}g}") for x in v[ok]]
+            out[c] = v
+    return out
+
+
 @dataclass
 class NumTable:
     data: pd.DataFrame
     cols: list[tuple]
+
+    def __post_init__(self):
+        self.data = clean(self.data)
 
     @classmethod
     def auto(cls, df: pd.DataFrame) -> "NumTable":
@@ -148,6 +200,10 @@ class NumTable:
                 out[name] = [fmt_pair(x, y, a[2]) for x, y in zip(d[a[0]], d[a[1]])]
             elif kind == "range":
                 out[name] = [fmt_range(x, y) for x, y in zip(d[a[0]], d[a[1]])]
+            elif kind == "coefse":
+                out[name] = [fmt_coefse(e, s, p, a[3]) for e, s, p in zip(d[a[0]], d[a[1]], d[a[2]])]
+            elif kind == "ftest":
+                out[name] = [fmt_ftest(f, x, y, a[3]) for f, x, y in zip(d[a[0]], d[a[1]], d[a[2]])]
             else:
                 raise ValueError(kind)
         return pd.DataFrame(out, columns=[c[0] for c in self.cols])
@@ -174,6 +230,10 @@ class NumTable:
                 e = f"stif_pair({col(a[0])}, {col(a[1])}, {a[2]})"
             elif kind == "range":
                 e = f"stif_range({col(a[0])}, {col(a[1])})"
+            elif kind == "coefse":
+                e = f"stif_coefse({col(a[0])}, {col(a[1])}, {col(a[2])}, {a[3]})"
+            elif kind == "ftest":
+                e = f"stif_ftest({col(a[0])}, {col(a[1])}, {col(a[2])}, {a[3]})"
             parts.append(f"  {q(name)} = {e}")
         lines.append(",\n".join(parts) + ",\n  check.names = FALSE, stringsAsFactors = FALSE)")
         return "\n".join(lines)
@@ -185,6 +245,9 @@ class LongTable:
     keys: list[str]
     column: str = "column"
     order: list[str] = field(default_factory=list)   # printed column order (after the keys)
+
+    def __post_init__(self):
+        self.data = clean(self.data)
 
     def display(self) -> pd.DataFrame:
         d = self.data
@@ -256,6 +319,24 @@ stif_pair <- function(a, b, d = 2) paste0(.num(a, d), " / ", .num(b, d))
 stif_range <- function(lo, hi) {
   out <- ifelse(is.na(hi) | lo == hi, as.character(lo), paste0(lo, "-", hi))
   out[is.na(lo)] <- DASH
+  out
+}
+
+stif_stars <- function(p) ifelse(is.na(p), "", ifelse(p < 0.01, "***", ifelse(p < 0.05, "**",
+                                                                    ifelse(p < 0.10, "*", ""))))
+
+stif_coefse <- function(est, se, p, d = 3) {
+  out <- ifelse(is.na(se), .num(est, d), paste0(.num(est, d), stif_stars(p), " (", .num(se, d), ")"))
+  out[is.na(est)] <- DASH
+  out
+}
+
+.stif_df <- function(v) ifelse(abs(v - round(v)) < 1e-9, sprintf("%d", as.integer(round(v))), sprintf("%.1f", v))
+
+stif_ftest <- function(f, df1, df2, d = 2) {
+  out <- ifelse(is.na(df1) | is.na(df2) | is.infinite(df2), .num(f, d),
+                paste0(.num(f, d), " (", .stif_df(df1), ", ", .stif_df(df2), ")"))
+  out[is.na(f)] <- DASH
   out
 }
 

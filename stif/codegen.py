@@ -121,7 +121,9 @@ def data_md5(kind: str) -> dict[str, str]:
 # ---------------------------------------------------------------------------------------------------------------------
 # Configurations
 # ---------------------------------------------------------------------------------------------------------------------
-def index_config(run: dict, rec: dict) -> dict:
+def index_config(run: dict, rec: dict, ols=None) -> dict:
+    """The CONFIG block of an index script. `ols` (index_ols.OLSConfig) adds the Index OLS models (D-50); the script
+    then also writes index_ols_fits.csv, index_ols_coefs.csv, index_ols_points.csv and their figures."""
     cfg = run["cfg"]
     return {"report_type": "sti_index", "config_hash": rec["config_hash"], "app_version": APP_VERSION,
             "state": cfg.state, "state_name": STATE_NAMES.get(cfg.state, cfg.state),
@@ -135,7 +137,8 @@ def index_config(run: dict, rec: dict) -> dict:
             "mi_imputations": cfg.mi_imputations, "mi_predictive": MI_PREDICTIVE,
             # 2024 STI values: "ml" reads sti_forecasts_2024.csv (the app's forecasts by region, D-45); "ols" refits
             # the pooled OLS of D-25
-            "sti_forecast": cfg.sti_forecast}
+            "sti_forecast": cfg.sti_forecast,
+            "index_ols": ols.as_record() if ols is not None else None}
 
 
 def index_extras(run: dict) -> dict[str, str]:
@@ -247,7 +250,10 @@ AGREE = {
         "an input (sti_forecasts_2024.csv: each county's 2024 value, its 95% interval, its region and the model that "
         "made it); both scripts read them in place of refitting, so everything downstream agrees as above. To check "
         "the forecasts themselves, build the Forecasts tab's reproduction code for that STI with the region's counties "
-        "as the pool."),
+        "as the pool.\n"
+        "- Index OLS (when the bundle was built from the Index OLS tab, D-50): the regional time-series regressions, "
+        "their F-tests, Durbin-Watson and VIF agree exactly in Python and to rounding in R, in exclude mode; under "
+        "multiple imputation the Python script pools them exactly (Rubin's rules, D1), the R script stops as above."),
     "ml_forecast": (
         "- Python: every forecast, interval, penalty and coefficient (scikit-learn with the app's settings and the "
         "app's year folds written out explicitly).\n"
@@ -287,8 +293,8 @@ def bundle(config: dict, record: dict, langs: list[str], extras: dict[str, str] 
     return buf.getvalue(), f"{top}.zip"
 
 
-def index_bundle(run: dict, record: dict, langs: list[str]) -> tuple[bytes, str]:
-    return bundle(index_config(run, record), record, langs, index_extras(run))
+def index_bundle(run: dict, record: dict, langs: list[str], ols=None) -> tuple[bytes, str]:
+    return bundle(index_config(run, record, ols), record, langs, index_extras(run))
 
 
 def forecast_bundle(ctx: dict, record: dict, langs: list[str]) -> tuple[bytes, str]:

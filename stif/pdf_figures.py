@@ -505,3 +505,43 @@ def spec_bars(tab: pd.DataFrame, title: str) -> bytes:
     ax.set_xlabel("Back-test RMSE, log scale (lower is better)")
     ax.set_title(title, loc="left")
     return _png(fig)
+
+
+# =====================================================================================================================
+# Index OLS (D-50)
+# =====================================================================================================================
+def index_ols(ols_res: dict, family: str, hiv: str, option: str = "") -> bytes:
+    """The app's Index OLS figure (figures.index_ols_fig) for the PDF: one panel per region, stacked, observed HIV
+    index against the fitted X'β̂, y = x line, point diameter proportional to the region's population that year,
+    year as a subscript."""
+    from .index_ols import figure_points, panel_title
+    regions = ols_res["regions"]
+    pts = figure_points(ols_res, family, hiv, option)
+    n = max(len(regions), 1)
+    fig, axes = plt.subplots(n, 1, figsize=(5.6, 2.15 * n), squeeze=False)
+    pmax = float(pts["population"].max()) if len(pts) and pts["population"].notna().any() else 1.0
+    for i, r in enumerate(regions):
+        ax = axes[i, 0]
+        ax.set_title(panel_title(ols_res, family, hiv, option, r), loc="left", fontsize=7.5)
+        d = pts[pts["region"] == r]
+        if d.empty:
+            ax.text(0.5, 0.5, "no estimate", transform=ax.transAxes, ha="center", va="center", color=INK_SOFT)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            continue
+        lo = float(min(d["y"].min(), d["yhat"].min()))
+        hi = float(max(d["y"].max(), d["yhat"].max()))
+        pad = 0.06 * (hi - lo or 1.0)
+        ax.plot([lo - pad, hi + pad], [lo - pad, hi + pad], color="#9a9992", lw=0.8, zorder=1)
+        diam = np.clip(15 * d["population"].to_numpy(float) / pmax, 3, None)
+        ax.scatter(d["yhat"], d["y"], s=diam ** 2, color=REGION_COLORS[r], alpha=0.75, edgecolors="white",
+                   linewidths=0.5, zorder=2)
+        for t, x, y in zip(d["year"], d["yhat"], d["y"]):
+            ax.annotate(str(int(t)), (x, y), xytext=(3, -3), textcoords="offset points", fontsize=5.2,
+                        color=INK_SOFT, ha="left", va="top")
+        ax.set_xlim(lo - 2 * pad, hi + 2 * pad)
+        ax.set_ylim(lo - 2 * pad, hi + 2 * pad)
+        ax.set_ylabel(f"{LABEL[hiv]} index", fontsize=7)
+    axes[-1, 0].set_xlabel("Fitted index X′β̂", fontsize=7)
+    fig.tight_layout(h_pad=1.0)
+    return _png(fig)

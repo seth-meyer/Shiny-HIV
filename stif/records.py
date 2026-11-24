@@ -48,11 +48,35 @@ def weighting_block(index_cfg, notes=()) -> dict:
             "notes": list(notes)}
 
 
-def index_record(res: dict, pc) -> dict:
+def index_ols_block(ols_cfg, cfg) -> dict:
+    """What the record says about the Index OLS models (D-50): settings and specifications only, so the block (and the
+    hash) depends on the configuration, never on results."""
+    from .index_ols import DYNAMIC_OPTIONS
+    o = ols_cfg.normalised()
+    return {"years": list(o.years),
+            "unit": "regional index series w_bar(j,R,t), one observation per year",
+            "primary": "HIV(R,t) = b0(R) + bG G(R,t) + bC C(R,t) + bS S(R,t) + e, per region and HIV measure; b0(R) is "
+                       "the region's intercept (fixed effect)",
+            "cross_stis": list(o.cross),
+            "cross": ("HIV(k,t) = " + ("b0 + " if o.cross_intercept else "") + "sum_R bR STI(R,t) + e, per dependent "
+                      "region k and STI" if o.cross else "not run"),
+            "cross_intercept": o.cross_intercept if o.cross else None,
+            "dynamic": [DYNAMIC_OPTIONS[d] for d in o.dynamic],
+            "dynamic_interactions": "centred at the sample means; lag read from the full series" if o.dynamic else None,
+            "estimator": "OLS; classical SE (s2 (X'X)^-1, df n - p); F of the slopes; Durbin-Watson; largest centred VIF",
+            **({"imputation_pooling": "Rubin's rules (Barnard-Rubin df, nu_com = n - p); F by D1 (Li, Raghunathan and "
+                                      "Rubin 1991), denominator df capped at n - p"} if cfg.mode == "impute" else {}),
+            "point_size": "region population by year (sum of county populations, " +
+                          POP_SOURCES.get(cfg.pop_source, cfg.pop_source) + ")"}
+
+
+def index_record(res: dict, pc, ols=None, report_type: str = "sti_index") -> dict:
+    """The STI Index record. `ols` (index_ols.OLSConfig) adds the Index OLS block, only when the report builds that
+    section or is the Index OLS report (`report_type` "sti_index_ols"), so other reports keep their hash (D-50)."""
     cfg = res["cfg"]
     regs, excluded = regional_block(cfg)
     rec = {
-        "report_type": "sti_index",
+        "report_type": report_type,
         "state": cfg.state,
         "counties_summary": f"{sum(len(v) for v in cfg.regions.values())} counties in {len(cfg.regions)} regions; "
                             f"{len(excluded)} not assigned",
@@ -93,6 +117,16 @@ def index_record(res: dict, pc) -> dict:
             "sti_forecast_backtest_years": "last three published STI years",
         },
     }
+    if ols is not None:
+        rec["index_ols"] = index_ols_block(ols, cfg)
+        a, b = ols.normalised().years
+        if report_type == "sti_index_ols":
+            rec["model_specifications"]["summary"] = (
+                "Index OLS: regional HIV index on regional STI indexes, one observation per year"
+                + (f", pooled over {res['mi']['M']} imputations by Rubin's rules" if (res.get("mi") or {}).get("M")
+                   else "") + "; the index run's own regressions are recorded below")
+            rec["evaluation_period"]["summary"] = f"Index OLS years {a}-{b}"
+        rec["evaluation_period"]["index_ols_years"] = [a, b]
     return finalize_record(rec)
 
 

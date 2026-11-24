@@ -238,7 +238,8 @@ def test_report_assets_carry_every_figure_and_table(vt):
 
 
 def test_table_csvs_hold_numbers_not_formatted_text(vt):
-    """Table 2's slope and interval are separate numeric columns at full precision, not '1.81 [-0.31, 3.58]'."""
+    """Table 2's slope and interval are separate numeric columns (15 significant digits, D-51), not
+    '1.81 [-0.31, 3.58]'."""
     import pandas as pd
     from stif import sti_index as si
     t = si.table2_num(vt["res"])
@@ -249,7 +250,9 @@ def test_table_csvs_hold_numbers_not_formatted_text(vt):
     m = m[(m["sample"] == vt["res"]["main_sample"]) & (m["hiv"] == "hiv_prevalence")].iloc[0]
     from stif.config import LABEL
     row = d[(d["HIV measure"] == "HIV prevalence") & d["Region (counties)"].str.startswith(m.region)].iloc[0]
-    assert row[f"{LABEL[m.sti]} slope"] == m.slope                        # round-trips exactly
+    # 15 significant digits (D-51; was the full double, D-37): what R reads exactly on every platform
+    assert row[f"{LABEL[m.sti]} slope"] == float(f"{m.slope:.15g}")
+    assert abs(row[f"{LABEL[m.sti]} slope"] - m.slope) <= 1e-15 * abs(m.slope)
 
 
 def test_r_prints_every_table_exactly_as_the_pdf(vt, tmp_path):
@@ -292,3 +295,28 @@ def test_forecast_comparison_table_is_numbers_too():
     coef = ctx["table"][ctx["table"]["Section"] == "Coefficients (standardized)"]
     fixed = coef[coef["Naive (last value)"] == "1 (fixed)"]["Statistic"].tolist()
     assert fixed == ["HIV t-1"]                       # the naive forecast weights only the own last value
+
+
+def test_table_numbers_parse_exactly_on_every_platform(vt):
+    """D-51: every number a table writes to CSV has at most 15 significant digits, so R reads the same double on every
+    platform (R_strtod accumulates the digits in long double, which is double on Apple Silicon; 17 digits exceed 2^53
+    and were read one ulp off there: R printed 123.0 where the PDF printed 122.9). The tie itself prints by the
+    15-digit value: Vermont R4's 2019 HIV prevalence base, the mean of four rates published to one decimal, is 122.95."""
+    import io
+    import re
+    from stif import records, reports
+    cap = {"pdf": False}
+    rec = records.index_record(vt["res"], vt["pc"])
+    reports.index_report(vt["res"], vt["pc"], vt["bt"], rec, appendix=False, capture=cap)
+    num = re.compile(r"^-?(\d+)(?:\.(\d+))?(?:e[-+]?\d+)?$", re.I)
+    for el in (e for e in cap["log"] if e["kind"] == "table"):
+        buf = io.StringIO()
+        el["num"].data.to_csv(buf, index=False)
+        for cell in buf.getvalue().replace("\n", ",").split(","):
+            m = num.match(cell.strip())
+            if m:
+                digits = (m.group(1) + (m.group(2) or "")).lstrip("0")
+                assert len(digits) <= 15, (el["caption"], cell)
+    t1 = next(e for e in cap["log"] if e["kind"] == "table" and "base rates" in e["caption"].lower())
+    row = t1["num"].display().set_index("Region").loc["R4 (4)"]
+    assert row["HIV prevalence"] == "123.0"

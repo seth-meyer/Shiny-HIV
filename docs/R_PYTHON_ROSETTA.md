@@ -113,3 +113,20 @@ Each row: what the Python in this project does, and the R you would write for th
 | Work off the event loop | `await asyncio.to_thread(fn)` inside an `async def` download | `promises::future_promise(fn())` in `downloadHandler` |
 | Progress heartbeat / hang check (D-48) | `watchdog.beat(step)`; `watchdog.stalled(session, 30)`; `sys._current_frames()` for the stack | write a heartbeat file from the future; `later::later()` polls its mtime; `sys.calls()` |
 | Context carried into a thread | `contextvars.ContextVar` (copied by `asyncio.to_thread`) | `future::future(globals = list(job = job))` |
+
+## v1.5 (2026-11-24): Index OLS (D-50)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Regional series as a lookup | `index_ols.series_store(ri)`: `{(region, measure): Series by year}` | `split(ri$w_bar, list(ri$region, ri$disease))` or `tidyr::pivot_wider` |
+| Model frame for a window | `design_frame(...)`: `reindex(years)`, drop empty regressors, `dropna()` | `subset(df, year %in% a:b)`; `na.omit()` |
+| Lag from the full series | `series.reindex(years - 1)` | `dplyr::lag(hiv)` before filtering the window |
+| Centred interaction | `(h - h.mean()) * (z - z.mean())` | `I((h - mean(h)) * (z - mean(z)))` in the formula |
+| OLS, SE, t, p | `np.linalg.solve(X'X, X'y)`, `s2 * inv(X'X)`, `stats.t.sf` | `summary(lm(y ~ g + c + s))$coefficients` |
+| F of the slopes | `b_S' inv(V_SS) b_S / k`, `stats.f.sf(F, k, n - p)` | `summary(fit)$fstatistic`; `car::linearHypothesis` |
+| Durbin-Watson | `sum(diff(e)**2) / sum(e**2)` | `lmtest::dwtest(fit)$statistic` |
+| Max VIF | `max(diag(inv(np.corrcoef(Z, rowvar=False))))` | `max(car::vif(fit))` |
+| Pool over imputations | `imputation.rubin(Q, U, n - p)`; `index_ols.d1_test(Q, U, n - p)` | `mice::pool(fits)`; `mice::D1(fit, null_fit)` (no df cap) |
+| Stars in a table cell | `tables.fmt_coefse(est, se, p)` | `stif_coefse(est, se, p)` in `tables/_stif_tables.R`; or `modelsummary(stars = c("*" = .1, "**" = .05, "***" = .01))` |
+| Table to LaTeX / Markdown / PNG | `index_ols.export_latex / export_markdown / export_png` | `tinytable::save_tt(tt(out), "t.tex")`; `knitr::kable(out, "pipe")`; `save_tt(..., "t.png")` |
+| Point diameter ∝ population | plotly `marker.sizemode="diameter"`; matplotlib `s = d**2` | `scale_radius(limits = c(0, max(pop)))` |

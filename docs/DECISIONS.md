@@ -446,3 +446,73 @@ noise.").** A range slider over the run's main-sample years (`figures.scatter_fi
 PDF scatter is unchanged. Each point is demeaned within its own region-year, so hiding years does not move the
 others; the black line stays the slope estimated on all years, and the panel ("slope 0.83 (all years)") and caption
 say so. Not drawn: a slope fitted to the shown years only, which would be a different estimator (open question).
+
+**D-50 (2026-11-24) Index OLS: regional time-series regressions on demand (Seth: "go under STI Index and add a new
+tab in between Regressions and Levels & Map ... titled 'Index OLS' ... HIV_index_R1 = β0_R1 + β1 G_index_R1 + β2
+C_index_R1 + β3 S_index_R1 + ε_R1 ... calculated on-demand ... include OLS regression options for HIV_index_R1 = β1
+G_index_R1 + ... + β4 G_index_R4 ... Output four graphs ... stacked vertically of the form Y = X'β + ε ... Generate a
+separate report from this page ... and incorporate this report into the main parent report. Include tick boxes to
+determine whether to include ad hoc tests"; later: "Add, in supplemental equations section: primary regression +
+HIV_index_t-1 * 1,G,S,C options, reporting AR(1) behavior").** `stif/index_ols.py`; Methods M9. Seth confirmed the
+readings below on 2026-11-24 except where noted.
+- **Unit:** the regional index series w̄_{jRt} of the run (one observation per region-year; the run's weighting
+  decides the mean), not the county panel. OLS over the years, unweighted across years.
+- **Primary (own):** HIV_{R,t} on the region's G, C and S indexes, per region and HIV measure. β0,R, the "region fixed
+  effect", is each regression's intercept (separate regressions per region make them the same thing).
+- **Ad hoc (cross):** HIV_{k,t} on every assigned region's index of one STI, per dependent region k. The request's
+  equation has no intercept; it is kept by default (without one R² is uncentred and F only rejects "the index is
+  zero", which an index near 1 never is) and a switch drops it.
+- **Supplemental (dynamic):** the primary model plus ρ HIV_{R,t-1} (AR(1)), alone or with one cross interaction
+  (HIV_{t-1} − mean)(STI_j − mean). Both factors centred at the sample means (the D-06 convention), so ρ is the
+  persistence at the mean STI index and β_j the effect at the mean lagged HIV index; fit, γ and F do not move (tested).
+  The lag comes from the full series. An own interaction (HIV_{t-1}²) was proposed and declined by Seth.
+- **Years:** a slider over 2008-2024, default the full range (Seth: 2008-2015 in the request was an example only).
+  2024 STI values are the run's forecasts and are flagged in every table note.
+- **Inference:** classical OLS (t on n − p df), stars at 0.10 / 0.05 / 0.01, F of the slopes, Durbin-Watson and the
+  largest centred VIF. Under multiple imputation (D-44) each model is fitted to every completed panel's regional HIV
+  index (`res["mi"]["region_hiv"]`, now stored by `compute_mi`), coefficients pooled by Rubin's rules with the D-44
+  Barnard-Rubin df (ν_com = n − p) and F by D1 (Li, Raghunathan and Rubin 1991) with its denominator df capped at
+  n − p, so a model with nothing imputed keeps its classical test exactly (tested; HIV prevalence in NH shows it).
+- **Figures:** four panels stacked R1 to R4 in the region colours; x the fitted X'β̂, y the observed HIV index, the
+  y = x line; point diameter proportional to the region's population that year (the run's population source,
+  nearest year where it has none; one scale across panels); year labels as subscripts. Ad hoc: the same, one figure
+  per STI. Supplemental: tables only (the request asked for its AR(1) behaviour, reported in the tables).
+- **Tables:** one row per region, coefficients as "est*** (se)" (new NumTable kinds `coefse` and `ftest`, with R
+  twins in `R_HELPERS`), then N, R², adjusted R², F (df), p(F), DW, max VIF (and max λ under imputation). The tab
+  exports any table as Markdown, LaTeX (booktabs, stars as superscripts), PNG, or copies Markdown / LaTeX to the
+  clipboard (from an off-screen textarea inside the click, so Safari allows it).
+- **On demand:** nothing is computed by Compute index; "Run Index OLS" computes the tab's choices in under a second
+  (a few seconds over 50 imputations).
+- **Reports:** a standalone Index OLS report (`pipeline.index_ols_pdf`, report type `sti_index_ols`, its own hash;
+  Report Assets and reproduction code too) and a new section "index_ols" of the STI Index report. Tick boxes on the
+  tab choose whether and which ad hoc tests and supplemental equations the reports carry. **Amends D-46:** the
+  Index OLS settings are configuration (they change its numbers), so the record carries an `index_ols` block, and the
+  hash includes it, only when the section is built or the report is the Index OLS report. The section is off by
+  default (app and CLI), so a default report, and every configuration hash cited so far, is unchanged (tested:
+  a report without the section has the same hash as before this change).
+- **Reproduction (rule 8):** both index templates gain section 4c; `codegen.index_config(..., ols)` writes the
+  settings into CONFIG. Python reproduces the app exactly in exclude and imputation modes; R agrees to rounding in
+  exclude mode (largest relative difference about 6e-8, in the most collinear designs; R 4.3 in the cloud) and, like
+  the rest of the R template, has no imputation path.
+- **Reading:** associations between regional series over a few years. With the full window the primary model has
+  about 13 residual df, the ad hoc 12, the supplemental 10-11; a short window leaves few, and the tables warn at
+  df ≤ 2. The regional STI indexes trend together (California 2008-2024: max VIF 10-26 for the primary models, 162 for
+  the gonorrhea ad hoc test), so single coefficients are imprecise even when F is large; DW far from 2 means classical
+  SEs are too small.
+
+**D-51 (2026-11-24) Table numbers carry 15 significant digits (fixes the open R/PDF cell from 2026-11-20; amends
+D-37's "full precision").** Seth's suite on the Mac: `test_r_prints_every_table_exactly_as_the_pdf` failed on Vermont
+Table 1, R4 HIV prevalence base: R printed `123.0`, the PDF `122.9`. Cause: the base is the mean of four rates
+published to one decimal, so its true value is the tie 122.95; floating-point summation gave 122.94999999999999 (PDF:
+122.9) and the CSV carried those 17 digits. R reads decimals by accumulating the digits in `long double`
+(`R_strtod5`, src/main/util.c) and dividing by an exact power of ten; on Apple Silicon `long double` is `double`, and
+a 17-digit mantissa exceeds 2^53, so the read was one ulp high (123.0). On x86 Linux (80-bit long double) it is exact,
+which is why the test passed in the cloud. Fix (`tables.clean`): a NumTable or LongTable, and every table the report
+Builder prints, rounds its float columns to 15 significant digits when it is made. Every 15-digit decimal round-trips
+through a double and R accumulates it exactly, so the PDF, the CSV and R format one number on every platform; it also
+removes summation noise at a tie, so such a cell now prints as the true decimal value's nearest double does (VT:
+122.95 -> 123.0, 84.45 -> 84.5, 1.75 -> 1.8). Checked: no printed cell changes in any table of the California
+reports (paper v2 configuration in exclude mode with the pooled OLS, and the app default under imputation); hashes are
+unaffected (presentation only). Results, the reproduction scripts and their CSVs are unchanged. New test
+`test_table_numbers_parse_exactly_on_every_platform` checks the 15-digit bound on every table CSV, so it would have
+failed on Linux too.

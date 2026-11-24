@@ -3,6 +3,11 @@
     uv run python scripts/make_report.py index --state TX --base-year 2019 --weighted
     uv run python scripts/make_report.py forecast --state WI --target hiv_diagnoses --interactions own_x_cov \
         --spatial own --models Ridge LASSO --county 55079
+    uv run python scripts/make_report.py index_ols --state CA --ols-years 2008 2024 --ols-cross gonorrhea \
+        --ols-dynamic ar1 syphilis
+
+`index_ols` builds the Index OLS report (regional time-series regressions, D-50) after the index run; the same
+--ols-* options set the Index OLS section of an `index` report when `--sections` includes index_ols.
 
 Every PDF is archived under reports/ with its JSON configuration record, exactly as when built in the app.
 `--code python r` also writes the reproduction-code bundle (standalone scripts in Python and/or R carrying the
@@ -21,16 +26,38 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from stif import index_ols as io                           # noqa: E402
 from stif import pipeline, reports                         # noqa: E402
 from stif import forecast as fc                            # noqa: E402
 from stif.config import (FORECAST_TARGETS, MODELS, POOLS, POP_SOURCES, STIS, SUPPRESSION_MODES,  # noqa: E402
                          WEIGHT_TYPES)
 
 
+def _index_args(ix):
+    ix.add_argument("--base-year", type=int, default=2019)
+    ix.add_argument("--weighted", action="store_true")
+    ix.add_argument("--pop-source", default="atlas_total", choices=list(POP_SOURCES))
+    ix.add_argument("--pop-year", type=int)
+    ix.add_argument("--inference", default="wcb", choices=["wcb", "cr2", "placebo"])
+    ix.add_argument("--draws", type=int, default=9999)
+    ix.add_argument("--no-forecast-2024", action="store_true")
+    ix.add_argument("--sti-forecast", default="ml", choices=["ml", "ols"],
+                    help="2024 STI values: forecaster by region (default, D-45) or the paper's pooled OLS")
+    ix.add_argument("--sections", nargs="*", default=list(reports.INDEX_DEFAULT_SECTIONS),
+                    choices=list(reports.INDEX_SECTION_LABELS), help="build only these sections (a la carte, D-46)")
+    ix.add_argument("--ols-years", nargs=2, type=int, default=list(io.DEFAULT_YEARS), metavar=("FIRST", "LAST"),
+                    help="Index OLS window (default 2008 2024)")
+    ix.add_argument("--ols-cross", nargs="*", default=[], choices=list(io.STI_ORDER),
+                    help="Index OLS ad hoc tests: every region's index of these STIs")
+    ix.add_argument("--ols-no-intercept", action="store_true", help="ad hoc tests without an intercept")
+    ix.add_argument("--ols-dynamic", nargs="*", default=[], choices=list(io.DYNAMIC_OPTIONS),
+                    help="Index OLS supplemental equations: ar1, and AR(1) with a cross interaction")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="kind", required=True)
-    for name in ("index", "forecast"):
+    for name in ("index", "index_ols", "forecast"):
         p = sub.add_parser(name)
         p.add_argument("--state", required=True, help="USPS code, e.g. CA")
         p.add_argument("--mode", default="exclude", choices=list(SUPPRESSION_MODES))
@@ -42,18 +69,8 @@ def main(argv=None) -> int:
         p.add_argument("--no-appendix", action="store_true", help="leave the mathematical appendix out")
         p.add_argument("--assets", type=Path, metavar="DIR",
                        help="also write the Report Assets zip (report.qmd, figures, tables) into DIR")
-    ix = sub.choices["index"]
-    ix.add_argument("--base-year", type=int, default=2019)
-    ix.add_argument("--weighted", action="store_true")
-    ix.add_argument("--pop-source", default="atlas_total", choices=list(POP_SOURCES))
-    ix.add_argument("--pop-year", type=int)
-    ix.add_argument("--inference", default="wcb", choices=["wcb", "cr2", "placebo"])
-    ix.add_argument("--draws", type=int, default=9999)
-    ix.add_argument("--no-forecast-2024", action="store_true")
-    ix.add_argument("--sti-forecast", default="ml", choices=["ml", "ols"],
-                    help="2024 STI values: forecaster by region (default, D-45) or the paper's pooled OLS")
-    ix.add_argument("--sections", nargs="*", default=list(reports.INDEX_SECTION_LABELS),
-                    choices=list(reports.INDEX_SECTION_LABELS), help="build only these sections (a la carte, D-46)")
+    for ix in (sub.choices["index"], sub.choices["index_ols"]):
+        _index_args(ix)
     fp = sub.choices["forecast"]
     fp.add_argument("--target", default="hiv_diagnoses", choices=list(FORECAST_TARGETS))
     fp.add_argument("--models", nargs="+", default=["Ridge"], choices=list(MODELS))
@@ -74,16 +91,24 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     st = a.state.upper()
 
-    if a.kind == "index":
+    if a.kind in ("index", "index_ols"):
+        ols = io.OLSConfig(years=tuple(a.ols_years), cross=tuple(a.ols_cross), cross_intercept=not a.ols_no_intercept,
+                           dynamic=tuple(a.ols_dynamic)).normalised()
         cfg = pipeline.default_index_config(
             st, base_year=a.base_year, weighted=a.weighted, pop_source=a.pop_source, pop_year=a.pop_year,
             mode=a.mode, forecast_2024=not a.no_forecast_2024, inference=a.inference, wcb_draws=a.draws,
             sti_forecast=a.sti_forecast)
         run = pipeline.run_index(cfg)
-        pdf, rec = pipeline.index_pdf(run, author=a.author, appendix=not a.no_appendix, sections=a.sections)
-        assets = (lambda: pipeline.index_assets(run, author=a.author, appendix=not a.no_appendix,
-                                                sections=a.sections))
-        code = (lambda langs: pipeline.index_code(run, langs)) if a.code is not None else None
+        if a.kind == "index_ols":
+            pdf, rec = pipeline.index_ols_pdf(run, ols, author=a.author, appendix=not a.no_appendix)
+            assets = (lambda: pipeline.index_ols_assets(run, ols, author=a.author, appendix=not a.no_appendix))
+            code = (lambda langs: pipeline.index_code(run, langs, ols=ols)) if a.code is not None else None
+        else:
+            pdf, rec = pipeline.index_pdf(run, author=a.author, appendix=not a.no_appendix, sections=a.sections,
+                                          ols=ols)
+            assets = (lambda: pipeline.index_assets(run, author=a.author, appendix=not a.no_appendix,
+                                                    sections=a.sections, ols=ols))
+            code = (lambda langs: pipeline.index_code(run, langs)) if a.code is not None else None
     else:
         covs = tuple(a.covariates) if a.covariates is not None else tuple(c for c in FORECAST_TARGETS
                                                                          if c != a.target)

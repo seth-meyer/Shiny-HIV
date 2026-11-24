@@ -14,6 +14,7 @@ import numpy as np
 
 from . import assets, codegen, data
 from . import forecast as fc
+from . import index_ols as io
 from . import records, reports
 from . import sti_forecast as sf
 from . import sti_index as si
@@ -146,31 +147,82 @@ def _no_overlap_message(cfg: si.IndexConfig, res: dict) -> str:
     return msg + notes.get(cfg.state, "")
 
 
+def _ols_for(run: dict, sections: list[str], ols) -> tuple:
+    """(OLSConfig, Index OLS results) when the report builds the Index OLS section, else (None, None)."""
+    if "index_ols" not in sections:
+        return None, None
+    o = (ols or io.OLSConfig()).normalised()
+    watchdog.beat("Index OLS")
+    return o, io.compute(run["res"], o)
+
+
 def index_pdf(run: dict, author: str = "Seth Meyer", archive: bool = True, appendix: bool = True,
-              sections: list[str] | None = None) -> tuple[bytes, dict]:
+              sections: list[str] | None = None, ols=None) -> tuple[bytes, dict]:
     """The STI Index PDF; `sections` (keys of reports.INDEX_SECTION_LABELS) builds only those sections, a la carte
-    (D-46); None builds them all. The configuration summary and record are always included."""
+    (D-46); None builds the default set (all but Index OLS). `ols` (index_ols.OLSConfig) sets the Index OLS section's
+    models when that section is chosen (default: OLSConfig()). The configuration summary and record are always
+    included."""
     sections = reports.index_sections(sections)
-    rec = {**records.index_record(run["res"], run["pc"]), "math_appendix": bool(appendix),
+    o, ols_res = _ols_for(run, sections, ols)
+    rec = {**records.index_record(run["res"], run["pc"], ols=o), "math_appendix": bool(appendix),
            "report_sections": sections}
     with BUILD_LOCK:
         pdf = reports.index_report(run["res"], run["pc"], run["bt"], rec, author=author, appendix=appendix,
-                                   sections=sections)
+                                   sections=sections, ols_res=ols_res)
     if archive:
         reports.archive(pdf, rec)
     return pdf, rec
 
 
 def index_assets(run: dict, author: str = "Seth Meyer", appendix: bool = True,
-                 archive: bool = True, sections: list[str] | None = None) -> tuple[bytes, str]:
+                 archive: bool = True, sections: list[str] | None = None, ols=None) -> tuple[bytes, str]:
     """Report Assets (stif/assets.py): report.qmd + the PDF's figures and tables, same configuration hash."""
     sections = reports.index_sections(sections)
-    rec = {**records.index_record(run["res"], run["pc"]), "math_appendix": bool(appendix),
+    o, ols_res = _ols_for(run, sections, ols)
+    rec = {**records.index_record(run["res"], run["pc"], ols=o), "math_appendix": bool(appendix),
            "report_sections": sections}
     cap = {"pdf": False}
     with BUILD_LOCK:
         reports.index_report(run["res"], run["pc"], run["bt"], rec, author=author, appendix=appendix, capture=cap,
-                             sections=sections)
+                             sections=sections, ols_res=ols_res)
+        zbytes, name = assets.build(cap, rec, rec["report_type"])
+    if archive:
+        reports.archive_extra(zbytes, rec, "assets")
+    return zbytes, name
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Index OLS (D-50): on demand after an index run; its own report
+# ---------------------------------------------------------------------------------------------------------------------
+def run_index_ols(run: dict, ols) -> dict:
+    """The Index OLS models of a finished index run (fast: closed-form OLS on yearly regional series)."""
+    return io.compute(run["res"], ols)
+
+
+def index_ols_pdf(run: dict, ols, author: str = "Seth Meyer", archive: bool = True,
+                  appendix: bool = True) -> tuple[bytes, dict]:
+    """The Index OLS report: its own record (report type sti_index_ols, the index configuration plus the Index OLS
+    block), so its hash differs from the index report's."""
+    o = ols.normalised()
+    ols_res = io.compute(run["res"], o)
+    rec = {**records.index_record(run["res"], run["pc"], ols=o, report_type="sti_index_ols"),
+           "math_appendix": bool(appendix)}
+    with BUILD_LOCK:
+        pdf = reports.index_ols_report(run["res"], ols_res, rec, author=author, appendix=appendix)
+    if archive:
+        reports.archive(pdf, rec)
+    return pdf, rec
+
+
+def index_ols_assets(run: dict, ols, author: str = "Seth Meyer", appendix: bool = True,
+                     archive: bool = True) -> tuple[bytes, str]:
+    o = ols.normalised()
+    ols_res = io.compute(run["res"], o)
+    rec = {**records.index_record(run["res"], run["pc"], ols=o, report_type="sti_index_ols"),
+           "math_appendix": bool(appendix)}
+    cap = {"pdf": False}
+    with BUILD_LOCK:
+        reports.index_ols_report(run["res"], ols_res, rec, author=author, appendix=appendix, capture=cap)
         zbytes, name = assets.build(cap, rec, rec["report_type"])
     if archive:
         reports.archive_extra(zbytes, rec, "assets")
@@ -190,9 +242,13 @@ def default_index_config(state: str, **overrides) -> si.IndexConfig:
 # ---------------------------------------------------------------------------------------------------------------------
 # Reproduction code (stif/codegen.py): the same record, so the bundle carries the PDF's configuration hash
 # ---------------------------------------------------------------------------------------------------------------------
-def index_code(run: dict, langs: list[str], archive: bool = True) -> tuple[bytes, str]:
-    rec = records.index_record(run["res"], run["pc"])
-    zbytes, name = codegen.index_bundle(run, rec, langs)
+def index_code(run: dict, langs: list[str], archive: bool = True, ols=None) -> tuple[bytes, str]:
+    """Reproduction code for the index report; with `ols` (index_ols.OLSConfig) the scripts also rebuild the Index OLS
+    models and the record carries their block (the Index OLS report's own code, D-50)."""
+    o = ols.normalised() if ols is not None else None
+    rec = records.index_record(run["res"], run["pc"], ols=o,
+                               report_type="sti_index_ols" if o is not None else "sti_index")
+    zbytes, name = codegen.index_bundle(run, rec, langs, ols=o)
     if archive:
         reports.archive_code(zbytes, rec)
     return zbytes, name

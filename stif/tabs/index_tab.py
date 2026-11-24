@@ -17,6 +17,7 @@ from htmltools import TagList
 from shiny import module, reactive, render, req, ui
 
 from .. import codegen, data, figures, pipeline, reports, watchdog
+from .. import index_ols as io
 from .. import sti_forecast as sf
 from .. import sti_index as si
 from ..config import (DEFAULT_BASE_YEAR, DEFAULT_STI_FORECAST, LABEL, POP_SOURCES, REGION_COLORS, REGION_RAMPS,
@@ -29,6 +30,73 @@ INFERENCE = {"WCB": "Wild cluster bootstrap (WCB)", "CR2": "CR2, Satterthwaite d
              "placebo": "Choose by placebo test (slower)"}
 MAP_MEASURES = {"hiv_prevalence": "HIV prevalence", "hiv_diagnoses": "HIV diagnoses", "chlamydia": "Chlamydia",
                 "gonorrhea": "Gonorrhea", "syphilis": "Syphilis (P&S)"}
+OLS_STI_CHOICES = {"gonorrhea": "G: gonorrhea", "chlamydia": "C: chlamydia", "syphilis": "S: P&S syphilis"}
+
+# Copy-to-clipboard for the Index OLS table export (D-50). The text sits in an off-screen textarea rendered with the
+# table, so the copy runs inside the click itself (Safari refuses clipboard writes that arrive later over the socket).
+COPY_JS = """
+function stifCopy(id, btn) {
+  var t = document.getElementById(id); if (!t) return;
+  var done = function () { var o = btn.innerText; btn.innerText = 'Copied'; setTimeout(function () { btn.innerText = o; }, 1500); };
+  var fallback = function () { t.select(); document.execCommand('copy'); done(); };
+  if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(t.value).then(done, fallback); }
+  else { fallback(); }
+}
+"""
+
+
+def index_ols_panel():
+    """The Index OLS sub-tab (D-50): regional time-series regressions, computed on demand after an index run."""
+    return ui.nav_panel(
+        "Index OLS", ui.tags.script(COPY_JS), ui.output_ui("status_ols"),
+        md_caption("Each region's HIV index regressed on regional STI indexes, **one observation per year** (the "
+                   "regional index series of this run), by OLS. The primary model uses the region's own gonorrhea, "
+                   "chlamydia and syphilis indexes with the region's intercept (its fixed effect); the ad hoc tests put "
+                   "every region's index of one STI on the right; the supplemental equations add the HIV index's AR(1) "
+                   "term, alone or with one cross interaction. Computed on demand: press **Run Index OLS**."),
+        ui.layout_columns(
+            ui.div(ui.input_slider("ols_years", "Years", min=2008, max=2024, value=io.DEFAULT_YEARS, step=1, sep=""),
+                   ui.div("2024 STI values are the run's forecasts. A model needs more years than coefficients.",
+                          class_="stif-help")),
+            ui.div(ui.input_checkbox_group("ols_cross", "Ad hoc: HIV(R) on every region's", OLS_STI_CHOICES),
+                   ui.input_switch("ols_cross_int", "Intercept in the ad hoc tests", value=True)),
+            ui.div(ui.input_checkbox_group("ols_dyn", "Supplemental equations", io.DYNAMIC_OPTIONS)),
+            col_widths=(4, 4, 4)),
+        ui.div(ui.input_action_button("ols_run", "Run Index OLS", class_="btn-primary btn-sm me-3"),
+               ui.input_radio_buttons("ols_hiv", None, {"hiv_prevalence": "HIV prevalence",
+                                                        "hiv_diagnoses": "HIV diagnoses"}, inline=True),
+               class_="d-flex align-items-center gap-2 flex-wrap"),
+        ui.output_ui("ols_note"),
+        ui.navset_pill(
+            ui.nav_panel("Primary: own indexes", output_plotly("ols_own_fig"), ui.output_ui("ols_own_table")),
+            ui.nav_panel("Ad hoc: cross-region",
+                         *[ui.div(ui.output_ui(f"ols_cross_head_{s}"), output_plotly(f"ols_cross_fig_{s}"),
+                                  ui.output_ui(f"ols_cross_table_{s}")) for s in io.STI_ORDER]),
+            ui.nav_panel("Supplemental: AR(1)", ui.output_ui("ols_dyn_tables")),
+            id="ols_view"),
+        ui.hr(),
+        ui.h6("Export a table"),
+        ui.layout_columns(ui.input_select("ols_table", None, {}), ui.output_ui("ols_export"), col_widths=(5, 7)),
+        ui.hr(),
+        ui.h6("Index OLS report"),
+        md_caption("A PDF of its own (configuration summary, region map, the models below, configuration record, "
+                   "Methods M9), built from the last **Run Index OLS**. The same section can go into the main STI "
+                   "Index report: tick *Index OLS* among its sections on the Report tab; it uses these choices."),
+        ui.layout_columns(
+            ui.div(ui.input_checkbox("ols_rep_cross", "Include ad hoc tests", value=True),
+                   ui.panel_conditional("input.ols_rep_cross",
+                                        ui.input_checkbox_group("ols_rep_cross_which", None, OLS_STI_CHOICES))),
+            ui.div(ui.input_checkbox("ols_rep_dyn", "Include supplemental equations", value=True),
+                   ui.panel_conditional("input.ols_rep_dyn",
+                                        ui.input_checkbox_group("ols_rep_dyn_which", None, io.DYNAMIC_OPTIONS))),
+            ui.div(ui.input_checkbox("ols_rep_appendix", "Include the mathematical appendix", value=True)),
+            col_widths=(4, 5, 3)),
+        ui.div(ui.download_button("ols_report", "Build Index OLS PDF", class_="btn-primary"),
+               ui.download_button("ols_assets", "Report Assets (.zip)"),
+               ui.download_button("ols_code", "Reproduction code (.zip)"),
+               class_="d-flex gap-2 flex-wrap"),
+        ui.output_ui("ols_report_note"),
+        value="index_ols")
 
 
 @module.ui
@@ -89,6 +157,7 @@ def panel_ui():
                 ui.panel_conditional("input.reg_view === 'scatter'", output_plotly("scatter"),
                                      ui.output_ui("scatter_note")),
                 ui.output_data_frame("table2"), ui.output_ui("method_note"), ui.output_ui("robust")),
+            index_ols_panel(),
             ui.nav_panel("Levels & map", ui.output_ui("status3"), ui.output_ui("table3"),
                          ui.layout_columns(ui.input_select("map_measure", "Measure", MAP_MEASURES),
                                            ui.input_slider("map_year", "Year", min=2008, max=2024, value=2023, sep="",
@@ -114,7 +183,7 @@ def panel_ui():
                                     "configuration record are always included; the hash does not depend on the "
                                     "sections."),
                          ui.input_checkbox_group("sections", None, reports.INDEX_SECTION_LABELS,
-                                                 selected=list(reports.INDEX_SECTION_LABELS)),
+                                                 selected=list(reports.INDEX_DEFAULT_SECTIONS)),
                          ui.div(ui.input_action_button("sec_all", "All sections",
                                                        class_="btn-sm btn-outline-secondary me-1"),
                                 ui.input_action_button("sec_none", "None", class_="btn-sm btn-outline-secondary"),
@@ -696,6 +765,239 @@ def panel_server(input, output, session, ctx):
                      "rmse_model": "RMSE model", "rmse_naive": "RMSE naive", "skill": "Skill"})
         return ui.div(html_table(t, digits=3), class_="stif-scroll")
 
+    # ---- Index OLS (D-50): on demand, after a run -------------------------------------------------------------------
+    ols_state = reactive.value(None)          # {"run": the index run, "cfg": OLSConfig, "res": index_ols.compute(...)}
+
+    def ols_cfg_now() -> io.OLSConfig:
+        yrs = input.ols_years() or io.DEFAULT_YEARS
+        return io.OLSConfig(years=(int(yrs[0]), int(yrs[1])), cross=tuple(input.ols_cross() or ()),
+                            cross_intercept=bool(input.ols_cross_int()),
+                            dynamic=tuple(input.ols_dyn() or ())).normalised()
+
+    def report_ocfg() -> io.OLSConfig:
+        """What the reports use: the tab's years and intercept, and the ad hoc / supplemental models ticked under
+        'Index OLS report' (tick boxes on demand)."""
+        o = ols_cfg_now()
+        cross = tuple(input.ols_rep_cross_which() or ()) if input.ols_rep_cross() else ()
+        dyn = tuple(input.ols_rep_dyn_which() or ()) if input.ols_rep_dyn() else ()
+        return io.OLSConfig(years=o.years, cross=cross, cross_intercept=o.cross_intercept, dynamic=dyn).normalised()
+
+    @reactive.effect
+    def _ols_report_follows_tab():
+        # The report's tick boxes start from what the tab computes, and can then be narrowed or widened.
+        ui.update_checkbox_group("ols_rep_cross_which", selected=list(input.ols_cross() or ()))
+        ui.update_checkbox_group("ols_rep_dyn_which", selected=list(input.ols_dyn() or ()))
+
+    @reactive.effect
+    @reactive.event(input.ols_run)
+    def _ols_run():
+        r = finished()
+        if r is None or "error" in r:
+            ui.notification_show("Compute the index first: Index OLS uses the run's regional indexes.", type="warning")
+            return
+        o = ols_cfg_now()
+        try:
+            out = pipeline.run_index_ols(r, o)
+        except Exception:
+            ui.notification_show(watchdog.log_exception("Index OLS"), type="error", duration=None)
+            return
+        ols_state.set({"run": r, "cfg": o, "res": out})
+
+    def ols_result() -> dict:
+        st = ols_state()
+        r = finished()
+        req(st is not None and r is not None and st["run"] is r)
+        return st["res"]
+
+    @render.ui
+    def status_ols():
+        if finished() is None:
+            return alert("Paint the regions, set the options at left and press **Compute index**; then **Run Index "
+                         "OLS** here.", "info")
+        st = ols_state()
+        if st is None or st["run"] is not finished():
+            return alert("Choose the years and models, then press **Run Index OLS**.", "info")
+        if st["cfg"] != ols_cfg_now():
+            return alert("The Index OLS choices changed since the last run: press **Run Index OLS**.", "warning")
+        return None
+
+    @render.ui
+    def ols_note():
+        res = ols_result()
+        o = res["cfg"]
+        M = res.get("imputations") or 0
+        F = res["fits"]
+        own = F[F["family"] == "own"] if len(F) else F
+        rng = (f"{int(own['first_year'].min())}-{int(own['last_year'].max())}" if len(own) else "none")
+        return caption(f"Window {o.years[0]}-{o.years[1]} (years used by the primary models: {rng}); "
+                       f"{len(F)} models estimated, {len(res['missing'])} without an estimate. "
+                       + (f"Each model pooled over {M} imputed panels (Rubin's rules; F by D1). " if M else
+                          "Classical OLS. ")
+                       + "Stars: * p < 0.10, ** p < 0.05, *** p < 0.01.")
+
+    def _ols_table_ui(res, family, hiv, option=""):
+        nt = io.table_num(res, family, hiv, option)
+        if nt is None:
+            return alert(f"{io.table_title(res, family, hiv, option)}: no region has enough years.", "warning")
+        return TagList(ui.h6(io.table_title(res, family, hiv, option), class_="mt-2"),
+                       ui.div(html_table(nt.display()), class_="stif-scroll"),
+                       caption(" ".join(io.table_notes(res, family, hiv, option))))
+
+    @render_plotly
+    def ols_own_fig():
+        res = ols_result()
+        return figures.index_ols_fig(res, "own", input.ols_hiv()), CHART_CONFIG
+
+    @render.ui
+    def ols_own_table():
+        res = ols_result()
+        return TagList(caption("Grey line: y = x (observed = fitted), so a point's vertical distance from it is that "
+                               "year's residual. Point diameter: the region's population that year (one scale for all "
+                               "panels); labels: years."),
+                       _ols_table_ui(res, "own", input.ols_hiv()))
+
+    def _cross_outputs(sti):
+        @output(id=f"ols_cross_head_{sti}")
+        @render.ui
+        def _head():
+            res = ols_result()
+            if sti not in res["cfg"].cross:
+                return (caption(f"{OLS_STI_CHOICES[sti]}: not run (tick it under 'Ad hoc' and press Run Index OLS).")
+                        if not res["cfg"].cross and sti == io.STI_ORDER[0] else None)
+            return ui.h6(f"Every region's {LABEL[sti].lower()} index", class_="mt-3")
+
+        @output(id=f"ols_cross_fig_{sti}")
+        @render_plotly
+        def _fig():
+            res = ols_result()
+            req(sti in res["cfg"].cross)
+            return figures.index_ols_fig(res, "cross", input.ols_hiv(), sti), CHART_CONFIG
+
+        @output(id=f"ols_cross_table_{sti}")
+        @render.ui
+        def _table():
+            res = ols_result()
+            req(sti in res["cfg"].cross)
+            return _ols_table_ui(res, "cross", input.ols_hiv(), sti)
+
+    for _sti in io.STI_ORDER:
+        _cross_outputs(_sti)
+
+    @render.ui
+    def ols_dyn_tables():
+        res = ols_result()
+        if not res["cfg"].dynamic:
+            return caption("No supplemental equation was run: tick one or more and press Run Index OLS.")
+        return TagList(*[_ols_table_ui(res, "dynamic", input.ols_hiv(), d) for d in res["cfg"].dynamic])
+
+    # Table export: Markdown, LaTeX, PNG downloads and copy to the clipboard
+    @reactive.effect
+    def _ols_table_choices():
+        st = ols_state()
+        if st is None:
+            ui.update_select("ols_table", choices={})
+            return
+        res = st["res"]
+        ch = {"|".join(k): io.table_title(res, *k) for k in io.tables_in(res)
+              if io.table_num(res, *k) is not None}
+        with reactive.isolate():
+            cur = input.ols_table()
+        ui.update_select("ols_table", choices=ch, selected=cur if cur in ch else next(iter(ch), None))
+
+    def ols_export_key() -> tuple[str, str, str]:
+        k = input.ols_table()
+        req(k)
+        fam, hiv, opt = (k.split("|") + ["", ""])[:3]
+        return fam, hiv, opt
+
+    def ols_export_parts():
+        res = ols_result()
+        fam, hiv, opt = ols_export_key()
+        nt = io.table_num(res, fam, hiv, opt)
+        req(nt is not None)
+        return res, nt, io.table_title(res, fam, hiv, opt), io.table_notes(res, fam, hiv, opt), (fam, hiv, opt)
+
+    def _ols_stem() -> str:
+        fam, hiv, opt = ols_export_key()
+        return f"stif_index_ols_{state()}_{fam}_{hiv}" + (f"_{opt}" if opt else "")
+
+    @render.download(filename=lambda: _ols_stem() + ".md")
+    def ols_dl_md():
+        _, nt, title, notes, _k = ols_export_parts()
+        yield io.export_markdown(nt, title, notes)
+
+    @render.download(filename=lambda: _ols_stem() + ".tex")
+    def ols_dl_tex():
+        _, nt, title, notes, k = ols_export_parts()
+        yield io.export_latex(nt, title, notes, label="tab:index-ols-" + "-".join(x for x in k if x))
+
+    @render.download(filename=lambda: _ols_stem() + ".png", media_type="image/png")
+    def ols_dl_png():
+        _, nt, title, notes, _k = ols_export_parts()
+        with pipeline.BUILD_LOCK:                       # matplotlib is shared with report builds
+            png = io.export_png(nt, title, notes)
+        yield png
+
+    @render.ui
+    def ols_export():
+        _, nt, title, notes, k = ols_export_parts()
+        md_id, tex_id = session.ns("ols_md_text"), session.ns("ols_tex_text")
+        hidden = "position:absolute;left:-9999px;top:0;width:1px;height:1px;"
+        return ui.div(
+            ui.download_button("ols_dl_md", "Markdown (.md)", class_="btn-sm"),
+            ui.download_button("ols_dl_tex", "LaTeX (.tex)", class_="btn-sm"),
+            ui.download_button("ols_dl_png", "Image (.png)", class_="btn-sm"),
+            ui.tags.button("Copy Markdown", type="button", class_="btn btn-sm btn-outline-secondary",
+                           onclick=f"stifCopy('{md_id}', this)"),
+            ui.tags.button("Copy LaTeX", type="button", class_="btn btn-sm btn-outline-secondary",
+                           onclick=f"stifCopy('{tex_id}', this)"),
+            ui.tags.textarea(io.export_markdown(nt, title, notes), id=md_id, readonly=True, style=hidden),
+            ui.tags.textarea(io.export_latex(nt, title, notes, label="tab:index-ols-" + "-".join(x for x in k if x)),
+                             id=tex_id, readonly=True, style=hidden),
+            class_="d-flex gap-2 flex-wrap position-relative")
+
+    # The Index OLS report, its assets and its reproduction code
+    @render.ui
+    def ols_report_note():
+        st = ols_state()
+        if finished() is None:
+            return alert("Compute the index first.", "info")
+        o = report_ocfg()
+        ran = st["cfg"] if st is not None and st["run"] is finished() else None
+        msg = (f"The report covers {o.years[0]}-{o.years[1]}: the primary models"
+               + (f", ad hoc tests for {', '.join(LABEL[x].lower() for x in o.cross)}" if o.cross else "")
+               + (f", {len(o.dynamic)} supplemental equation{'s' if len(o.dynamic) > 1 else ''}" if o.dynamic else "")
+               + ".")
+        if ran is not None and (ran.years != o.years or ran.cross_intercept != o.cross_intercept):
+            return alert(msg + " The years or the intercept changed since the last Run Index OLS; the report uses the "
+                         "current choices.", "warning")
+        return caption(msg + " A model ticked for the report but not run on the tab is computed when the report "
+                             "builds (a few seconds).")
+
+    @render.download_button(filename=lambda: f"stif_index_ols_{state()}_{report_ocfg().years[0]}-"
+                                             f"{report_ocfg().years[1]}.pdf", media_type="application/pdf")
+    async def ols_report():
+        r, o, author, app_ = result(), report_ocfg(), ctx.author(), input.ols_rep_appendix()
+        pdf, rec = await _build("Index OLS PDF report", pipeline.index_ols_pdf, r, o, author=author, appendix=app_)
+        ctx.log_changed.set(ctx.log_changed() + 1)
+        ui.notification_show(f"Index OLS report archived under reports/ (configuration {rec['config_hash']})",
+                             duration=6)
+        yield pdf
+
+    @render.download_button(filename=lambda: f"stif_report_assets_index_ols_{state()}.zip",
+                            media_type="application/zip")
+    async def ols_assets():
+        r, o, author, app_ = result(), report_ocfg(), ctx.author(), input.ols_rep_appendix()
+        zbytes, _ = await _build("Index OLS Report Assets", pipeline.index_ols_assets, r, o, author=author,
+                                 appendix=app_)
+        yield zbytes
+
+    @render.download_button(filename=lambda: f"stif_code_index_ols_{state()}.zip", media_type="application/zip")
+    async def ols_code():
+        r, o, langs = result(), report_ocfg(), list(input.code_langs() or ("python", "r"))
+        zbytes, _ = await _build("Index OLS reproduction code", pipeline.index_code, r, langs, ols=o)
+        yield zbytes
+
     # ---- report -------------------------------------------------------------------------------------------------------
     @reactive.effect
     @reactive.event(input.sec_all)
@@ -728,9 +1030,9 @@ def panel_server(input, output, session, ctx):
     @render.download_button(filename=lambda: f"{_part(f'stif_index_{state()}_base{input.base_year()}')}.pdf",
                             media_type="application/pdf")
     async def report():
-        r, secs, author, app_ = result(), chosen_sections(), ctx.author(), input.appendix()
+        r, secs, author, app_, o = result(), chosen_sections(), ctx.author(), input.appendix(), report_ocfg()
         pdf, rec = await _build("STI Index PDF report", pipeline.index_pdf, r, author=author, appendix=app_,
-                                sections=secs)
+                                sections=secs, ols=o)
         ctx.log_changed.set(ctx.log_changed() + 1)
         ui.notification_show(f"Report archived under reports/ (configuration {rec['config_hash']}; "
                              f"{len(secs)} of {len(reports.INDEX_SECTION_LABELS)} sections)", duration=6)
@@ -740,9 +1042,9 @@ def panel_server(input, output, session, ctx):
         filename=lambda: f"{_part(f'stif_report_assets_index_{state()}_base{input.base_year()}')}.zip",
         media_type="application/zip")
     async def assets():
-        r, secs, author, app_ = result(), chosen_sections(), ctx.author(), input.appendix()
+        r, secs, author, app_, o = result(), chosen_sections(), ctx.author(), input.appendix(), report_ocfg()
         zbytes, _ = await _build("STI Index Report Assets", pipeline.index_assets, r, author=author, appendix=app_,
-                                 sections=secs)
+                                 sections=secs, ols=o)
         yield zbytes
 
     @render.download_button(filename=lambda: f"stif_code_index_{state()}_base{input.base_year()}.zip",

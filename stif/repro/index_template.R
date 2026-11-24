@@ -540,6 +540,135 @@ index_performance <- function(rates, P) {
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
+# 4c. Index OLS: regional time-series regressions (the app's stif/index_ols.py; Methods M9; D-50)
+# ---------------------------------------------------------------------------------------------------------------------
+# One observation per year: the regional index w_bar of section 2 over the window CONFIG$index_ols$years.
+#   own      HIV(R,t) = b0(R) + bG G(R,t) + bC C(R,t) + bS S(R,t) + e            (primary; b0(R) the region's intercept)
+#   cross    HIV(k,t) = b0 + sum_R bR STI(R,t) + e                                (ad hoc; one STI, every region)
+#   dynamic  primary + rho HIV(R,t-1) [+ gamma (HIV(t-1) - mean)(STI_t - mean)]  (supplemental; AR(1), cross interaction)
+# Classical OLS, as lm() would give: summary(lm(y ~ ., data = frame))$coefficients and $fstatistic.
+OLS_STIS <- c("gonorrhea", "chlamydia", "syphilis")
+OLS_DYNAMIC <- c("ar1", "gonorrhea", "chlamydia", "syphilis")
+
+ols_designs <- function() {
+  o <- CONFIG$index_ols
+  out <- list()
+  add <- function(f, h, r, opt) out[[length(out) + 1]] <<- list(family = f, hiv = h, region = r, option = opt)
+  for (h in HIV) for (r in REGIONS) add("own", h, r, "")
+  for (s in OLS_STIS[OLS_STIS %in% o$cross]) for (h in HIV) for (r in REGIONS) add("cross", h, r, s)
+  for (d in OLS_DYNAMIC[OLS_DYNAMIC %in% o$dynamic]) for (h in HIV) for (r in REGIONS) add("dynamic", h, r, d)
+  out
+}
+
+series_get <- function(ri, r, j, yrs) {
+  g <- ri[ri$region == r & ri$disease == j, ]
+  as.numeric(g$w_bar[match(yrs, g$year)])
+}
+
+design_frame <- function(ri, family, hiv, region, option, years) {
+  yrs <- seq(as.integer(years[1]), as.integer(years[2]))
+  fr <- data.frame(year = yrs, y = series_get(ri, region, hiv, yrs))
+  if (family %in% c("own", "dynamic")) {
+    for (j in OLS_STIS) fr[[j]] <- series_get(ri, region, j, yrs)
+  } else {
+    for (r in REGIONS) fr[[r]] <- series_get(ri, r, option, yrs)
+  }
+  if (family == "dynamic") fr$hiv_lag <- series_get(ri, region, hiv, yrs - 1)   # the lag from the full series
+  regs <- setdiff(names(fr), c("year", "y"))
+  empty <- regs[vapply(regs, function(k) all(is.na(fr[[k]])), logical(1))]
+  fr <- fr[, setdiff(names(fr), empty), drop = FALSE]
+  fr <- fr[stats::complete.cases(fr), , drop = FALSE]
+  if (family == "dynamic" && option != "ar1" && all(c("hiv_lag", option) %in% names(fr)) && nrow(fr))
+    fr[[paste0("x_", option)]] <- (fr$hiv_lag - mean(fr$hiv_lag)) * (fr[[option]] - mean(fr[[option]]))
+  fr
+}
+
+ols_fit <- function(y, X, intercept) {
+  # b = (X'X)^-1 X'y; V = s2 (X'X)^-1, s2 = e'e/(n - p); F of the slopes; DW; max VIF = max diag(cor(Z)^-1)
+  n <- nrow(X); p <- ncol(X); df <- n - p
+  if (df < 1) return(sprintf("%d years for %d parameters", n, p))
+  if (qr(X)$rank < p) return("regressors are collinear in this window")
+  XtX <- crossprod(X)
+  beta <- drop(solve(XtX, crossprod(X, y)))
+  e <- drop(y - X %*% beta)
+  ssr <- sum(e^2)
+  V <- ssr / df * solve(XtX)
+  tss <- if (intercept) sum((y - mean(y))^2) else sum(y^2)
+  r2 <- if (tss > 0) 1 - ssr / tss else NA_real_
+  adj <- 1 - (1 - r2) * (if (intercept) n - 1 else n) / df
+  S <- if (intercept) seq_len(p)[-1] else seq_len(p)
+  k <- length(S)
+  Fs <- if (k > 0 && ssr > 0) drop(beta[S] %*% solve(V[S, S, drop = FALSE], beta[S])) / k else NA_real_
+  Z <- if (intercept) X[, -1, drop = FALSE] else X
+  vif <- if (ncol(Z) < 2) (if (ncol(Z) == 1) 1 else NA_real_) else {
+    C <- suppressWarnings(stats::cor(Z))
+    if (all(is.finite(C))) max(diag(solve(C))) else NA_real_
+  }
+  list(beta = beta, V = V, df = df, n = n, p = p, k = k, r2 = r2, adj_r2 = adj, F = Fs,
+       dw = if (ssr > 0) sum(diff(e)^2) / ssr else NA_real_, vif = vif)
+}
+
+index_ols <- function(ri, pop) {
+  o <- CONFIG$index_ols
+  fits <- list(); coefs <- list(); pts <- list(); miss <- list()
+  for (d in ols_designs()) {
+    key <- data.frame(family = d$family, hiv = d$hiv, region = d$region, option = d$option)
+    intercept <- d$family != "cross" || isTRUE(o$cross_intercept)
+    fr <- design_frame(ri, d$family, d$hiv, d$region, d$option, o$years)
+    if (!nrow(fr)) { miss[[length(miss) + 1]] <- cbind(key, reason = "no year in the window has every index"); next }
+    terms <- setdiff(names(fr), c("year", "y"))
+    X <- as.matrix(fr[, terms, drop = FALSE])
+    if (intercept) { X <- cbind(const = 1, X); terms <- c("const", terms) }
+    f <- ols_fit(fr$y, X, intercept)
+    if (is.character(f)) { miss[[length(miss) + 1]] <- cbind(key, reason = f); next }
+    se <- sqrt(diag(f$V))
+    tv <- ifelse(se > 0, f$beta / se, NA_real_)
+    coefs[[length(coefs) + 1]] <- cbind(key[rep(1, length(terms)), ], term = terms, est = unname(f$beta),
+                                        se = unname(se), df = f$df,
+                                        p = unname(2 * stats::pt(abs(tv), f$df, lower.tail = FALSE)), lambda = NA_real_)
+    pF <- if (f$k > 0 && is.finite(f$F)) stats::pf(f$F, f$k, f$df, lower.tail = FALSE) else NA_real_
+    fits[[length(fits) + 1]] <- cbind(key, n = f$n, p = f$p, df = f$df, k = f$k, intercept = intercept,
+                                      first_year = min(fr$year), last_year = max(fr$year), r2 = f$r2,
+                                      adj_r2 = f$adj_r2, F = f$F, df1 = f$k, df2 = f$df, p_F = pF, dw = f$dw,
+                                      vif = f$vif, max_lambda = NA_real_, imputations = 0)
+    pts[[length(pts) + 1]] <- cbind(key[rep(1, nrow(fr)), ], year = fr$year, y = fr$y, yhat = drop(X %*% f$beta))
+  }
+  yrs <- seq(as.integer(o$years[1]), as.integer(o$years[2]))
+  popr <- do.call(rbind, lapply(yrs, function(t) {
+    P <- pop_weights(pop, CONFIG$pop_source, t)
+    data.frame(region = REGIONS, year = t,
+               population = vapply(REGIONS, function(r) sum(P[CONFIG$assignment[[r]]], na.rm = TRUE), numeric(1)))
+  }))
+  P <- if (length(pts)) do.call(rbind, pts) else NULL
+  if (!is.null(P)) P <- merge(P, popr, by = c("region", "year"), all.x = TRUE, sort = FALSE)
+  list(fits = if (length(fits)) do.call(rbind, fits) else NULL, coefs = if (length(coefs)) do.call(rbind, coefs) else NULL,
+       points = P, missing = if (length(miss)) do.call(rbind, miss) else
+         data.frame(family = character(0), hiv = character(0), region = character(0), option = character(0),
+                    reason = character(0)))
+}
+
+index_ols_figures <- function(io) {
+  # Observed regional HIV index against the fitted X'b, one panel per region (stacked), y = x line, point radius
+  # proportional to the region's population that year (one scale), year labels.
+  if (!requireNamespace("ggplot2", quietly = TRUE) || is.null(io$points)) return(invisible())
+  library(ggplot2)
+  P <- io$points[io$points$family != "dynamic", ]
+  for (g in split(P, list(P$family, P$hiv, P$option), drop = TRUE)) {
+    g$panel <- factor(vapply(g$region, region_label, character(1)), levels = vapply(REGIONS, region_label, character(1)))
+    p <- ggplot(g, aes(yhat, y)) + geom_abline(colour = "#9a9992", linewidth = 0.4) +
+      geom_point(aes(size = population, colour = region), alpha = 0.75) +
+      geom_text(aes(label = year), size = 1.9, hjust = -0.25, vjust = 1.3, colour = "#52514e") +
+      facet_wrap(~ panel, ncol = 1, scales = "free") + scale_colour_manual(values = COLORS, guide = "none") +
+      scale_radius(limits = c(0, max(g$population)), range = c(0, 6), guide = "none") +
+      labs(x = "Fitted index X'b", y = paste(LABEL[[g$hiv[1]]], "index")) + theme_minimal(base_size = 8)
+    opt <- if (nzchar(g$option[1])) paste0("_", g$option[1]) else ""
+    ggsave(file.path(OUT_DIR, paste0("fig_index_ols_", g$family[1], "_", g$hiv[1], opt, ".png")), p,
+           width = 5.6, height = 2.15 * length(REGIONS), dpi = 160)
+  }
+}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
 # 5. Tables 1-3 as printed in the report
 # ---------------------------------------------------------------------------------------------------------------------
 table1 <- function(ri) {
@@ -749,6 +878,16 @@ main <- function() {
   perf <- index_performance(rates, P_all)
   write_out(perf, "index_performance.csv")
   figures(ri, res, main_sample, perf)
+  if (!is.null(CONFIG$index_ols)) {
+    io <- index_ols(ri, L$pop)
+    write_out(io$fits, "index_ols_fits.csv")
+    write_out(io$coefs, "index_ols_coefs.csv")
+    write_out(io$points, "index_ols_points.csv")
+    write_out(io$missing, "index_ols_missing.csv")
+    index_ols_figures(io)
+    message(sprintf("Index OLS: %d models, %d-%d.", NROW(io$fits), as.integer(CONFIG$index_ols$years[1]),
+                    as.integer(CONFIG$index_ols$years[2])))
+  }
   if (requireNamespace("jsonlite", quietly = TRUE))
     writeLines(jsonlite::toJSON(CONFIG, auto_unbox = TRUE, pretty = TRUE), file.path(OUT_DIR, "config_used.json"))
   message("Inference shown in Table 2: ", method, ". Outputs written to ", OUT_DIR)

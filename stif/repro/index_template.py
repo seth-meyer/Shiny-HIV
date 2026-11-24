@@ -626,7 +626,7 @@ def mi_analysis(rates, P, draws):
     end = 2024 if CONFIG["forecast_2024"] else 2023
     samples = {f"2008-{end}": end} if end == 2023 else {"2008-2024": 2024, "2008-2023": 2023}
     main_sample = next(iter(samples))
-    fits, robs, xs, stack = [], [], [], []
+    fits, robs, xs, stack, hiv_series = [], [], [], [], []
     ci_m = None
     for m in range(M):
         ci_m = county_index(complete(rates, draws, m), P)
@@ -640,6 +640,8 @@ def mi_analysis(rates, P, draws):
         robs.append(robust_parts(wide_m, P, samples[main_sample]).assign(m=m))
         xs.append(cross_section(wide_m, P).assign(m=m))
         stack.append(ci_m[["rate", "w", "w_state", "base", "base_state"]].to_numpy(float))
+        hiv_series.append(region_index(ci_m[ci_m["disease"].isin(HIV)], P)[
+            ["region", "disease", "year", "w_bar"]].assign(m=m))          # for the Index OLS models (section 4c)
     F = pd.DataFrame(fits)
     rows = []
     for k, g in F.groupby(["sample", "hiv", "sti", "region"], sort=False):
@@ -662,7 +664,8 @@ def mi_analysis(rates, P, draws):
     cross = (X.groupby(["hiv", "sti", "region", "year"], sort=False)
              .agg(counties=("counties", "first"), slope=("slope", "mean"), r=("r", "mean"),
                   sti_estimated=("sti_estimated", "first")).reset_index()) if len(X) else X
-    return ci, ri, index_wide(ci), res, samples, pool_robustness(pd.concat(robs, ignore_index=True)), cross
+    return (ci, ri, index_wide(ci), res, samples, pool_robustness(pd.concat(robs, ignore_index=True)), cross,
+            pd.concat(hiv_series, ignore_index=True))
 
 
 def index_performance_mi(rates, P_all, draws):
@@ -673,6 +676,228 @@ def index_performance_mi(rates, P_all, draws):
     return (pc.groupby(["weighting", "region", "hiv", "sti"], sort=False)
             .agg(n=("n", "first"), rmse_model=("rmse_model", "mean"), rmse_naive=("rmse_naive", "mean"),
                  skill=("skill", "mean")).reset_index())
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 4c. Index OLS: regional time-series regressions (the app's stif/index_ols.py; Methods M9; D-50)
+# ---------------------------------------------------------------------------------------------------------------------
+# One observation per year: the regional index w_bar of section 2 over the window CONFIG["index_ols"]["years"].
+#   own      HIV(R,t) = b0(R) + bG G(R,t) + bC C(R,t) + bS S(R,t) + e            (primary; b0(R) the region's intercept)
+#   cross    HIV(k,t) = b0 + sum_R bR STI(R,t) + e                                (ad hoc; one STI, every region)
+#   dynamic  primary + rho HIV(R,t-1) [+ gamma (HIV(t-1) - mean)(z_t - mean)]    (supplemental; z = one STI index)
+# Classical OLS; under multiple imputation each model on every completed panel, Rubin's rules and the D1 F-test.
+OLS_STIS = ["gonorrhea", "chlamydia", "syphilis"]
+OLS_DYNAMIC = ["ar1", "gonorrhea", "chlamydia", "syphilis"]
+
+
+def ols_designs():
+    o = CONFIG["index_ols"]
+    out = [("own", h, r, "") for h in HIV for r in REGIONS]
+    out += [("cross", h, r, s) for s in OLS_STIS if s in o["cross"] for h in HIV for r in REGIONS]
+    out += [("dynamic", h, r, d) for d in OLS_DYNAMIC if d in o["dynamic"] for h in HIV for r in REGIONS]
+    return out
+
+
+def series_store(ri):
+    return {(r, j): g.set_index("year")["w_bar"].astype(float) for (r, j), g in ri.groupby(["region", "disease"])}
+
+
+def design_frame(store, family, hiv, region, option, years):
+    yrs = np.arange(int(years[0]), int(years[1]) + 1)
+    get = lambda r, j: store.get((r, j), pd.Series(dtype=float)).reindex(yrs).to_numpy(float)  # noqa: E731
+    cols = {"y": get(region, hiv)}
+    if family in ("own", "dynamic"):
+        for j in OLS_STIS:
+            cols[j] = get(region, j)
+    else:
+        for r in REGIONS:
+            cols[r] = get(r, option)
+    if family == "dynamic":
+        cols["hiv_lag"] = store.get((region, hiv), pd.Series(dtype=float)).reindex(yrs - 1).to_numpy(float)
+    frame = pd.DataFrame(cols, index=pd.Index(yrs, name="year"))
+    empty = [c for c in frame.columns if c != "y" and frame[c].isna().all()]
+    frame = frame.drop(columns=empty).dropna()
+    if family == "dynamic" and option != "ar1" and "hiv_lag" in frame and len(frame):
+        if option in frame:                      # both factors centred at the sample means
+            frame[f"x_{option}"] = (frame["hiv_lag"] - frame["hiv_lag"].mean()) * (frame[option] - frame[option].mean())
+    return frame
+
+
+def ols_fit(y, X, intercept):
+    """b = (X'X)^-1 X'y; V = s2 (X'X)^-1, s2 = e'e/(n - p); F of the slopes; DW; max VIF = max diag(corr(Z)^-1)."""
+    n, p = X.shape
+    df = n - p
+    if df < 1:
+        return f"{n} years for {p} parameters"
+    if np.linalg.matrix_rank(X) < p:
+        return "regressors are collinear in this window"
+    XtX = X.T @ X
+    XtX_inv = np.linalg.inv(XtX)
+    beta = np.linalg.solve(XtX, X.T @ y)
+    e = y - X @ beta
+    ssr = float(e @ e)
+    V = ssr / df * XtX_inv
+    tss = float(((y - y.mean()) ** 2).sum()) if intercept else float((y ** 2).sum())
+    r2 = 1 - ssr / tss if tss > 0 else np.nan
+    adj = 1 - (1 - r2) * ((n - 1) if intercept else n) / df
+    S = list(range(1, p)) if intercept else list(range(p))
+    k = len(S)
+    F = float(beta[S] @ np.linalg.solve(V[np.ix_(S, S)], beta[S]) / k) if k and ssr > 0 else np.nan
+    Z = X[:, 1:] if intercept else X
+    if Z.shape[1] < 2:
+        vif = 1.0 if Z.shape[1] == 1 else np.nan
+    else:
+        C = np.corrcoef(Z, rowvar=False)
+        vif = float(np.max(np.diag(np.linalg.inv(C)))) if np.isfinite(C).all() else np.nan
+    return {"beta": beta, "V": V, "df": df, "n": n, "p": p, "k": k, "S": S, "r2": r2, "adj_r2": adj, "F": F,
+            "dw": float(np.sum(np.diff(e) ** 2) / ssr) if ssr > 0 else np.nan, "vif": vif}
+
+
+def d1_test(Q, U, nu_com):
+    """D1 (Li, Raghunathan and Rubin 1991); denominator df capped at the complete-data df."""
+    M, k = Q.shape
+    qbar, ubar = Q.mean(axis=0), U.mean(axis=0)
+    B = np.cov(Q, rowvar=False, ddof=1).reshape(k, k) if M > 1 else np.zeros((k, k))
+    r = (1 + 1 / M) * float(np.trace(B @ np.linalg.inv(ubar))) / k
+    D = float(qbar @ np.linalg.solve(ubar, qbar)) / (k * (1 + r))
+    if r <= 0:
+        nu = np.inf
+    else:
+        t = k * (M - 1)
+        nu = 4 + (t - 4) * (1 + (1 - 2 / t) / r) ** 2 if t > 4 else t * (1 + 1 / k) * (1 + 1 / r) ** 2 / 2
+    return D, float(min(nu, nu_com))
+
+
+def fit_design(stores, family, hiv, region, option):
+    o = CONFIG["index_ols"]
+    intercept = family != "cross" or o["cross_intercept"]
+    key = {"family": family, "hiv": hiv, "region": region, "option": option}
+    fits, reason = [], ""
+    for store in stores:
+        frame = design_frame(store, family, hiv, region, option, o["years"])
+        terms = [c for c in frame.columns if c != "y"]
+        if not len(frame):
+            reason = "no year in the window has every index"
+            break
+        X = frame[terms].to_numpy(float)
+        if intercept:
+            X = np.column_stack([np.ones(len(frame)), X])
+            terms = ["const", *terms]
+        f = ols_fit(frame["y"].to_numpy(float), X, intercept)
+        if isinstance(f, str):
+            reason = f
+            break
+        f.update(terms=terms, years=frame.index.to_numpy(int), X=X, y=frame["y"].to_numpy(float))
+        fits.append(f)
+    if reason or not fits:
+        return {**key, "ok": False, "reason": reason or "no estimate"}
+    if len({tuple(f["terms"]) for f in fits}) > 1 or len({tuple(f["years"]) for f in fits}) > 1:
+        return {**key, "ok": False, "reason": "the sample differs across imputations"}
+    f0, M = fits[0], len(fits)
+    terms, df = f0["terms"], f0["df"]
+    Q = np.stack([f["beta"] for f in fits])
+    U = np.stack([np.diag(f["V"]) for f in fits])
+    coefs = []
+    for i, t in enumerate(terms):
+        if M == 1:
+            se = float(np.sqrt(U[0, i]))
+            tval = Q[0, i] / se if se > 0 else np.nan
+            row = {"est": float(Q[0, i]), "se": se, "df": float(df),
+                   "p": float(2 * stats.t.sf(abs(tval), df)) if np.isfinite(tval) else np.nan, "lambda": np.nan}
+        else:
+            r = rubin(Q[:, i], U[:, i], float(df))
+            row = {"est": r["est"], "se": r["se"], "df": r["df"], "p": r["p"], "lambda": r["lambda"]}
+        coefs.append({**key, "term": t, **row})
+    S, k = f0["S"], f0["k"]
+    if M == 1:
+        F, df2 = f0["F"], float(df)
+    elif k:
+        F, df2 = d1_test(Q[:, S], np.stack([f["V"][np.ix_(S, S)] for f in fits]), float(df))
+    else:
+        F, df2 = np.nan, np.nan
+    pF = float(stats.f.sf(F, k, df2)) if k and np.isfinite(F) and np.isfinite(df2) else np.nan
+    beta_bar = Q.mean(axis=0)
+    Xbar = np.mean(np.stack([f["X"] for f in fits]), axis=0)
+    ybar = np.mean(np.stack([f["y"] for f in fits]), axis=0)
+    lam = [c["lambda"] for c in coefs if np.isfinite(c["lambda"])]
+    return {**key, "ok": True, "coefs": coefs,
+            "fit": {**key, "n": int(f0["n"]), "p": int(f0["p"]), "df": int(df), "k": int(k),
+                    "intercept": bool(intercept), "first_year": int(f0["years"].min()),
+                    "last_year": int(f0["years"].max()),
+                    "r2": float(np.mean([f["r2"] for f in fits])), "adj_r2": float(np.mean([f["adj_r2"] for f in fits])),
+                    "F": float(F), "df1": float(k), "df2": float(df2), "p_F": pF,
+                    "dw": float(np.mean([f["dw"] for f in fits])), "vif": float(np.mean([f["vif"] for f in fits])),
+                    "max_lambda": float(max(lam)) if lam else np.nan, "imputations": M if M > 1 else 0},
+            "points": pd.DataFrame({**key, "year": f0["years"], "y": ybar, "yhat": Xbar @ beta_bar})}
+
+
+def region_population(pop, years):
+    rows = []
+    for t in range(int(years[0]), int(years[1]) + 1):
+        P = pop_weights(pop, CONFIG["pop_source"], t)
+        for r in REGIONS:
+            rows.append({"region": r, "year": t, "population": float(P.reindex(CONFIG["assignment"][r]).sum())})
+    return pd.DataFrame(rows, columns=["region", "year", "population"])
+
+
+def index_ols(ri, hiv_m, pop):
+    """Every Index OLS model: fits, coefficients, figure points and the designs with no estimate."""
+    base = series_store(ri)
+    stores = [base]
+    if hiv_m is not None and len(hiv_m):
+        stores = []
+        for m in sorted(hiv_m["m"].unique()):
+            s = dict(base)
+            s.update(series_store(hiv_m[hiv_m["m"] == m]))
+            stores.append(s)
+    fits, coefs, points, missing = [], [], [], []
+    for fam, hiv, r, opt in ols_designs():
+        out = fit_design(stores, fam, hiv, r, opt)
+        if not out["ok"]:
+            missing.append({"family": fam, "hiv": hiv, "region": r, "option": opt, "reason": out["reason"]})
+            continue
+        fits.append(out["fit"])
+        coefs += out["coefs"]
+        points.append(out["points"])
+    P = pd.concat(points, ignore_index=True) if points else pd.DataFrame(
+        columns=["family", "hiv", "region", "option", "year", "y", "yhat"])
+    P = P.merge(region_population(pop, CONFIG["index_ols"]["years"]), on=["region", "year"], how="left")
+    return (pd.DataFrame(fits), pd.DataFrame(coefs), P,
+            pd.DataFrame(missing, columns=["family", "hiv", "region", "option", "reason"]))
+
+
+def index_ols_figures(points, fits):
+    """Observed regional HIV index against the fitted X'b, one panel per region (stacked), y = x line, point diameter
+    proportional to the region's population that year, year labels; one figure per HIV measure for the primary and
+    each ad hoc model."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    for (fam, hiv, opt), pts in points.groupby(["family", "hiv", "option"], sort=False):
+        if fam == "dynamic":
+            continue
+        fig, axes = plt.subplots(len(REGIONS), 1, figsize=(5.6, 2.15 * len(REGIONS)), squeeze=False)
+        pmax = float(pts["population"].max())
+        for i, r in enumerate(REGIONS):
+            ax, d = axes[i, 0], pts[pts["region"] == r]
+            fr = fits[(fits["family"] == fam) & (fits["hiv"] == hiv) & (fits["option"] == opt) & (fits["region"] == r)]
+            ax.set_title(region_label(r) + (f": R² {fr['r2'].iat[0]:.2f}, F p = {fr['p_F'].iat[0]:.3f}, "
+                                            f"n = {int(fr['n'].iat[0])}" if len(fr) else ": no estimate"),
+                         loc="left", fontsize=7.5)
+            if d.empty:
+                continue
+            lo, hi = float(min(d["y"].min(), d["yhat"].min())), float(max(d["y"].max(), d["yhat"].max()))
+            pad = 0.06 * (hi - lo or 1.0)
+            ax.plot([lo - pad, hi + pad], [lo - pad, hi + pad], color="#9a9992", lw=0.8)
+            ax.scatter(d["yhat"], d["y"], s=np.clip(15 * d["population"] / pmax, 3, None) ** 2, color=COLORS[r],
+                       alpha=0.75, edgecolors="white", linewidths=0.5)
+            for t, x, y in zip(d["year"], d["yhat"], d["y"]):
+                ax.annotate(str(int(t)), (x, y), xytext=(3, -3), textcoords="offset points", fontsize=5.2)
+            ax.set_ylabel(f"{LABEL[hiv]} index", fontsize=7)
+        axes[-1, 0].set_xlabel("Fitted index X'b", fontsize=7)
+        fig.tight_layout()
+        fig.savefig(OUT_DIR / f"fig_index_ols_{fam}_{hiv}{'_' + opt if opt else ''}.png", dpi=200)
+        plt.close(fig)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -879,13 +1104,14 @@ def main():
     draws = None
     if CONFIG["mode"] == "impute" and (HERE / "imputations.csv").exists():
         draws = pd.read_csv(HERE / "imputations.csv", dtype={"fips": str})
-        ci, ri, wide, res_cr2, samples, rob, cross = mi_analysis(rates, P, draws)
+        ci, ri, wide, res_cr2, samples, rob, cross, hiv_m = mi_analysis(rates, P, draws)
         res_wcb = res_cr2.iloc[0:0]
         main_sample = next(iter(samples))
         method = "CR2"
         print(f"Multiple imputation: {len(draws)} suppressed HIV county-years, {n_imputations(draws)} imputations; "
               "slopes and CR2 pooled by Rubin's rules.")
     else:
+        hiv_m = None
         ci = county_index(rates, P)
         ri = region_index(ci, P)
         wide = index_wide(ci)
@@ -916,6 +1142,14 @@ def main():
     perf = index_performance_mi(rates, P_all, draws) if draws is not None else index_performance(rates, P_all)
     perf.to_csv(OUT_DIR / "index_performance.csv", index=False)
     figures(ri, res, main_sample, perf)
+    if CONFIG.get("index_ols"):
+        fits, coefs, points, missing = index_ols(ri, hiv_m, pop)
+        fits.to_csv(OUT_DIR / "index_ols_fits.csv", index=False)
+        coefs.to_csv(OUT_DIR / "index_ols_coefs.csv", index=False)
+        points.to_csv(OUT_DIR / "index_ols_points.csv", index=False)
+        missing.to_csv(OUT_DIR / "index_ols_missing.csv", index=False)
+        index_ols_figures(points, fits)
+        print(f"Index OLS: {len(fits)} models, {CONFIG['index_ols']['years'][0]}-{CONFIG['index_ols']['years'][1]}.")
     (OUT_DIR / "config_used.json").write_text(json.dumps(CONFIG, indent=2))
     print(f"Inference shown in Table 2: {method}. Outputs written to {OUT_DIR}")
 

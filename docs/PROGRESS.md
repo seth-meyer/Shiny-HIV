@@ -70,6 +70,21 @@
 - [x] Tests: tests/test_sti_forecast.py, tests/test_dashboard_and_watchdog.py, an OLS-path codegen parity test;
       paper-parity fixtures pinned to `sti_forecast="ols"`. Methods M5 text and docs/METHODS.md updated; Rosetta rows
 
+## v1.5.0 (2026-11-24): Index OLS (D-50; APP_VERSION left at 1.4.0, because the version is part of every hash)
+
+- [x] STI Index › **Index OLS** sub-tab between Regressions and Levels & map, computed on demand ("Run Index OLS"):
+      primary own-index models (HIV_R on G_R, C_R, S_R with the region's intercept), ad hoc cross-region tests per STI
+      (intercept switch), supplemental AR(1) and AR(1) × one STI (centred); year slider 2008-2024 (default all)
+- [x] Four stacked region panels (observed vs X'β̂, y = x, point diameter ∝ region population, year labels), app
+      (plotly) and PDF (matplotlib); tables "est*** (se)" with N, R², adj. R², F (df), p(F), DW, max VIF (max λ under MI)
+- [x] Table export from the pane: Markdown, LaTeX (booktabs), PNG, copy Markdown / LaTeX to the clipboard
+- [x] Multiple imputation: `compute_mi` keeps each panel's regional HIV index; Rubin's rules + D1 (df capped at n - p)
+- [x] Index OLS report (own record and hash, Report Assets, reproduction code) with tick boxes for which ad hoc and
+      supplemental models; new a-la-carte section `index_ols` of the STI Index report, off by default so default
+      reports keep their hashes (tested); CLI `make_report.py index_ols` and `--ols-*` options
+- [x] Methods M9 (docs/METHODS.md exported); both index templates section 4c: Python exact (exclude and MI), R to
+      rounding (exclude); tests/test_index_ols.py (15 tests); NumTable kinds `coefse`, `ftest` with R twins
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -81,6 +96,7 @@
   tested to print each table exactly as the PDF does, but on the Mac
   `test_r_prints_every_table_exactly_as_the_pdf` now fails on one cell: R prints `123.0` where the PDF has `122.9`
   (STI Index table, row `R4 (4)`, last column). It also fails with the pre-rename venv, so the rename did not cause it.
+  [Resolved 2026-11-24, D-51.]
 - The tinytable chunks were not rendered in the cloud (its R cannot load current tinytable); the Markdown-fallback
   Typst build was.
 - R checks of the reproduction scripts under the Mac's R 4.6 are still pending; D-15 is still open.
@@ -88,7 +104,7 @@
 - 2026-11-21: multiple imputation is the default (D-44). Built and tested in a VM on the Mac (Linux Python 3.13
   venv outside the project; R is not installed there, so the R parity tests were skipped and the R template's
   imputation path is not written). California base-2010 comparison exclude vs impute in docs/DECISIONS.md D-44.
-  Still open from 11-20: the R/PDF rounding cell in `test_r_prints_every_table_exactly_as_the_pdf`.
+  Still open from 11-20: the R/PDF rounding cell in `test_r_prints_every_table_exactly_as_the_pdf` (resolved 11-24, D-51).
   Suite in the VM: 70 passed, 4 skipped (3 need R, 1 a headless browser). Report built in the default mode:
   `reports/20261121-194100_sti_index_CA_f8a3c6c67633.pdf` (the 6b3303d839c8 configuration, multiply imputed).
   Fixed on the way: Table 7 column widths; imputed points dark-ringed (the pink edge vanished on R4's pink).
@@ -110,9 +126,31 @@
   the report build blocking the event loop for the length of the build; D-48 moves builds off the loop and reports a
   real stall. Not moved to resolved/ until Seth says so (CLAUDE.md rule 10).
 
-**Next action:** on the Mac, `uv run pytest`, then `uv run shiny run stif-app.py --launch-browser` and run California
-(paper regions, default settings) on the STI Index tab: check the winners grid, the 2024 bands in Trends, the scatter
-slider, a one-section PDF, and "Import STI Index results" on the Population Dashboard's Moran's I tab.
+- 2026-11-24: Index OLS (D-50) built in a cloud copy of the branch (Seth's laptop was closing), then copied back
+  as uncommitted edits on `combo-ols/regress-on-region-indexes` (base 97cbb79). The cloud copy had no `data/ehe`
+  (restricted, left on the Mac), so the full suite ran there with 6 expected failures, all DataMissingError on
+  `data/ehe`; those tests were then run in the Mac's VM and pass (the R table-print one needs R, not in the VM).
+  New tests pass in the cloud, R included (R 4.3 installed there for the purpose). The app was driven in a headless
+  browser in the cloud with the EHE lookups stubbed in a throwaway harness (not in the repo): CA paper regions,
+  exclude, pooled OLS, CR2 -> Index OLS tab order, Run Index OLS (32 models), the three views, Markdown and PNG
+  downloads, Copy LaTeX into the clipboard, the Index OLS PDF; no page errors. Not checked: the app on the Mac
+  itself, Safari's clipboard. Transfer archives in reports/_claude_checks/ (git-ignored; delete freely).
+
+- 2026-11-24 (later): Seth's `uv run pytest` on the Mac: 108 passed, 1 failed, the R/PDF table cell open since
+  2026-11-20. Cause found and fixed (D-51: R's decimal reader on Apple Silicon; table numbers now 15 significant
+  digits). The fix needs confirming in macOS Terminal (the Mac's VM has no R).
+
+- 2026-11-24 (evening): Seth: results are lost when he "tabs back" after a run. Diagnosis only, no code changed.
+  Runs live only in the browser session's memory (ExtendedTask results); nothing in the code clears them on an app
+  tab switch. They are lost (a) on a state switch, by design (D-38: switching back does not restore), and (b) whenever
+  the page gets a new session: Safari reloading a background tab, or the websocket dropping (sleep). Plain
+  `shiny run` cannot resume a dropped session (shiny 1.9 `allow_reconnect` docs), and D-38's test asserts that a new
+  session starts clean. Proposed fix: open question 16. Suite in the Mac's VM (Linux venv outside the project,
+  libsass skipped), file by file: 104 passed, 6 skipped (R, browser), 0 failed.
+
+**Next action:** on the Mac, `uv run pytest` (expect `test_r_prints_every_table_exactly_as_the_pdf` to pass now), then `uv run shiny run stif-app.py --launch-browser`: California, paper
+regions, default settings, Compute index, then STI Index › Index OLS: Run Index OLS with one ad hoc STI and AR(1);
+check the figures, a table's Copy Markdown in Safari, and the Index OLS PDF.
 
 ## Open questions for Seth
 
@@ -141,3 +179,16 @@ slider, a one-section PDF, and "Import STI Index results" on the Population Dash
    was on the rate scale. Add a smearing (Duan) factor so the 2024 values are mean-type?
 10. (2026-11-23, D-49) With years hidden, also draw the slope fitted to the shown years (a different estimator)?
 11. (2026-11-23) Move error-11-23-26.md to resolved/ (see Where we left off)?
+12. (2026-11-24, D-50) Index OLS uses classical SEs; with Durbin-Watson often away from 2, add Newey-West (HAC) SEs
+    as an option, or report them alongside?
+13. (2026-11-24, D-50) Also offer a pooled Index OLS (all regions stacked, region fixed effects, common slopes), or
+    keep one regression per region as now?
+14. (2026-11-24, D-50) Point diameter is strictly proportional to region population, so small regions are dots
+    (CA R1 vs R3). Keep, or scale area (sqrt) with a floor?
+15. (2026-11-24, D-50) The R template's Index OLS, like the rest of it, has no imputation path (open question 4).
+16. (2026-11-24) Run cache (would be D-52, amending D-38): save every finished run (Forecasts, specification
+    comparison, STI Index, Index OLS, Moran's I) to a git-ignored `cache/` keyed by its full configuration, app version
+    and data fingerprint; reuse it when the same configuration is computed again; restore a state's last run when
+    switching back to it; restore the last workspace (state, mode, regions, settings, runs) in a new session, by
+    loading only. Plus a "Clear cached runs" button. Which symptom did Seth see (page reloaded / "connection lost"
+    banner, or a state switch), and go ahead?
