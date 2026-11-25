@@ -121,9 +121,11 @@ def data_md5(kind: str) -> dict[str, str]:
 # ---------------------------------------------------------------------------------------------------------------------
 # Configurations
 # ---------------------------------------------------------------------------------------------------------------------
-def index_config(run: dict, rec: dict, ols=None) -> dict:
+def index_config(run: dict, rec: dict, ols=None, pooled=None) -> dict:
     """The CONFIG block of an index script. `ols` (index_ols.OLSConfig) adds the Index OLS models (D-50); the script
-    then also writes index_ols_fits.csv, index_ols_coefs.csv, index_ols_points.csv and their figures."""
+    then also writes index_ols_fits.csv, index_ols_coefs.csv, index_ols_points.csv and their figures. `pooled`
+    (pooled_ols.PooledConfig) adds the pooled county-year OLS by region (D-53): pooled_ols_fits.csv,
+    pooled_ols_coefs.csv."""
     cfg = run["cfg"]
     return {"report_type": "sti_index", "config_hash": rec["config_hash"], "app_version": APP_VERSION,
             "state": cfg.state, "state_name": STATE_NAMES.get(cfg.state, cfg.state),
@@ -138,7 +140,8 @@ def index_config(run: dict, rec: dict, ols=None) -> dict:
             # 2024 STI values: "ml" reads sti_forecasts_2024.csv (the app's forecasts by region, D-45); "ols" refits
             # the pooled OLS of D-25
             "sti_forecast": cfg.sti_forecast,
-            "index_ols": ols.as_record() if ols is not None else None}
+            "index_ols": ols.as_record() if ols is not None else None,
+            "pooled_ols": pooled.as_record() if pooled is not None else None}
 
 
 def index_extras(run: dict) -> dict[str, str]:
@@ -293,8 +296,8 @@ def bundle(config: dict, record: dict, langs: list[str], extras: dict[str, str] 
     return buf.getvalue(), f"{top}.zip"
 
 
-def index_bundle(run: dict, record: dict, langs: list[str], ols=None) -> tuple[bytes, str]:
-    return bundle(index_config(run, record, ols), record, langs, index_extras(run))
+def index_bundle(run: dict, record: dict, langs: list[str], ols=None, pooled=None) -> tuple[bytes, str]:
+    return bundle(index_config(run, record, ols, pooled), record, langs, index_extras(run))
 
 
 def forecast_bundle(ctx: dict, record: dict, langs: list[str]) -> tuple[bytes, str]:

@@ -130,3 +130,24 @@ Each row: what the Python in this project does, and the R you would write for th
 | Stars in a table cell | `tables.fmt_coefse(est, se, p)` | `stif_coefse(est, se, p)` in `tables/_stif_tables.R`; or `modelsummary(stars = c("*" = .1, "**" = .05, "***" = .01))` |
 | Table to LaTeX / Markdown / PNG | `index_ols.export_latex / export_markdown / export_png` | `tinytable::save_tt(tt(out), "t.tex")`; `knitr::kable(out, "pipe")`; `save_tt(..., "t.png")` |
 | Point diameter ∝ population | plotly `marker.sizemode="diameter"`; matplotlib `s = d**2` | `scale_radius(limits = c(0, max(pop)))` |
+
+## v1.5 (2026-11-25): Index OLS, prevalence lag in the diagnoses model (D-52)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Switch on a frozen config | `OLSConfig(..., diag_prev_lag=True)`; `dataclasses.replace(o, diag_prev_lag=False)` | `modifyList(o, list(diag_prev_lag = TRUE))` |
+| Which designs take the lag | `index_ols.has_prev_lag(o, family, hiv)` | `isTRUE(o$diag_prev_lag) && family == "own" && hiv == "hiv_diagnoses"` |
+| Another series' lag, full series | `store[(region, "hiv_prevalence")].reindex(years - 1)` | `series_get(ri, region, "hiv_prevalence", yrs - 1)`; or `dplyr::lag(prev)` before the window filter |
+| The model | `ols(y, [1, G, C, S, P(t-1)])` | `lm(diag ~ gonorrhea + chlamydia + syphilis + prev_lag, data = fr)` |
+| Record key only when on (hash-stable) | `{**({"k": v} if on else {})}` | `c(block, if (on) list(k = v))` |
+
+## v1.5 (2026-11-25): Pooled OLS by region (D-53)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| The main regression's county-years in a window | `pooled_ols.panel(res, wide, hiv, sti, region, (a, b))` | `subset(get_panel(...), year >= a & year <= b)` |
+| WLS with an intercept, CR2 for every coefficient | `inference.cr2_design(np.column_stack([1, x]), y, w, fips)` | `clubSandwich::coef_test(lm(y ~ x, weights = w), vcov = "CR2", cluster = fips, test = "Satterthwaite")` |
+| Within / between decomposition of a pooled slope | `inference.demean(x, year, w)`; year means by `groupby("year")` | `plm::plm(y ~ x, model = "within", effect = "time")` vs `model = "between", effect = "time"` (weights aside) |
+| Swap in one imputation's columns | `wide.drop(columns=HIV).merge(county_hiv_m.pivot_table(...), on=["fips", "year"])` | `merge(wide[, !names(wide) %in% HIV], tidyr::pivot_wider(ch_m, names_from = disease, values_from = w))` |
+| Pooled scatter with each fit (D-54) | `figures.pooled_scatter_fig(pres, hiv)`; `pdf_figures.pooled_scatter(pres, hiv, fmt="svg")` | `ggplot(pts, aes(x, y)) + geom_point() + geom_abline(aes(intercept = a, slope = b)) + facet_grid(sti ~ region, scales = "free")`; `ggsave(..., device = "svg")` |
+| A figure as PNG / SVG / PDF bytes | `fig.savefig(buf, format="svg")` | `ggsave(file, plot, device = "svg")` |

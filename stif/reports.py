@@ -454,6 +454,7 @@ INDEX_SECTION_LABELS = {
     "trends": "Trends in the regional index",
     "regressions": "Regressions (inference, slopes, Table 2)",
     "scatter": "County scatter (HIV prevalence and diagnoses)",
+    "pooled_ols": "Pooled OLS by region (county-years, one STI at a time; off by default)",
     "index_ols": "Index OLS (regional time-series regressions; off by default)",
     "levels": "Levels: statewide-base index",
     "cross_section": "2024 cross-section",
@@ -465,15 +466,16 @@ INDEX_SECTION_LABELS = {
 }
 
 
-# The Index OLS section (D-50) is the one section whose settings are configuration (its year window and models
-# change its numbers), so its block enters the record, and the hash, only when it is built. It is off by default so
-# that a default report, and every configuration hash cited so far, is unchanged.
-INDEX_DEFAULT_SECTIONS = [k for k in INDEX_SECTION_LABELS if k != "index_ols"]
+# The Index OLS (D-50) and pooled OLS (D-54) sections are the sections whose settings are configuration (their year
+# windows and models change their numbers), so their blocks enter the record, and the hash, only when they are built.
+# They are off by default so that a default report, and every configuration hash cited so far, is unchanged.
+INDEX_OPT_IN_SECTIONS = ("pooled_ols", "index_ols")
+INDEX_DEFAULT_SECTIONS = [k for k in INDEX_SECTION_LABELS if k not in INDEX_OPT_IN_SECTIONS]
 
 
 def index_sections(sections) -> list[str]:
-    """The sections to build, in report order (None: the default set, every section but Index OLS). Unknown keys are
-    ignored."""
+    """The sections to build, in report order (None: the default set, every section but the opt-in ones, Index OLS
+    and pooled OLS). Unknown keys are ignored."""
     if sections is None:
         return list(INDEX_DEFAULT_SECTIONS)
     chosen = set(sections)
@@ -486,7 +488,7 @@ def _fmt(v, d=2):
 
 def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict, author: str = "Seth Meyer",
                  appendix: bool = True, capture: dict | None = None, sections: list[str] | None = None,
-                 ols_res: dict | None = None) -> bytes:
+                 ols_res: dict | None = None, pooled_res: dict | None = None) -> bytes:
     """The full workup for one state, mirroring Paper STI Index (STI_Index_v2.qmd) section by section.
 
     `sections` builds only the chosen sections (a la carte, D-46; keys of INDEX_SECTION_LABELS, None = all): a
@@ -812,6 +814,10 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
                         "pooled slope.")
             b.figure(pf.scatter(res, hiv), cap)
 
+    # ---- Pooled OLS by region (D-53, D-54) --------------------------------------------------------------------------
+    if "pooled_ols" in sections and pooled_res is not None:
+        pooled_ols_section(b, pooled_res)
+
     # ---- Index OLS (D-50) ------------------------------------------------------------------------------------------
     if "index_ols" in sections and ols_res is not None:
         index_ols_section(b, ols_res)
@@ -1031,6 +1037,14 @@ def index_ols_section(b: Builder, ols_res: dict):
                 col_widths=[w * inch for w in io.pdf_col_widths(nt)])
 
     b.h2("Primary: each region's HIV index on its own STI indexes")
+    if o.diag_prev_lag:
+        b.p("The HIV diagnoses model also takes the region's HIV prevalence index a year earlier (δ), read from the "
+            "full series, so a window starting in 2008 loses its first year. Prevalence in t is not put on diagnoses "
+            "in t−1: prevalence is a stock that holds every diagnosis through its year, so that association is "
+            "mechanical, while prevalence in t−1 holds none of year t's diagnoses (Methods M9). The prevalence model "
+            "is unchanged.")
+        b.equation(r"$\bar{w}^{D}_{R,t}=\beta_{0,R}+\beta_{G}\,\bar{w}^{G}_{R,t}+\beta_{C}\,\bar{w}^{C}_{R,t}+"
+                   r"\beta_{S}\,\bar{w}^{S}_{R,t}+\delta\,\bar{w}^{P}_{R,t-1}+\varepsilon_{R,t}$")
     for hiv in HIV_MEASURES:
         block("own", hiv)
     if o.cross:
@@ -1057,6 +1071,42 @@ def index_ols_section(b: Builder, ols_res: dict):
         for opt in o.dynamic:
             for hiv in HIV_MEASURES:
                 block("dynamic", hiv, opt, figure=False)
+
+
+def pooled_ols_section(b: Builder, pres: dict):
+    """Pooled OLS by region (D-53, D-54): per HIV measure, the scatter with each pooled fit, the slopes summary in the
+    Index OLS column order, then one full table per STI (intercept, slope, df, N, counties, R²)."""
+    from . import pooled_ols as po
+    from .config import HIV_MEASURES
+    cfg = pres["index_cfg"]
+    a, z = pres["cfg"].years
+    M = pres.get("imputations") or 0
+    b.h1("Pooled OLS by region: county-years, one STI index at a time")
+    b.p(f"Each region's county HIV index is regressed on one STI index at a time, with the region's county-years "
+        f"{a}-{z} pooled: the county-years of the main regression in that window, "
+        + ("WLS with the fixed base-year population weights" if cfg.weighted else "OLS with counties unweighted")
+        + ", the region's intercept α (its fixed effect) and no year effects. The year effects of the main regression "
+        "compare counties within a year; without them the slope also follows the regional means over time, so the "
+        "pooled slope is a weighted mix of the two (Methods M10) and differs from the county scatter's line. Standard "
+        "errors are CR2, clustered by county, with Satterthwaite df"
+        + (f"; coefficients are pooled over the {M} imputations by Rubin's rules." if M else ".")
+        + " The slopes summary puts the three single-STI slopes in the Index OLS column order for comparison; they are "
+        "not held at the other STI indexes, as the Index OLS coefficients are.")
+    b.equation(r"$w^{HIV}_{i,t}=\alpha_{R}+\beta_{R,j}\,w^{j}_{i,t}+\varepsilon_{i,t},\qquad i\in R,\ "
+               rf"t\in[{a},{z}],\ j\in\{{G,C,S\}}$")
+    for hiv in HIV_MEASURES:
+        b.h2(f"{LABEL[hiv]}")
+        if po.figure_regions(pres, hiv):
+            b.figure(pf.pooled_scatter(pres, hiv), po.figure_caption(pres, hiv))
+        for kind, h, sti in po.tables_in(pres):
+            if h != hiv:
+                continue
+            nt = po.table_num(pres, kind, h, sti)
+            title = po.table_title(pres, kind, h, sti)
+            if nt is None:
+                b.p(f"*{title}: no region has enough county-years.*", "note")
+                continue
+            b.table(nt.display(), title, notes=po.table_notes(pres, kind, h, sti), num=nt, font_size=6.6)
 
 
 def index_ols_report(res: dict, ols_res: dict, rec: dict, author: str = "Seth Meyer", appendix: bool = True,

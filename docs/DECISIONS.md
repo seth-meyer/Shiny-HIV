@@ -516,3 +516,89 @@ reports (paper v2 configuration in exclude mode with the pooled OLS, and the app
 unaffected (presentation only). Results, the reproduction scripts and their CSVs are unchanged. New test
 `test_table_numbers_parse_exactly_on_every_platform` checks the 15-digit bound on every table CSV, so it would have
 failed on Linux too.
+
+**D-52 (2026-11-25) Index OLS: optional HIV prevalence index in t−1 in the primary HIV diagnoses model (amends D-50;
+Seth: "program a toggleable default to include region's previous prevalence index when regressing for HIV diagnoses.
+So, default is prevalence or diagnosis index against own-region sti indexes, AND option to include HIV prevalence in
+t-1 for HIV diagnosis index in t. ... not including HIV prevalence in t and diagnoses in t-1 ... is a trivial
+correlation ... hence I will not program that in").** `OLSConfig.diag_prev_lag`, off by default; tab switch "Primary,
+HIV diagnoses: + HIV prevalence index in t−1"; CLI `--ols-prev-lag`.
+- **Model:** D̄_{R,t} = β0,R + βG G_{R,t} + βC C_{R,t} + βS S_{R,t} + δ P̄_{R,t−1} + ε, per region, where D̄ and P̄ are
+  the region's diagnoses and prevalence index series of the run (the same w̄_{jRt} as D-50). Only the primary
+  diagnoses model changes. The prevalence model, the ad hoc tests and the supplemental (AR(1)) equations do not take
+  the term (reading: the request names the own-index model; extending the switch to the supplemental diagnoses
+  equations is a one-line change if wanted).
+- **Why one direction only (Seth's reason, recorded in Methods M9):** P_t = P_{t−1} + D_t − X_t in counts (X: deaths
+  and net out-migration), so P_t holds every diagnosis through t, D_{t−1} included, and P_t on D_{t−1} is built in by
+  the accounting. P_{t−1} holds no diagnosis of year t. The identity is exact only for counts: the indexes divide rates
+  by base-year means and average over the counties published each year.
+- **Lag:** read from the full series, like D-50's AR(1) lag: a window starting in 2008 starts in 2009 for this model
+  (no 2007 prevalence); 2008-2024 leaves 16 years and 11 residual df. Under multiple imputation the lagged prevalence
+  index comes from each completed panel, as the dependent variable does.
+- **Tables and figures:** the diagnoses table gains the column "HIV prev.(t−1) δ" and a note; the table title says so;
+  the figures need no change (observed against X′β̂).
+- **Record and hash:** `index_ols.primary_diagnoses_prev_lag` is written only when the switch is on, so every Index OLS
+  configuration hash cited before D-52 is unchanged (tested); `OLSConfig.as_record` (the scripts' CONFIG, not hashed)
+  always carries `diag_prev_lag`, and a record without it reads as off.
+- **Reproduction (rule 8):** both index templates read `CONFIG$index_ols$diag_prev_lag`; Python reproduces the app
+  exactly (exclude, on and off; imputation, on), R to rounding (exclude, on and off).
+- **Caution:** prevalence carries the residence-definition break (California 2015→16; `claude/Prevalence series breaks
+  11-20-26`), which enters this model as the 2017 regressor. With the recommended 2016-2024 prevalence sample the lag
+  model has 2017-2024: 8 years, 5 coefficients, 3 residual df.
+
+**D-53 (2026-11-25) Pooled OLS by region under the county scatter (Seth: "Under Regressions > County Scatter > HIV
+Prevalence and HIV diagnoses, install pooled OLS regressions ... Pool county-years ... This screen only incorporates
+R1, ..., R4 against an individual STI, so you will report pooled OLS fit for every county listed by-region by-year,
+and report the table output results including the intercept for region fixed effects. Similar to Index OLS, you will
+include a Run Pooled OLS button to allow for dynamic updating as the slider bar is adjusted. This is the coefficient
+I will report for individual region sti correlations. Provide table exports in markdown, latex, and .png ... to
+concretely compare the multi-index regression and the individual region individual index regressions").**
+`stif/pooled_ols.py`; `inference.cr2_design`; Methods M10.
+- **Model:** w^HIV_{i,t} = α_R + β_{R,j} w^j_{i,t} + ε, one regression per region, HIV measure and STI j, on the
+  main regression's county-years (`sti_index.get_panel`, imputed where M2 imputes) kept to the scatter slider's years.
+  α_R is the region's intercept, its fixed effect (one regression per region, as in D-50). No year effects (pooled).
+  Weighted runs: WLS with the fixed base-year populations, like the main regression.
+- **Not the scatter's line:** the scatter plots within-year differences and its line is the year-effects slope (M6).
+  The pooled slope is an exact weighted mix of that within-year slope and the slope of the yearly regional means
+  (Methods M10; tested), so the two differ whenever the regional means move together over time. Over the main
+  sample's years it equals the robustness table's "No FE" slope (tested, unweighted and weighted).
+- **Inference (my choice; Seth did not specify):** CR2 clustered by county with Satterthwaite df for both
+  coefficients, the app's cluster-robust standard; county-years are serially correlated within a county, so classical
+  SEs would be too small. `inference.cr2_design` is M6's CR2 written for any design; it reproduces `cr2_inference` on
+  the year-effects design exactly and equals the CR2 sandwich written out by hand (tested). Fewer than three counties:
+  estimate shown without an SE (D-31). Under multiple imputation: each completed panel's county HIV index (now kept by
+  `compute_mi` as `res["mi"]["county_hiv"]`), Rubin's rules with ν_com = the Satterthwaite df.
+- **Tables:** per HIV measure, a summary (rows R1-R4; columns gonorrhea, chlamydia, P&S syphilis slopes, the Index OLS
+  column order, for the comparison Seth asked for) and one full table per STI (intercept α (region FE), slope β,
+  N county-years, counties, R², adjusted R², max λ under imputation). Notes give the estimator, the no-year-effects
+  caveat, the state, base year, suppression mode and the configuration hash. Exports: Markdown, LaTeX (α, β, δ now
+  typeset), PNG, copy Markdown / LaTeX.
+- **On demand:** "Run Pooled OLS" computes all 24 designs for the slider's years; moving the slider marks the tables
+  stale until the next run (as Index OLS).
+- **Record and hash:** `records.index_record(..., pooled=)` adds a `pooled_ols` block (report type
+  `sti_index_pooled_ols`) only when asked, so no existing hash changes (tested). The tables cite that hash; the
+  reproduction code from the same pane carries it.
+- **Reproduction (rule 8):** both index templates, section 4d (`CONFIG["pooled_ols"]`): Python exact (exclude and
+  imputation), R to rounding (exclude; the R template still has no imputation path).
+- **No PDF report** (not asked); tables and code only.
+
+**D-54 (2026-11-25) Pooled OLS by region in the STI Index report, and its scatter (Seth: "Add it to the final report
+output. Also, add a toggle box to generate the scatter plot graphs for the pooled OLS results, with options to export
+those as well").** Amends D-53 ("No PDF report").
+- **Report section** `pooled_ols`, "Pooled OLS by region", between County scatter and Index OLS; **off by default**
+  like Index OLS (D-50), so a default report and every hash cited so far are unchanged (tested). Window: the county
+  scatter slider's years (the Report tab's note says which; CLI `--pooled-years`, default the main sample's years).
+  Contents per HIV measure: the pooled scatter, the slopes summary and one table per STI, through the Builder only
+  (rule 9), so Report Assets carry the figures and every table as numeric CSV (checked). The record carries the
+  `pooled_ols` block and the hash includes it only when the section is built; the tables cite the report's hash.
+- **Reproduction code from the Report tab** now passes the opt-in sections it would rebuild (Index OLS and pooled OLS)
+  with the STI Index report's own record, so the bundle carries the PDF's hash (tested). Before this, ticking Index
+  OLS gave a PDF whose hash the Report tab's code bundle did not carry (a gap since D-50, fixed here).
+- **Scatter toggle** "Show the pooled OLS scatter plots" next to Run Pooled OLS: per HIV measure, rows gonorrhea,
+  chlamydia, P&S syphilis, a column per region with an estimate; county-years on the index scale (not demeaned) with
+  the fitted α̂ + β̂x, "β (se), n" in each panel; hollow 2024 points, dark rings for imputed values, point size the
+  weight in weighted runs. Exports: PNG (200 dpi), SVG and PDF (vector), each with its caption drawn in. Under
+  imputation the points are the imputation-averaged HIV indexes and the line the Rubin means, which are exactly OLS on
+  those points (tested).
+- **Templates:** both write `pooled_ols_points.csv` (compared with the app: Python exact, R to rounding) and
+  `fig_pooled_ols_<hiv>.png` (matplotlib; ggplot2 in R when installed).

@@ -85,6 +85,38 @@
 - [x] Methods M9 (docs/METHODS.md exported); both index templates section 4c: Python exact (exclude and MI), R to
       rounding (exclude); tests/test_index_ols.py (15 tests); NumTable kinds `coefse`, `ftest` with R twins
 
+## v1.5.1 (2026-11-25): prevalence lag in the Index OLS diagnoses model (D-52; APP_VERSION still 1.4.0)
+
+- [x] Index OLS switch "Primary, HIV diagnoses: + HIV prevalence index in t−1" (off by default): the primary HIV
+      diagnoses model in t also takes the region's prevalence index of t−1 (δ), read from the full series; prevalence,
+      ad hoc and supplemental models unchanged; prevalence(t) on diagnoses(t−1) deliberately not offered (stock-flow
+      identity; Methods M9)
+- [x] Table column "HIV prev.(t−1) δ", title and note; tab note shows the lag model's years; report paragraph and
+      equation; record key `primary_diagnoses_prev_lag` only when on (old hashes unchanged, tested); CLI `--ols-prev-lag`
+- [x] Both index templates (rule 8): Python exact (exclude on/off, imputation on), R to rounding (exclude on/off)
+- [x] Tests: tests/test_index_ols.py +2 tests, reproduction tests extended; Methods M9 and docs/METHODS.md; Rosetta rows
+
+## v1.5.2 (2026-11-25): pooled OLS by region under the county scatter (D-53; APP_VERSION still 1.4.0)
+
+- [x] Regressions › County scatter › **Run Pooled OLS**: per region, HIV measure and STI, the county HIV index on one STI
+      index with the region's county-years pooled over the slider's years; the region's intercept α (fixed effect), no
+      year effects; WLS when the run is weighted; CR2 by county (Satterthwaite df) for both coefficients; Rubin under
+      imputation (`compute_mi` now keeps each panel's county HIV index); slider moves mark the tables stale
+- [x] Tables: a slopes summary per HIV measure in the Index OLS column order (G, C, S) and one full table per STI
+      (α, β, df, N, counties, R², adjusted R²); notes carry the configuration hash; Markdown / LaTeX / PNG / copy;
+      reproduction code from the same pane (record type `sti_index_pooled_ols`, block only when asked)
+- [x] `inference.cr2_design` (CR2 for any design); both templates section 4d; Methods M10 (with the exact
+      within/between decomposition of the pooled slope); tests/test_pooled_ols.py (10 tests)
+
+## v1.5.3 (2026-11-25): pooled OLS in the report, and its scatter (D-54; APP_VERSION still 1.4.0)
+
+- [x] STI Index report section "Pooled OLS by region" (opt-in, off by default): scatter, slopes summary and per-STI
+      tables per HIV measure, over the county-scatter slider's years; record block and hash only when built; Report
+      Assets; CLI `--sections ... pooled_ols --pooled-years`
+- [x] Report tab's reproduction code carries the PDF's hash when Index OLS or pooled OLS is ticked (gap since D-50)
+- [x] County scatter: "Show the pooled OLS scatter plots" toggle; PNG / SVG / PDF exports with captions
+- [x] Templates write pooled_ols_points.csv and fig_pooled_ols_<hiv>.png; tests/test_pooled_ols.py now 13 tests
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -148,9 +180,44 @@
   session starts clean. Proposed fix: open question 16. Suite in the Mac's VM (Linux venv outside the project,
   libsass skipped), file by file: 104 passed, 6 skipped (R, browser), 0 failed.
 
-**Next action:** on the Mac, `uv run pytest` (expect `test_r_prints_every_table_exactly_as_the_pdf` to pass now), then `uv run shiny run stif-app.py --launch-browser`: California, paper
-regions, default settings, Compute index, then STI Index › Index OLS: Run Index OLS with one ad hoc STI and AR(1);
-check the figures, a table's Copy Markdown in Safari, and the Index OLS PDF.
+- 2026-11-25: D-52 built and tested in a cloud copy of `main` at a5da670 (no `data/ehe`; R 4.3 installed there).
+  Full suite there, minus the browser test: same result before and after the change, 7 failures, all needing
+  `data/ehe` (6 DataMissingError, plus the data-zip manifest test that expects the restricted files), 2 skips (glmnet,
+  the CA base-2010 record). Every Index OLS test passes, R included. App driven headless in the cloud (EHE lookup
+  stubbed in a throwaway harness, not in the repo): CA paper regions, exclude, pooled OLS, CR2; Run Index OLS with the
+  switch off and on: the diagnoses table gains the δ column, the prevalence table does not, the stale-run warning and
+  the report note follow the switch, no page errors; Index OLS PDF with the switch on renders the paragraph, the
+  equation and the column. Copied to the Mac after Seth's go-ahead (he was running an index check; the 14 files were
+  checked unchanged since a5da670 first). In the Mac's VM (Linux venv and project copy in /tmp, no R): the 7 tests
+  that need `data/ehe` give 6 passed, 1 skipped (`test_r_prints_every_table_exactly_as_the_pdf`, needs R), and the
+  D-52 tests plus `test_reports_and_hash` pass on the Mac's data. Uncommitted; transfer archive in
+  reports/_claude_checks/ (git-ignored; delete freely).
+
+- 2026-11-25 (later): D-53 built and tested in the cloud copy (main at a5da670 + D-52). Cross-checks: the general CR2
+  reproduces `cr2_inference` exactly on the year-effects design and equals the CR2 sandwich written out by hand; the
+  pooled slope over the main sample equals the robustness "No FE" slope (unweighted and weighted) and the M10
+  within/between mix; Python script exact (exclude, imputation), R to rounding (exclude). App driven headless (EHE
+  lookup stubbed in the throwaway harness): CA paper regions, exclude, pooled OLS, CR2; Run Pooled OLS, both HIV
+  measures, slider 2016-2024 marks the tables stale, rerun, the four downloads (md, tex, png, code zip; the zip's
+  hash is the one in the table notes), no page errors. Found on the way and fixed before copying: `\lVert` in M10 is
+  not mathtext and stopped the app at start; every inline Methods formula is now parsed in a check. Full cloud suite
+  (no `data/ehe`): 122 tests, the same 7 `data/ehe` failures as before, 2 skips. Copied to the Mac on Seth's go-ahead
+  (15 files checked unchanged since the D-52 copy, 2 new). In the Mac's VM: the 7 `data/ehe` tests give 6 passed, 1
+  skipped (needs R); `test_app_object_builds`, the pooled-OLS checks and the Python exact reproduction (exclude) pass
+  on the Mac's data. Uncommitted.
+
+- 2026-11-25 (afternoon): D-54 built and tested in the cloud copy. App driven headless (EHE lookup stubbed in the
+  throwaway harness): CA paper regions, exclude, pooled OLS, CR2; slider 2012-2024, Run Pooled OLS, scatter toggle
+  (12 panels), PNG / SVG / PDF downloads; Report tab with only the pooled section ticked: the note names the window,
+  the PDF builds (12 pages) and the code bundle carries its hash; no page errors. Full cloud suite: 125 tests, the
+  same 7 `data/ehe` failures, 2 skips. Copied to the Mac without waiting (Seth: "Don't wait for the go-ahead. Copy
+  away when ready"; 16 files checked unchanged since the D-53 copy). In the Mac's VM: the 7 `data/ehe` tests give 6
+  passed, 1 skipped (needs R); `test_app_object_builds` and the new figure, report-section and hash tests pass on the
+  Mac's data. Uncommitted.
+
+**Next action:** on the Mac, `uv run pytest`, then `uv run shiny run stif-app.py --launch-browser`: California, paper
+regions, Compute index; Regressions › County scatter: set the slider, Run Pooled OLS, tick the scatter toggle, export
+a figure and a table; Report tab: tick Pooled OLS and Index OLS, build the PDF and check both sections.
 
 ## Open questions for Seth
 
@@ -186,9 +253,18 @@ check the figures, a table's Copy Markdown in Safari, and the Index OLS PDF.
 14. (2026-11-24, D-50) Point diameter is strictly proportional to region population, so small regions are dots
     (CA R1 vs R3). Keep, or scale area (sqrt) with a floor?
 15. (2026-11-24, D-50) The R template's Index OLS, like the rest of it, has no imputation path (open question 4).
-16. (2026-11-24) Run cache (would be D-52, amending D-38): save every finished run (Forecasts, specification
+16. (2026-11-24) Run cache (would be D-55, amending D-38; D-52 to D-54 were taken since): save every finished run (Forecasts, specification
     comparison, STI Index, Index OLS, Moran's I) to a git-ignored `cache/` keyed by its full configuration, app version
     and data fingerprint; reuse it when the same configuration is computed again; restore a state's last run when
     switching back to it; restore the last workspace (state, mode, regions, settings, runs) in a new session, by
     loading only. Plus a "Clear cached runs" button. Which symptom did Seth see (page reloaded / "connection lost"
     banner, or a state switch), and go ahead?
+17. (2026-11-25, D-52) The prevalence lag enters only the primary diagnoses model. Also add it to the supplemental
+    (AR(1)) diagnoses equations, where it would sit beside the diagnoses lag?
+18. (2026-11-25, D-52) California's prevalence has the 2015→16 residence-definition break, which enters the lag model
+    as the 2017 regressor. With the recommended 2016-2024 prevalence sample the lag model is 2017-2024: 8 years and 3
+    residual df. Use 2017-2024 for the lag model, or report 2009-2024 with the break stated?
+19. (2026-11-25, D-53) The pooled slope has no year effects, so it is not the scatter's line (M10 gives the exact mix).
+    Add a "year fixed effects" switch to the pooled tables, so both can be reported from one pane?
+20. (2026-11-25, D-53) For an exact comparison with Index OLS's multi-STI coefficients, also offer the pooled county-year
+    regression on all three STI indexes at once? On one sample, single minus multi is the omitted-variable term exactly.

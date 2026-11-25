@@ -544,6 +544,7 @@ index_performance <- function(rates, P) {
 # ---------------------------------------------------------------------------------------------------------------------
 # One observation per year: the regional index w_bar of section 2 over the window CONFIG$index_ols$years.
 #   own      HIV(R,t) = b0(R) + bG G(R,t) + bC C(R,t) + bS S(R,t) + e            (primary; b0(R) the region's intercept)
+#            with CONFIG$index_ols$diag_prev_lag: the HIV diagnoses model also + d PREV(R,t-1)           (D-52)
 #   cross    HIV(k,t) = b0 + sum_R bR STI(R,t) + e                                (ad hoc; one STI, every region)
 #   dynamic  primary + rho HIV(R,t-1) [+ gamma (HIV(t-1) - mean)(STI_t - mean)]  (supplemental; AR(1), cross interaction)
 # Classical OLS, as lm() would give: summary(lm(y ~ ., data = frame))$coefficients and $fstatistic.
@@ -565,6 +566,9 @@ series_get <- function(ri, r, j, yrs) {
   as.numeric(g$w_bar[match(yrs, g$year)])
 }
 
+has_prev_lag <- function(family, hiv)       # the primary HIV diagnoses model + HIV prevalence(t-1), D-52
+  isTRUE(CONFIG$index_ols$diag_prev_lag) && family == "own" && hiv == "hiv_diagnoses"
+
 design_frame <- function(ri, family, hiv, region, option, years) {
   yrs <- seq(as.integer(years[1]), as.integer(years[2]))
   fr <- data.frame(year = yrs, y = series_get(ri, region, hiv, yrs))
@@ -573,6 +577,7 @@ design_frame <- function(ri, family, hiv, region, option, years) {
   } else {
     for (r in REGIONS) fr[[r]] <- series_get(ri, r, option, yrs)
   }
+  if (has_prev_lag(family, hiv)) fr$prev_lag <- series_get(ri, region, "hiv_prevalence", yrs - 1)  # t-1, never t
   if (family == "dynamic") fr$hiv_lag <- series_get(ri, region, hiv, yrs - 1)   # the lag from the full series
   regs <- setdiff(names(fr), c("year", "y"))
   empty <- regs[vapply(regs, function(k) all(is.na(fr[[k]])), logical(1))]
@@ -667,6 +672,109 @@ index_ols_figures <- function(io) {
   }
 }
 
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 4d. Pooled OLS by region: county-years pooled, one STI at a time (the app's stif/pooled_ols.py; Methods M10; D-53)
+# ---------------------------------------------------------------------------------------------------------------------
+#   w_HIV(i,t) = a(R) + b(R,j) w_j(i,t) + e     i in region R, t in CONFIG$pooled_ols$years, j one STI
+# The main regression's county-years (get_panel) in the window; a(R) the region's intercept; no year effects; WLS with
+# the fixed populations when weighted; CR2 by county, Satterthwaite df, for both coefficients. As lm() and clubSandwich
+# would give: coef_test(lm(y ~ x, weights = w), vcov = "CR2", cluster = geography, test = "Satterthwaite").
+POOLED_STIS <- c("gonorrhea", "chlamydia", "syphilis")
+
+cr2_design <- function(X, y, w, clusters, level = 0.95) {
+  # CR2 for every coefficient: V_k = sum_g (p_gk' e_g)^2, p_gk = A_g X_g M c_k; Satterthwaite df per coefficient
+  sw <- sqrt(w); Xs <- X * sw; ys <- y * sw
+  n <- nrow(Xs); K <- ncol(Xs)
+  M <- pinv(crossprod(Xs))
+  beta <- drop(M %*% crossprod(Xs, ys))
+  e <- drop(ys - Xs %*% beta)
+  ssr <- sum(e^2)
+  out <- list(beta = beta, se_ols = sqrt(diag(ssr / max(n - K, 1) * M)), df_ols = max(n - K, 1), ssr = ssr,
+              se = rep(NA_real_, K), df = rep(NA_real_, K), p = rep(NA_real_, K), ci_l = rep(NA_real_, K),
+              ci_u = rep(NA_real_, K))
+  cl <- match(clusters, unique(clusters)); G <- if (length(cl)) max(cl) else 0
+  if (G < MIN_CLUSTERS) return(out)
+  PG <- vector("list", G); RG <- vector("list", G); IDX <- vector("list", G)
+  for (g in seq_len(G)) {
+    idx <- which(cl == g); Xg <- Xs[idx, , drop = FALSE]
+    PG[[g]] <- inv_sqrt_psd(diag(length(idx)) - Xg %*% M %*% t(Xg)) %*% (Xg %*% M)
+    RG[[g]] <- crossprod(Xg, PG[[g]]); IDX[[g]] <- idx
+  }
+  for (k in seq_len(K)) {
+    V <- sum(vapply(seq_len(G), function(g) sum(PG[[g]][, k] * e[IDX[[g]]])^2, numeric(1)))
+    R <- sapply(RG, function(r) r[, k])
+    Q <- -t(R) %*% M %*% R
+    diag(Q) <- diag(Q) + vapply(PG, function(P) sum(P[, k]^2), numeric(1))
+    df <- if (sum(Q * Q) > 0) sum(diag(Q))^2 / sum(Q * Q) else NA_real_
+    se <- sqrt(V)
+    out$se[k] <- se; out$df[k] <- df
+    if (se > 0 && is.finite(df)) {
+      crit <- qt(0.5 + level / 2, df)
+      out$p[k] <- 2 * pt(abs(beta[k] / se), df, lower.tail = FALSE)
+      out$ci_l[k] <- beta[k] - crit * se; out$ci_u[k] <- beta[k] + crit * se
+    }
+  }
+  out
+}
+
+pooled_ols <- function(wide, P, last) {
+  # last: the main sample's last year (the main regression's panel), then the window CONFIG$pooled_ols$years
+  yrs <- as.integer(CONFIG$pooled_ols$years)
+  fits <- list(); coefs <- list(); miss <- list(); pts <- list()
+  for (hiv in HIV) for (sti in POOLED_STIS) for (r in REGIONS) {
+    key <- data.frame(hiv = hiv, sti = sti, region = r)
+    d <- get_panel(wide, r, hiv, sti, last, P)
+    if (nrow(d)) d <- d[d$year >= yrs[1] & d$year <= yrs[2], , drop = FALSE]
+    if (nrow(d) < 3) {
+      miss[[length(miss) + 1]] <- cbind(key, reason = sprintf("%d county-years in the window (fewer than three)",
+                                                              nrow(d)))
+      next
+    }
+    if (diff(range(d$x)) == 0) {
+      miss[[length(miss) + 1]] <- cbind(key, reason = "the STI index does not vary in the window"); next
+    }
+    f <- cr2_design(cbind(1, d$x), d$y, d$w, d$geography)
+    sst <- sum(d$w * (d$y - weighted.mean(d$y, d$w))^2); n <- nrow(d)
+    r2 <- if (sst > 0) 1 - f$ssr / sst else NA_real_
+    coefs[[length(coefs) + 1]] <- cbind(key[c(1, 1), ], term = c("const", "slope"), est = f$beta, se = f$se, df = f$df,
+                                        p = f$p, ci_l = f$ci_l, ci_u = f$ci_u, lambda = NA_real_, se_ols = f$se_ols,
+                                        df_ols = f$df_ols)
+    pts[[length(pts) + 1]] <- cbind(key[rep(1, nrow(d)), ], fips = d$geography, county = d$county, year = d$year,
+                                    x = d$x, y = d$y, w = d$w)
+    fits[[length(fits) + 1]] <- cbind(key, n = n, counties = length(unique(d$geography)), first_year = min(d$year),
+                                      last_year = max(d$year), r2 = r2, adj_r2 = 1 - (1 - r2) * (n - 1) / (n - 2),
+                                      cluster_robust = all(is.finite(f$se)), max_lambda = NA_real_, imputations = 0)
+  }
+  list(fits = if (length(fits)) do.call(rbind, fits) else NULL,
+       coefs = if (length(coefs)) do.call(rbind, coefs) else NULL,
+       points = if (length(pts)) do.call(rbind, pts) else NULL,
+       missing = if (length(miss)) do.call(rbind, miss) else
+         data.frame(hiv = character(0), sti = character(0), region = character(0), reason = character(0)))
+}
+
+pooled_ols_figures <- function(po) {
+  # One figure per HIV measure: STI rows, region columns, county-years and the pooled fit a + b x (D-54)
+  if (!requireNamespace("ggplot2", quietly = TRUE) || is.null(po$points)) return(invisible())
+  library(ggplot2)
+  cf <- po$coefs
+  for (hiv in HIV) {
+    p <- po$points[po$points$hiv == hiv, ]
+    if (!nrow(p)) next
+    ab <- merge(cf[cf$hiv == hiv & cf$term == "const", c("sti", "region", "est")],
+                cf[cf$hiv == hiv & cf$term == "slope", c("sti", "region", "est")], by = c("sti", "region"),
+                suffixes = c("_a", "_b"))
+    p$sti <- factor(p$sti, levels = POOLED_STIS); ab$sti <- factor(ab$sti, levels = POOLED_STIS)
+    g <- ggplot(p, aes(x, y)) + geom_point(aes(colour = region), size = 0.8, alpha = 0.5, show.legend = FALSE) +
+      geom_abline(data = ab, aes(intercept = est_a, slope = est_b), linewidth = 0.4) +
+      facet_grid(sti ~ region, scales = "free") +
+      labs(x = "STI index (region base = 1)", y = paste(hiv, "index (region base = 1)"),
+           title = sprintf("%s: pooled OLS by region, county-years %d-%d", hiv,
+                           as.integer(CONFIG$pooled_ols$years[1]), as.integer(CONFIG$pooled_ols$years[2]))) +
+      theme_minimal(base_size = 8)
+    ggsave(file.path(OUT_DIR, paste0("fig_pooled_ols_", hiv, ".png")), g, width = 9, height = 6.6, dpi = 200)
+  }
+}
 
 # ---------------------------------------------------------------------------------------------------------------------
 # 5. Tables 1-3 as printed in the report
@@ -887,6 +995,16 @@ main <- function() {
     index_ols_figures(io)
     message(sprintf("Index OLS: %d models, %d-%d.", NROW(io$fits), as.integer(CONFIG$index_ols$years[1]),
                     as.integer(CONFIG$index_ols$years[2])))
+  }
+  if (!is.null(CONFIG$pooled_ols)) {
+    po <- pooled_ols(wide, P, rg$samples[[main_sample]])
+    write_out(po$fits, "pooled_ols_fits.csv")
+    write_out(po$coefs, "pooled_ols_coefs.csv")
+    write_out(po$missing, "pooled_ols_missing.csv")
+    write_out(po$points, "pooled_ols_points.csv")
+    pooled_ols_figures(po)
+    message(sprintf("Pooled OLS by region: %d models, county-years %d-%d.", NROW(po$fits),
+                    as.integer(CONFIG$pooled_ols$years[1]), as.integer(CONFIG$pooled_ols$years[2])))
   }
   if (requireNamespace("jsonlite", quietly = TRUE))
     writeLines(jsonlite::toJSON(CONFIG, auto_unbox = TRUE, pretty = TRUE), file.path(OUT_DIR, "config_used.json"))

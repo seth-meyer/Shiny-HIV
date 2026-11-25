@@ -123,6 +123,57 @@ def cr2_inference(d: pd.DataFrame, level: float = 0.95) -> dict:
             "ci_u": beta[0] + crit * se}
 
 
+def cr2_design(X: np.ndarray, y: np.ndarray, w: np.ndarray, clusters, level: float = 0.95) -> dict:
+    """WLS of y on the columns of X (no column added) with CR2 standard errors and Satterthwaite df for every
+    coefficient, clustered by `clusters` (D-53: the pooled county-year OLS; cr2_inference is this with X = [x, 1, year
+    dummies] and only the first coefficient, which a test checks).
+
+    After sqrt(w) scaling, M = (X'X)^+, e the residuals, A_g = (I - X_g M X_g')^(-1/2) and, for coefficient k with
+    unit vector c_k, p_gk = A_g X_g M c_k: V_k = sum_g (p_gk' e_g)^2 and df_k = (tr Q_k)^2 / ||Q_k||_F^2 with
+    Q_k,gh = 1[g = h] p_gk'p_gk - r_gk' M r_hk, r_gk = X_g' p_gk (Bell and McCaffrey 2002; Pustejovsky and Tipton
+    2018). Also the classical WLS variance s^2 M, s^2 = e'e / (n - p). CR2 is NaN with fewer than MIN_CLUSTERS
+    clusters (D-31).
+    # R: fit <- lm(y ~ X - 1, weights = w); clubSandwich::coef_test(fit, vcov = "CR2", cluster = clusters,
+    #    test = "Satterthwaite")"""
+    X = np.asarray(X, float)
+    w = np.asarray(w, float)
+    sw = np.sqrt(w)
+    Xs, ys = X * sw[:, None], np.asarray(y, float) * sw
+    n, K = Xs.shape
+    M = np.linalg.pinv(Xs.T @ Xs)
+    beta = M @ Xs.T @ ys
+    e = ys - Xs @ beta
+    ssr = float(e @ e)
+    se_ols = np.sqrt(np.diag(ssr / max(n - K, 1) * M))
+    out = {"beta": beta, "se_ols": se_ols, "df_ols": float(max(n - K, 1)), "ssr": ssr,
+           "se": np.full(K, np.nan), "df": np.full(K, np.nan), "p": np.full(K, np.nan),
+           "ci_l": np.full(K, np.nan), "ci_u": np.full(K, np.nan)}
+    cl = pd.factorize(pd.Series(clusters).to_numpy())[0]
+    G = int(cl.max()) + 1 if len(cl) else 0
+    if G < MIN_CLUSTERS:
+        return out
+    PG, RG = [], []
+    for g in range(G):
+        idx = np.nonzero(cl == g)[0]
+        Xg = Xs[idx]
+        Pg = _inv_sqrt_psd(np.eye(len(idx)) - Xg @ M @ Xg.T) @ (Xg @ M)        # columns: p_gk for every k
+        PG.append((idx, Pg))
+        RG.append(Xg.T @ Pg)                                                      # columns: r_gk
+    for k in range(K):
+        V = sum(float(Pg[:, k] @ e[idx]) ** 2 for idx, Pg in PG)
+        R = np.column_stack([r[:, k] for r in RG])
+        Q = -R.T @ M @ R
+        Q[np.diag_indices(G)] += np.array([Pg[:, k] @ Pg[:, k] for _, Pg in PG])
+        df = float(np.trace(Q) ** 2 / np.sum(Q * Q)) if np.sum(Q * Q) > 0 else np.nan
+        se = np.sqrt(V)
+        out["se"][k], out["df"][k] = se, df
+        if se > 0 and np.isfinite(df):
+            crit = stats.t.ppf(0.5 + level / 2, df)
+            out["p"][k] = 2 * stats.t.sf(abs(beta[k] / se), df)
+            out["ci_l"][k], out["ci_u"][k] = beta[k] - crit * se, beta[k] + crit * se
+    return out
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Wild cluster restricted bootstrap-t (closed form)
 # ---------------------------------------------------------------------------------------------------------------------

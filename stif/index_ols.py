@@ -7,6 +7,10 @@ is weighted), over the years of a window [a, b]. Three families:
   own      HIV_{R,t} = β0,R + βG G_{R,t} + βC C_{R,t} + βS S_{R,t} + ε_{R,t}
            the primary regression, one per region and HIV measure. β0,R is the region's intercept, its fixed
            effect: each region has its own regression, so the two are the same thing.
+           Option (D-52, off by default): the HIV diagnoses model also takes the region's HIV prevalence index a year
+           earlier, + δ PREV_{R,t-1}, read from the full series. The prevalence model never does, and prevalence in t
+           is never put on diagnoses in t-1: P_t = P_{t-1} + D_t - X_t, so P_t holds every diagnosis through t and
+           that association is mechanical. P_{t-1} holds none of D_t.
   cross    HIV_{k,t} = β0 + Σ_R βR STI_{R,t} + ε_{k,t}        (ad hoc; one STI at a time, every assigned region's
            index of it on the right, one regression per dependent region k). Intercept by default; without it R² is
            uncentred and the F-test is of every coefficient.
@@ -55,8 +59,8 @@ DYNAMIC_OPTIONS = {"ar1": "AR(1): + ρ·HIV(t−1)",
                    "syphilis": "AR(1) + HIV(t−1) × syphilis"}
 DEFAULT_YEARS = (2008, 2024)                                # every HIV year; 2024 STI values are forecasts
 TERM_LABEL = {"const": "Intercept β₀", "gonorrhea": "Gonorrhea", "chlamydia": "Chlamydia",
-              "syphilis": "P&S syphilis", "hiv_lag": "HIV(t−1) ρ", "x_gonorrhea": "HIV(t−1)×G",
-              "x_chlamydia": "HIV(t−1)×C", "x_syphilis": "HIV(t−1)×S"}
+              "syphilis": "P&S syphilis", "prev_lag": "HIV prev.(t−1) δ", "hiv_lag": "HIV(t−1) ρ",
+              "x_gonorrhea": "HIV(t−1)×G", "x_chlamydia": "HIV(t−1)×C", "x_syphilis": "HIV(t−1)×S"}
 # The note uses the asterisk operator (U+2217): the report Builder reads paired ASCII asterisks as bold. Table cells keep
 # ASCII stars (a star after a digit is never markup), which the CSV, the R helpers and the exports share.
 STARS_NOTE = "∗ p < 0.10, ∗∗ p < 0.05, ∗∗∗ p < 0.01; standard errors in parentheses."
@@ -65,29 +69,39 @@ STARS_NOTE = "∗ p < 0.10, ∗∗ p < 0.05, ∗∗∗ p < 0.01; standard errors
 @dataclass(frozen=True)
 class OLSConfig:
     """What the Index OLS tab computes: the year window, the ad hoc (cross-region) STIs, whether those keep an
-    intercept, and the supplemental (dynamic) options. The primary own-index models are always fitted."""
+    intercept, and the supplemental (dynamic) options. The primary own-index models are always fitted;
+    `diag_prev_lag` adds the region's HIV prevalence index in t-1 to the primary HIV diagnoses model (D-52)."""
     years: tuple[int, int] = DEFAULT_YEARS
     cross: tuple[str, ...] = ()                 # subset of STI_ORDER
     cross_intercept: bool = True
     dynamic: tuple[str, ...] = ()               # subset of DYNAMIC_OPTIONS
+    diag_prev_lag: bool = False                 # primary HIV diagnoses model: + δ HIV prevalence(R, t-1)
 
     def normalised(self) -> "OLSConfig":
         a, b = sorted(int(y) for y in self.years)
         return OLSConfig(years=(a, b), cross=tuple(s for s in STI_ORDER if s in set(self.cross)),
                          cross_intercept=bool(self.cross_intercept),
-                         dynamic=tuple(o for o in DYNAMIC_OPTIONS if o in set(self.dynamic)))
+                         dynamic=tuple(o for o in DYNAMIC_OPTIONS if o in set(self.dynamic)),
+                         diag_prev_lag=bool(self.diag_prev_lag))
 
     def as_record(self) -> dict:
         c = self.normalised()
         return {"years": list(c.years), "cross": list(c.cross), "cross_intercept": c.cross_intercept,
-                "dynamic": list(c.dynamic)}
+                "dynamic": list(c.dynamic), "diag_prev_lag": c.diag_prev_lag}
 
     @classmethod
     def from_record(cls, d: dict | None) -> "OLSConfig":
         d = d or {}
         return cls(years=tuple(d.get("years", DEFAULT_YEARS)), cross=tuple(d.get("cross", ())),
                    cross_intercept=bool(d.get("cross_intercept", True)),
-                   dynamic=tuple(d.get("dynamic", ()))).normalised()
+                   dynamic=tuple(d.get("dynamic", ())), diag_prev_lag=bool(d.get("diag_prev_lag", False))).normalised()
+
+
+def has_prev_lag(ocfg: OLSConfig, family: str, hiv: str) -> bool:
+    """Does this design carry δ·HIV prevalence(t-1)? Only the primary HIV diagnoses model, and only when asked (D-52).
+    # R: has_prev_lag <- function(o, family, hiv) isTRUE(o$diag_prev_lag) && family == "own" && hiv == "hiv_diagnoses"
+    """
+    return bool(ocfg.diag_prev_lag) and family == "own" and hiv == "hiv_diagnoses"
 
 
 # =====================================================================================================================
@@ -102,11 +116,14 @@ def designs(ocfg: OLSConfig, regions: list[str]) -> list[tuple[str, str, str, st
     return out
 
 
-def terms_of(family: str, option: str, regions: list[str], intercept: bool = True) -> list[str]:
-    """The coefficients a design can have, in table order (a design may lose a regressor with no data)."""
+def terms_of(family: str, option: str, regions: list[str], intercept: bool = True, prev_lag: bool = False) -> list[str]:
+    """The coefficients a design can have, in table order (a design may lose a regressor with no data). `prev_lag`:
+    the design carries HIV prevalence(t-1) (has_prev_lag)."""
     if family == "cross":
         return (["const"] if intercept else []) + list(regions)
     t = ["const", *STI_ORDER]
+    if prev_lag:
+        t.append("prev_lag")
     if family == "dynamic":
         t.append("hiv_lag")
         if option != "ar1":
@@ -120,11 +137,14 @@ def series_store(ri: pd.DataFrame) -> dict:
 
 
 def design_frame(store: dict, family: str, hiv: str, region: str, option: str, regions: list[str],
-                 years: tuple[int, int]) -> tuple[pd.DataFrame, list[str]]:
+                 years: tuple[int, int], prev_lag: bool = False) -> tuple[pd.DataFrame, list[str]]:
     """The model frame (index: year; y and the regressors, without the constant) and notes on what was dropped.
 
     Years with any missing value are dropped; a regressor with no value in the window (an undefined index, D-30) is
-    dropped first, with a note. Interaction partners are centred at the sample means after the rows are fixed."""
+    dropped first, with a note. Interaction partners are centred at the sample means after the rows are fixed.
+    `prev_lag` (the primary HIV diagnoses model, D-52) adds the region's HIV prevalence index in t-1, read from the
+    full series like the AR(1) lag, so only a window starting in 2008 loses its first year.
+    # R: fr$prev_lag <- series_get(ri, region, "hiv_prevalence", yrs - 1)"""
     yrs = np.arange(int(years[0]), int(years[1]) + 1)
     get = lambda r, j: store.get((r, j), pd.Series(dtype=float)).reindex(yrs).to_numpy(float)  # noqa: E731
     cols = {"y": get(region, hiv)}
@@ -134,6 +154,9 @@ def design_frame(store: dict, family: str, hiv: str, region: str, option: str, r
     else:
         for r in regions:
             cols[r] = get(r, option)
+    if prev_lag:                                 # HIV prevalence in t-1 (never t): D-52
+        prev = store.get((region, "hiv_prevalence"), pd.Series(dtype=float))
+        cols["prev_lag"] = prev.reindex(yrs - 1).to_numpy(float)
     if family == "dynamic":
         lag = store.get((region, hiv), pd.Series(dtype=float)).reindex(yrs - 1).to_numpy(float)
         cols["hiv_lag"] = lag
@@ -226,9 +249,10 @@ def fit_design(stores: list[dict], family: str, hiv: str, region: str, option: s
                ocfg: OLSConfig) -> dict:
     """One design on every store (one per completed panel, or the single published-data store), pooled."""
     intercept = family != "cross" or ocfg.cross_intercept
+    prev = has_prev_lag(ocfg, family, hiv)
     fits, frames, notes, reason = [], [], [], ""
     for store in stores:
-        frame, nt = design_frame(store, family, hiv, region, option, regions, ocfg.years)
+        frame, nt = design_frame(store, family, hiv, region, option, regions, ocfg.years, prev_lag=prev)
         notes = nt
         terms = [c for c in frame.columns if c != "y"]
         if not len(frame):
@@ -347,7 +371,8 @@ def pdf_col_widths(nt: NumTable, total: float = 6.5) -> list[float]:
 def table_title(ols_res: dict, family: str, hiv: str, option: str) -> str:
     a, b = ols_res["cfg"].years
     if family == "own":
-        what = f"{LABEL[hiv]} index on the region's gonorrhea, chlamydia and P&S syphilis indexes"
+        what = f"{LABEL[hiv]} index on the region's gonorrhea, chlamydia and P&S syphilis indexes" + (
+            " and its HIV prevalence index in t−1" if has_prev_lag(ols_res["cfg"], family, hiv) else "")
     elif family == "cross":
         what = f"{LABEL[hiv]} index of each region on every region's {LABEL[option].lower()} index"
     else:
@@ -361,7 +386,8 @@ def table_num(ols_res: dict, family: str, hiv: str, option: str = "") -> NumTabl
     regions = ols_res["regions"]
     cfg = ols_res["index_cfg"]
     F, C = ols_res["fits"], ols_res["coefs"]
-    terms = terms_of(family, option, regions, ols_res["cfg"].cross_intercept)
+    terms = terms_of(family, option, regions, ols_res["cfg"].cross_intercept,
+                     prev_lag=has_prev_lag(ols_res["cfg"], family, hiv))
     sel = lambda D: D[(D["family"] == family) & (D["hiv"] == hiv) & (D["option"] == option)] if len(D) else D  # noqa
     Fs, Cs = sel(F), sel(C)
     if Fs is None or not len(Fs):
@@ -404,6 +430,11 @@ def table_notes(ols_res: dict, family: str, hiv: str, option: str = "") -> list[
                                                                     "unweighted county") + f" mean, base {cfg.base_year}). "
                + ("F tests that every slope is 0; R² is centred." if intercept else
                   "No intercept: F tests that every coefficient is 0, and R² is uncentred (about the origin)."))
+    if has_prev_lag(o, family, hiv):
+        out.append("δ is the coefficient on the region's HIV prevalence index in t−1, read from the full series "
+                   "(HIV data begin in 2008, so a window starting in 2008 loses its first year). Prevalence is a "
+                   "stock: it holds the diagnoses through t−1 and none of year t's, and it moves slowly, so it can "
+                   "stand in for the region's trend.")
     if family == "dynamic":
         out.append("ρ is the coefficient on the region's HIV index in t−1, read from the full series. Interaction "
                    "partners are centred at the sample means, so ρ is the persistence at the mean "
@@ -457,8 +488,9 @@ def export_markdown(nt: NumTable, title: str, notes: list[str]) -> str:
 
 
 _TEX = [("\\", r"\textbackslash{}"), ("&", r"\&"), ("%", r"\%"), ("#", r"\#"), ("_", r"\_"), ("$", r"\$"),
-        ("β₀", r"$\beta_0$"), ("ρ", r"$\rho$"), ("λ", r"$\lambda$"), ("R²", r"$R^2$"), ("²", r"$^2$"),
-        ("×", r"$\times$"), ("−", "-"), ("—", "---"), ("≤", r"$\leq$"), ("·", r"$\cdot$"), ("∗", "*")]
+        ("β₀", r"$\beta_0$"), ("β", r"$\beta$"), ("ρ", r"$\rho$"), ("δ", r"$\delta$"), ("α", r"$\alpha$"),
+        ("λ", r"$\lambda$"), ("R²", r"$R^2$"), ("²", r"$^2$"), ("×", r"$\times$"), ("−", "-"), ("—", "---"),
+        ("≤", r"$\leq$"), ("·", r"$\cdot$"), ("∗", "*")]
 
 
 def _tex(s: str) -> str:

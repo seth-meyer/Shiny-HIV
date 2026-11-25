@@ -272,7 +272,21 @@ def sections() -> dict[str, dict]:
         ("eq", r"$\bar{w}^{HIV}_{R,t}=\beta_{0,R}+\beta_{G}\,\bar{w}^{G}_{R,t}+\beta_{C}\,\bar{w}^{C}_{R,t}+"
                r"\beta_{S}\,\bar{w}^{S}_{R,t}+\varepsilon_{R,t}$"),
         ("p", "$\\beta_{0,R}$ is the region's fixed effect: each region has its own regression, so it is that "
-              "regression's intercept. Ad hoc cross-region tests take one STI *j* at a time and put every assigned "
+              "regression's intercept. An option, off by default, adds the region's HIV prevalence index a year "
+              "earlier to the HIV diagnoses model (D the diagnoses index, P the prevalence index), read from the full "
+              "series, so only a window starting in 2008 (the first HIV year) loses its first year; the prevalence "
+              "model is unchanged:"),
+        ("eq", r"$\bar{w}^{D}_{R,t}=\beta_{0,R}+\beta_{G}\,\bar{w}^{G}_{R,t}+\beta_{C}\,\bar{w}^{C}_{R,t}+"
+               r"\beta_{S}\,\bar{w}^{S}_{R,t}+\delta\,\bar{w}^{P}_{R,t-1}+\varepsilon_{R,t}$"),
+        ("p", "The lag runs one way only. In counts the stock of people living with diagnosed HIV obeys "
+              "$P_{t}=P_{t-1}+D_{t}-X_{t}$, with $X_{t}$ deaths and net out-migration, so "
+              "$P_{t}=P_{t_0}+\\sum_{s=t_0+1}^{t}(D_{s}-X_{s})$. Prevalence in *t* contains every diagnosis "
+              "through *t*, $D_{t-1}$ included, so its association with $D_{t-1}$ is built in by the accounting "
+              "rather than found in the data, and that regression is not offered. $P_{t-1}$ contains no diagnosis of year *t*, so "
+              "$\\delta$ is the association of year-*t* diagnoses with the stock already diagnosed, given that "
+              "year's STI indexes. The identity is exact for counts only: the indexes divide rates by base-year "
+              "means (M5) and average over the counties published each year, so for them it holds approximately."),
+        ("p", "Ad hoc cross-region tests take one STI *j* at a time and put every assigned "
               "region's index of it on the right-hand side, one regression per dependent region *k* (an intercept by "
               "default; without one, R² is uncentred and F tests every coefficient):"),
         ("eq", r"$\bar{w}^{HIV}_{k,t}=\beta_{0}+\sum_{R}\beta_{R}\,\bar{w}^{j}_{R,t}+\varepsilon_{k,t},\qquad "
@@ -294,7 +308,8 @@ def sections() -> dict[str, dict]:
                r"\mathrm{VIF}_{j}=\left[\mathrm{corr}(Z)^{-1}\right]_{jj}$"),
         ("p", "Coefficients carry stars at p < 0.10, 0.05 and 0.01. Under multiple imputation (M2) each model is "
               "fitted to the regional HIV index of every completed panel (the STI indexes are not imputed, but "
-              "the lagged HIV index of the supplemental models is); coefficients are pooled by Rubin's rules with "
+              "the lagged HIV index of the supplemental models and the lagged prevalence index of the diagnoses "
+              "option are); coefficients are pooled by Rubin's rules with "
               "the Barnard-Rubin df of M2 ($\\nu_{com}=n-p$), and the F-test by the D1 statistic of Li, "
               "Raghunathan and Rubin (1991):"),
         ("eq", r"$D_{1}=\frac{\bar{Q}'\bar{U}^{-1}\bar{Q}}{k\,(1+r)},\quad r=\frac{(1+1/M)\,\mathrm{tr}"
@@ -304,12 +319,54 @@ def sections() -> dict[str, dict]:
               "$F_{k,\\,n-p}$ exactly. R², Durbin-Watson and VIF are averaged over imputations; the figures plot "
               "the mean observed index against $\\bar{X}\\bar{\\beta}$."),
         ("p", "**Reading the results.** These are associations between regional series over a handful of years. "
-              "Over 2008-2024 (17 years) the primary model has 13 residual df, the ad hoc tests 12 with four "
-              "regions, the supplemental models 10-11; a short window leaves few (8 years: 4, 3 and 1-2); the "
+              "Over 2008-2024 (17 years) the primary model has 13 residual df (11 for diagnoses with the "
+              "prevalence lag, which also starts in 2009), the ad hoc tests 12 with four regions, the supplemental "
+              "models 10-11; a short window leaves few (8 years: 4, 3 and 1-2); the "
               "regional STI indexes trend together, so "
               "large VIFs make individual coefficients imprecise even when F is large; a Durbin-Watson far from 2 "
               "means serially correlated residuals, under which classical standard errors are too small. 2024 STI "
               "values are forecasts (M5)."),
+    ]}
+    S["pooled_ols"] = {"title": "M10. Pooled OLS by region: county-years, one STI index at a time", "blocks": [
+        ("p", "Under the county scatter (Regressions tab), each region's county HIV index is regressed on one STI "
+              "index *j* with the region's county-years pooled over the window $t=a,\\ldots,b$ the scatter's "
+              "slider keeps. The sample is the main regression's (M6): every county-year of region R with both "
+              "indexes, imputed where M2 imputes, in the main sample's years, kept to the window. One regression "
+              "per region, HIV measure and STI:"),
+        ("eq", r"$w^{HIV}_{i,t}=\alpha_{R}+\beta_{R,j}\,w^{j}_{i,t}+\varepsilon_{i,t},\qquad i\in R,\ "
+               r"t\in[a,b],\ j\in\{G,C,S\}$"),
+        ("p", "$\\alpha_{R}$ is the region's fixed effect: each region has its own regression, so it is that "
+              "regression's intercept (as in M9). There are no year effects. With the year effects of M6, "
+              "Frisch-Waugh-Lovell makes the slope a within-year comparison of counties, which is what the "
+              "scatter plots (each index as a difference from the region's mean that year). Without them the slope "
+              "also uses the movement of the regional means over time. With $\\tilde{x}_{it}=x_{it}-\\bar{x}_{t}$ "
+              "(the year means of the region, weighted when the run is), the pooled slope decomposes into a "
+              "within-year and a between-year part:"),
+        ("eq", r"$\hat{\beta}^{pool}=\frac{\sum_{i,t}\pi_{i}\tilde{x}_{it}^{2}}{S_{xx}}\,\hat{\beta}^{within}+"
+               r"\frac{\sum_{t}\Pi_{t}(\bar{x}_{t}-\bar{x})^{2}}{S_{xx}}\,\hat{\beta}^{between},\qquad "
+               r"S_{xx}=\sum_{i,t}\pi_{i}(x_{it}-\bar{x})^{2}$"),
+        ("p", "Here $\\pi_i$ are the county weights (1 when unweighted), $\\Pi_t=\\sum_i\\pi_i$ over the "
+              "counties in year *t*, $\\hat\\beta^{within}$ is the year-effects slope of M6 on the same "
+              "county-years and $\\hat\\beta^{between}$ the slope of the year means $\\bar y_t$ on "
+              "$\\bar x_t$ with weights $\\Pi_t$. The decomposition is exact because the within and between parts of x "
+              "are orthogonal under the weights. Over the main sample's years the pooled slope is the robustness "
+              "table's \"No FE\" slope. Estimation is OLS, or WLS with the fixed base-year populations of M5 when "
+              "the run is weighted. Both coefficients carry CR2 standard errors clustered by county with "
+              "Satterthwaite df (M6's estimator, written for any design: for coefficient *k*, "
+              "$p_{gk}=A_{g}X_{g}Mc_{k}$, $V_{k}=\\sum_{g}(p_{gk}'e_{g})^{2}$, "
+              "$\\nu_{k}=(\\mathrm{tr}\\,Q_{k})^{2}/\\Vert Q_{k}\\Vert_{F}^{2}$); with fewer than three "
+              "counties there is none (D-31). Under multiple imputation each completed panel's county HIV index is "
+              "used and the coefficients are pooled by Rubin's rules with the Barnard-Rubin df, $\\nu_{com}$ the "
+              "Satterthwaite df; R² is averaged."),
+        ("p", "**Reading the results.** $\\beta_{R,j}$ is a marginal association: one STI at a time, not holding "
+              "the other two, unlike the Index OLS coefficients (M9), which also come from regional means over "
+              "years rather than county-years. County-years are serially correlated within a county, so classical "
+              "standard errors would be too small; CR2 allows any correlation within a county. 2024 STI values are "
+              "forecasts (M5). The pooled scatter (the county-scatter toggle and the report section) plots each "
+              "panel's county-years on the index scale with the line $\\hat\\alpha_{R}+\\hat\\beta_{R,j}x$; "
+              "under multiple imputation the points are the imputation-averaged HIV indexes and the line the "
+              "Rubin means, which are the OLS fit to those points because OLS is linear in *y* and the rows and *x* "
+              "are the same in every imputation."),
     ]}
     return S
 

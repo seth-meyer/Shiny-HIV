@@ -355,6 +355,72 @@ def scatter(res: dict, hiv: str) -> bytes:
     return _png(fig)
 
 
+def pooled_scatter(pres: dict, hiv: str, fmt: str = "png", caption: bool = False) -> bytes:
+    """The app's pooled OLS scatter (figures.pooled_scatter_fig) for the PDF and the exports (D-54): rows gonorrhea,
+    chlamydia, P&S syphilis, one column per region with an estimate, county-years on the index scale and the pooled
+    fit α + βx. `fmt`: png (200 dpi), svg or pdf (vector); `caption` draws the caption into the figure (the
+    exports, which stand alone; the PDF report prints it below the figure instead)."""
+    from .pooled_ols import STI_ORDER, STI_SHORT_LABEL, figure_caption, figure_regions, line
+    cfg = pres["index_cfg"]
+    regions = figure_regions(pres, hiv)
+    a, b = pres["cfg"].years
+    if not regions:
+        fig, ax = plt.subplots(figsize=(7, 1.2))
+        ax.text(0.5, 0.5, f"No pooled estimate for {LABEL[hiv]} in {a}-{b}.", ha="center")
+        ax.set_axis_off()
+        return _save(fig, fmt)
+    P = pres["points"]
+    size = {1: (6.0, 6.0), 2: (7.0, 6.0), 3: (8.4, 6.6)}.get(len(regions), (10.0, 6.6))
+    fig, axes = plt.subplots(3, len(regions), figsize=size, squeeze=False)
+    for k, sti in enumerate(STI_ORDER):
+        for c, r in enumerate(regions):
+            ax = axes[k, c]
+            if k == 0:
+                ax.set_title(cfg.region_label(r))
+            if c == 0:
+                ax.set_ylabel(STI_SHORT_LABEL[sti], fontsize=7)
+            d = P[(P["hiv"] == hiv) & (P["sti"] == sti) & (P["region"] == r)]
+            if d.empty:
+                ax.text(0.5, 0.5, "no estimate", transform=ax.transAxes, ha="center", fontsize=7, color=INK_SOFT)
+                ax.set_xticks([])
+                ax.set_yticks([])
+                continue
+            sz = (3 + 40 * d["w"] / d["w"].max()) if cfg.weighted else pd.Series(4.0, index=d.index)
+            pre = d["year"] < 2024
+            ax.scatter(d.loc[pre, "x"], d.loc[pre, "y"], s=sz[pre], alpha=0.45, color=REGION_COLORS[r], lw=0)
+            ax.scatter(d.loc[~pre, "x"], d.loc[~pre, "y"], s=sz[~pre] + 3, facecolor=SURFACE,
+                       edgecolor=REGION_COLORS[r], lw=0.5)
+            im = d["imputed"].astype(bool)
+            if im.any():
+                ax.scatter(d.loc[im, "x"], d.loc[im, "y"], s=sz[im] + 6, facecolor="none", edgecolor=INK, lw=0.6)
+            ln = line(pres, hiv, sti, r)
+            if ln is not None:
+                xs = np.array([d["x"].min(), d["x"].max()])
+                ax.plot(xs, ln["alpha"] + ln["beta"] * xs, color=INK, lw=0.8)
+                se = f" ({ln['se']:.2f})" if np.isfinite(ln["se"]) else ""
+                ax.text(0.03, 0.95, f"β {ln['beta']:.2f}{se}, n {ln['n']}", transform=ax.transAxes, fontsize=6,
+                        va="top", color=INK_SOFT)
+    fig.suptitle(f"{LABEL[hiv]}: pooled OLS by region, county-years {a}-{b}", fontweight="bold", fontsize=10, x=0.02,
+                 ha="left")
+    fig.supxlabel("STI index (region base = 1)", fontsize=8, color=INK_SOFT)
+    fig.supylabel(f"{LABEL[hiv]} index (region base = 1)", fontsize=8, color=INK_SOFT)
+    fig.tight_layout()
+    if caption:
+        _caption(fig, figure_caption(pres, hiv))
+    return _save(fig, fmt)
+
+
+def _save(fig, fmt: str = "png") -> bytes:
+    """PNG at DPI, or vector SVG / PDF.
+    # R: ggsave(file, plot, device = "png" | "svg" | "pdf", dpi = 200)"""
+    if fmt == "png":
+        return _png(fig)
+    buf = io.BytesIO()
+    fig.savefig(buf, format=fmt, bbox_inches="tight", facecolor=SURFACE)
+    plt.close(fig)
+    return buf.getvalue()
+
+
 def predictive(pc: pd.DataFrame, cfg) -> bytes:
     """Skill of the lagged STI index over persistence, unweighted vs population-weighted, by design."""
     if pc.empty:

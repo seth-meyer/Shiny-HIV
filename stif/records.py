@@ -49,14 +49,18 @@ def weighting_block(index_cfg, notes=()) -> dict:
 
 
 def index_ols_block(ols_cfg, cfg) -> dict:
-    """What the record says about the Index OLS models (D-50): settings and specifications only, so the block (and the
-    hash) depends on the configuration, never on results."""
+    """What the record says about the Index OLS models (D-50, D-52): settings and specifications only, so the block (and
+    the hash) depends on the configuration, never on results."""
     from .index_ols import DYNAMIC_OPTIONS
     o = ols_cfg.normalised()
     return {"years": list(o.years),
             "unit": "regional index series w_bar(j,R,t), one observation per year",
             "primary": "HIV(R,t) = b0(R) + bG G(R,t) + bC C(R,t) + bS S(R,t) + e, per region and HIV measure; b0(R) is "
                        "the region's intercept (fixed effect)",
+            # D-52: recorded (and hashed) only when on, so every Index OLS hash cited before it is unchanged
+            **({"primary_diagnoses_prev_lag": "HIV diagnoses(R,t) = b0(R) + bG G(R,t) + bC C(R,t) + bS S(R,t) + "
+                                              "d PREV(R,t-1) + e; HIV prevalence index of t-1 read from the full series"}
+               if o.diag_prev_lag else {}),
             "cross_stis": list(o.cross),
             "cross": ("HIV(k,t) = " + ("b0 + " if o.cross_intercept else "") + "sum_R bR STI(R,t) + e, per dependent "
                       "region k and STI" if o.cross else "not run"),
@@ -70,9 +74,25 @@ def index_ols_block(ols_cfg, cfg) -> dict:
                           POP_SOURCES.get(cfg.pop_source, cfg.pop_source) + ")"}
 
 
-def index_record(res: dict, pc, ols=None, report_type: str = "sti_index") -> dict:
+def pooled_ols_block(pooled_cfg, cfg) -> dict:
+    """What the record says about the pooled county-year OLS by region (D-53): settings and specification only."""
+    p = pooled_cfg.normalised()
+    return {"years": list(p.years),
+            "unit": "county-years of the main regression's panel (both indexes observed) within the window",
+            "model": "w_HIV(i,t) = a(R) + b(R,j) w_j(i,t) + e, one regression per region, HIV measure and STI j; a(R) "
+                     "is the region's intercept (fixed effect); no year effects",
+            "estimator": ("WLS, fixed base-year county populations" if cfg.weighted else "OLS, counties unweighted"),
+            "inference": "CR2 clustered by county, Satterthwaite df, for both coefficients; none with fewer than 3 "
+                         "counties (D-31)",
+            **({"imputation_pooling": "Rubin's rules (Barnard-Rubin df, nu_com = the Satterthwaite df); R2 averaged"}
+               if cfg.mode == "impute" else {})}
+
+
+def index_record(res: dict, pc, ols=None, report_type: str = "sti_index", pooled=None) -> dict:
     """The STI Index record. `ols` (index_ols.OLSConfig) adds the Index OLS block, only when the report builds that
-    section or is the Index OLS report (`report_type` "sti_index_ols"), so other reports keep their hash (D-50)."""
+    section or is the Index OLS report (`report_type` "sti_index_ols"), so other reports keep their hash (D-50).
+    `pooled` (pooled_ols.PooledConfig) adds the pooled county-year OLS block the same way (report type
+    "sti_index_pooled_ols": its tables and reproduction code, D-53)."""
     cfg = res["cfg"]
     regs, excluded = regional_block(cfg)
     rec = {
@@ -127,6 +147,17 @@ def index_record(res: dict, pc, ols=None, report_type: str = "sti_index") -> dic
                    else "") + "; the index run's own regressions are recorded below")
             rec["evaluation_period"]["summary"] = f"Index OLS years {a}-{b}"
         rec["evaluation_period"]["index_ols_years"] = [a, b]
+    if pooled is not None:
+        rec["pooled_ols"] = pooled_ols_block(pooled, cfg)
+        a, b = pooled.normalised().years
+        if report_type == "sti_index_pooled_ols":
+            rec["model_specifications"]["summary"] = (
+                "Pooled OLS by region: county HIV index on one STI index, county-years pooled, the region's "
+                "intercept, CR2 by county" + (f", pooled over {res['mi']['M']} imputations by Rubin's rules"
+                                              if (res.get("mi") or {}).get("M") else "")
+                + "; the index run's own regressions are recorded below")
+            rec["evaluation_period"]["summary"] = f"pooled OLS county-years {a}-{b}"
+        rec["evaluation_period"]["pooled_ols_years"] = [a, b]
     return finalize_record(rec)
 
 

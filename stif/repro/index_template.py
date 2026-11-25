@@ -626,7 +626,7 @@ def mi_analysis(rates, P, draws):
     end = 2024 if CONFIG["forecast_2024"] else 2023
     samples = {f"2008-{end}": end} if end == 2023 else {"2008-2024": 2024, "2008-2023": 2023}
     main_sample = next(iter(samples))
-    fits, robs, xs, stack, hiv_series = [], [], [], [], []
+    fits, robs, xs, stack, hiv_series, county_hiv = [], [], [], [], [], []
     ci_m = None
     for m in range(M):
         ci_m = county_index(complete(rates, draws, m), P)
@@ -642,6 +642,8 @@ def mi_analysis(rates, P, draws):
         stack.append(ci_m[["rate", "w", "w_state", "base", "base_state"]].to_numpy(float))
         hiv_series.append(region_index(ci_m[ci_m["disease"].isin(HIV)], P)[
             ["region", "disease", "year", "w_bar"]].assign(m=m))          # for the Index OLS models (section 4c)
+        county_hiv.append(ci_m.loc[ci_m["disease"].isin(HIV) & ci_m["w"].notna(),
+                                   ["fips", "disease", "year", "w"]].assign(m=m))   # for section 4d
     F = pd.DataFrame(fits)
     rows = []
     for k, g in F.groupby(["sample", "hiv", "sti", "region"], sort=False):
@@ -665,7 +667,7 @@ def mi_analysis(rates, P, draws):
              .agg(counties=("counties", "first"), slope=("slope", "mean"), r=("r", "mean"),
                   sti_estimated=("sti_estimated", "first")).reset_index()) if len(X) else X
     return (ci, ri, index_wide(ci), res, samples, pool_robustness(pd.concat(robs, ignore_index=True)), cross,
-            pd.concat(hiv_series, ignore_index=True))
+            pd.concat(hiv_series, ignore_index=True), pd.concat(county_hiv, ignore_index=True))
 
 
 def index_performance_mi(rates, P_all, draws):
@@ -683,6 +685,7 @@ def index_performance_mi(rates, P_all, draws):
 # ---------------------------------------------------------------------------------------------------------------------
 # One observation per year: the regional index w_bar of section 2 over the window CONFIG["index_ols"]["years"].
 #   own      HIV(R,t) = b0(R) + bG G(R,t) + bC C(R,t) + bS S(R,t) + e            (primary; b0(R) the region's intercept)
+#            with CONFIG["index_ols"]["diag_prev_lag"]: the HIV diagnoses model also + d PREV(R,t-1)     (D-52)
 #   cross    HIV(k,t) = b0 + sum_R bR STI(R,t) + e                                (ad hoc; one STI, every region)
 #   dynamic  primary + rho HIV(R,t-1) [+ gamma (HIV(t-1) - mean)(z_t - mean)]    (supplemental; z = one STI index)
 # Classical OLS; under multiple imputation each model on every completed panel, Rubin's rules and the D1 F-test.
@@ -702,6 +705,11 @@ def series_store(ri):
     return {(r, j): g.set_index("year")["w_bar"].astype(float) for (r, j), g in ri.groupby(["region", "disease"])}
 
 
+def has_prev_lag(family, hiv):
+    """The primary HIV diagnoses model takes the region's HIV prevalence index in t-1 when CONFIG asks (D-52)."""
+    return bool(CONFIG["index_ols"].get("diag_prev_lag")) and family == "own" and hiv == "hiv_diagnoses"
+
+
 def design_frame(store, family, hiv, region, option, years):
     yrs = np.arange(int(years[0]), int(years[1]) + 1)
     get = lambda r, j: store.get((r, j), pd.Series(dtype=float)).reindex(yrs).to_numpy(float)  # noqa: E731
@@ -712,6 +720,9 @@ def design_frame(store, family, hiv, region, option, years):
     else:
         for r in REGIONS:
             cols[r] = get(r, option)
+    if has_prev_lag(family, hiv):               # HIV prevalence in t-1, from the full series
+        prev = store.get((region, "hiv_prevalence"), pd.Series(dtype=float))
+        cols["prev_lag"] = prev.reindex(yrs - 1).to_numpy(float)
     if family == "dynamic":
         cols["hiv_lag"] = store.get((region, hiv), pd.Series(dtype=float)).reindex(yrs - 1).to_numpy(float)
     frame = pd.DataFrame(cols, index=pd.Index(yrs, name="year"))
@@ -897,6 +908,166 @@ def index_ols_figures(points, fits):
         axes[-1, 0].set_xlabel("Fitted index X'b", fontsize=7)
         fig.tight_layout()
         fig.savefig(OUT_DIR / f"fig_index_ols_{fam}_{hiv}{'_' + opt if opt else ''}.png", dpi=200)
+        plt.close(fig)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 4d. Pooled OLS by region: county-years pooled, one STI at a time (the app's stif/pooled_ols.py; Methods M10; D-53)
+# ---------------------------------------------------------------------------------------------------------------------
+#   w_HIV(i,t) = a(R) + b(R,j) w_j(i,t) + e     i in region R, t in CONFIG["pooled_ols"]["years"], j one STI
+# The main regression's county-years (get_panel) in the window; a(R) the region's intercept; no year effects; WLS with
+# the fixed populations when weighted; CR2 by county, Satterthwaite df, for both coefficients; Rubin under imputation.
+POOLED_STIS = ["gonorrhea", "chlamydia", "syphilis"]
+
+
+def cr2_design(X, y, w, clusters, level=0.95):
+    """WLS of y on X with CR2 (Satterthwaite df) for every coefficient; NaN with fewer than MIN_CLUSTERS clusters."""
+    X, w = np.asarray(X, float), np.asarray(w, float)
+    sw = np.sqrt(w)
+    Xs, ys = X * sw[:, None], np.asarray(y, float) * sw
+    n, K = Xs.shape
+    M = np.linalg.pinv(Xs.T @ Xs)
+    beta = M @ Xs.T @ ys
+    e = ys - Xs @ beta
+    ssr = float(e @ e)
+    se_ols = np.sqrt(np.diag(ssr / max(n - K, 1) * M))
+    out = {"beta": beta, "se_ols": se_ols, "df_ols": float(max(n - K, 1)), "ssr": ssr,
+           "se": np.full(K, np.nan), "df": np.full(K, np.nan), "p": np.full(K, np.nan),
+           "ci_l": np.full(K, np.nan), "ci_u": np.full(K, np.nan)}
+    cl = pd.factorize(pd.Series(clusters).to_numpy())[0]
+    G = int(cl.max()) + 1 if len(cl) else 0
+    if G < MIN_CLUSTERS:
+        return out
+    PG, RG = [], []
+    for g in range(G):
+        idx = np.nonzero(cl == g)[0]
+        Xg = Xs[idx]
+        Pg = inv_sqrt_psd(np.eye(len(idx)) - Xg @ M @ Xg.T) @ (Xg @ M)
+        PG.append((idx, Pg))
+        RG.append(Xg.T @ Pg)
+    for k in range(K):
+        V = sum(float(Pg[:, k] @ e[idx]) ** 2 for idx, Pg in PG)
+        R = np.column_stack([r[:, k] for r in RG])
+        Q = -R.T @ M @ R
+        Q[np.diag_indices(G)] += np.array([Pg[:, k] @ Pg[:, k] for _, Pg in PG])
+        df = float(np.trace(Q) ** 2 / np.sum(Q * Q)) if np.sum(Q * Q) > 0 else np.nan
+        se = np.sqrt(V)
+        out["se"][k], out["df"][k] = se, df
+        if se > 0 and np.isfinite(df):
+            crit = stats.t.ppf(0.5 + level / 2, df)
+            out["p"][k] = 2 * stats.t.sf(abs(beta[k] / se), df)
+            out["ci_l"][k], out["ci_u"][k] = beta[k] - crit * se, beta[k] + crit * se
+    return out
+
+
+def pooled_wides(wide, county_hiv):
+    """The county-year table per completed panel: HIV columns from each imputation, STI columns as they are."""
+    if county_hiv is None or not len(county_hiv):
+        return [wide]
+    keep = wide.drop(columns=[h for h in HIV if h in wide])
+    return [keep.merge(g.pivot_table(index=["fips", "year"], columns="disease", values="w").reset_index(),
+                       on=["fips", "year"], how="left") for _, g in county_hiv.groupby("m", sort=True)]
+
+
+def pooled_fit_one(d):
+    if len(d) < 3:
+        return f"{len(d)} county-years in the window (fewer than three)"
+    x, y, w = d["x"].to_numpy(float), d["y"].to_numpy(float), d["w"].to_numpy(float)
+    if np.ptp(x) == 0:
+        return "the STI index does not vary in the window"
+    f = cr2_design(np.column_stack([np.ones(len(d)), x]), y, w, d["geography"].to_numpy())
+    sst = float(np.sum(w * (y - np.average(y, weights=w)) ** 2))
+    n = len(d)
+    r2 = 1 - f["ssr"] / sst if sst > 0 else np.nan
+    return {**f, "n": n, "counties": int(d["geography"].nunique()), "r2": r2,
+            "adj_r2": 1 - (1 - r2) * (n - 1) / (n - 2) if n > 2 else np.nan,
+            "first_year": int(d["year"].min()), "last_year": int(d["year"].max())}
+
+
+def pooled_ols(wide, county_hiv, P, main_sample):
+    """Every region x HIV measure x STI pooled regression: fits, coefficients (const = a(R), slope = b), misses and the
+    county-years behind each estimate (points; the imputation-averaged HIV index under multiple imputation)."""
+    a, b = (int(y) for y in CONFIG["pooled_ols"]["years"])
+    last = int(str(main_sample)[-4:])
+    tables = pooled_wides(wide, county_hiv)
+    fits, coefs, missing, points = [], [], [], []
+    for hiv, sti, r in itertools.product(HIV, POOLED_STIS, REGIONS):
+        key = {"hiv": hiv, "sti": sti, "region": r}
+        fs, reason = [], ""
+        for wd in tables:
+            d = get_panel(wd, r, hiv, sti, last, P)
+            f = pooled_fit_one(d[(d["year"] >= a) & (d["year"] <= b)].reset_index(drop=True))
+            if isinstance(f, str):
+                reason = f
+                break
+            fs.append(f)
+        if reason or len({(f["n"], f["counties"]) for f in fs}) > 1:
+            missing.append({**key, "reason": reason or "the sample differs across imputations"})
+            continue
+        M, f0 = len(fs), fs[0]
+        Q = np.stack([f["beta"] for f in fs])
+        U = np.stack([f["se"] ** 2 for f in fs])
+        lam = []
+        for k, t in enumerate(["const", "slope"]):
+            if M == 1:
+                row = {"est": float(Q[0, k]), "se": float(f0["se"][k]), "df": float(f0["df"][k]),
+                       "p": float(f0["p"][k]), "ci_l": float(f0["ci_l"][k]), "ci_u": float(f0["ci_u"][k]),
+                       "lambda": np.nan}
+            else:
+                rr = rubin(Q[:, k], U[:, k], float(f0["df"][k]))
+                row = {"est": rr["est"], "se": rr["se"], "df": rr["df"], "p": rr["p"], "ci_l": rr["ci_l"],
+                       "ci_u": rr["ci_u"], "lambda": rr["lambda"]}
+            if np.isfinite(row["lambda"]):
+                lam.append(row["lambda"])
+            coefs.append({**key, "term": t, **row, "se_ols": float(np.mean([f["se_ols"][k] for f in fs])),
+                          "df_ols": float(f0["df_ols"])})
+        d = get_panel(wide, r, hiv, sti, last, P)
+        d = d[(d["year"] >= a) & (d["year"] <= b)]
+        points.append(pd.DataFrame({**key, "fips": d["geography"], "county": d["county"], "year": d["year"].astype(int),
+                                    "x": d["x"], "y": d["y"], "w": d["w"]}))
+        fits.append({**key, "n": int(f0["n"]), "counties": int(f0["counties"]), "first_year": f0["first_year"],
+                     "last_year": f0["last_year"], "r2": float(np.mean([f["r2"] for f in fs])),
+                     "adj_r2": float(np.mean([f["adj_r2"] for f in fs])),
+                     "cluster_robust": bool(np.isfinite(f0["se"]).all()),
+                     "max_lambda": float(max(lam)) if lam else np.nan, "imputations": M if M > 1 else 0})
+    pts = pd.concat(points, ignore_index=True) if points else pd.DataFrame(
+        columns=["hiv", "sti", "region", "fips", "county", "year", "x", "y", "w"])
+    return (pd.DataFrame(fits), pd.DataFrame(coefs), pd.DataFrame(missing, columns=["hiv", "sti", "region", "reason"]),
+            pts)
+
+
+def pooled_ols_figures(points, coefs):
+    """One figure per HIV measure: rows gonorrhea, chlamydia, P&S syphilis, a column per region with an estimate,
+    county-years on the index scale and the pooled fit a + b x (the app's pooled OLS scatter, D-54)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    for hiv in HIV:
+        P = points[points["hiv"] == hiv]
+        regions = [r for r in REGIONS if r in set(P["region"])]
+        if not regions:
+            continue
+        fig, axes = plt.subplots(3, len(regions), figsize=(2.5 * len(regions) + 1, 6.6), squeeze=False)
+        for k, sti in enumerate(POOLED_STIS):
+            for c, r in enumerate(regions):
+                ax = axes[k, c]
+                d = P[(P["sti"] == sti) & (P["region"] == r)]
+                if k == 0:
+                    ax.set_title(region_label(r), fontsize=8)
+                if c == 0:
+                    ax.set_ylabel(LABEL[sti], fontsize=7)
+                if d.empty:
+                    continue
+                ax.scatter(d["x"], d["y"], s=6, alpha=0.5, color=COLORS[r], lw=0)
+                cs = coefs[(coefs["hiv"] == hiv) & (coefs["sti"] == sti) & (coefs["region"] == r)].set_index("term")
+                xs = np.array([d["x"].min(), d["x"].max()])
+                ax.plot(xs, cs.at["const", "est"] + cs.at["slope", "est"] * xs, color="#0b0b0b", lw=0.8)
+                ax.text(0.03, 0.95, f"b {cs.at['slope', 'est']:.2f}, n {len(d)}", transform=ax.transAxes,
+                        fontsize=6, va="top")
+        fig.suptitle(f"{LABEL[hiv]}: pooled OLS by region, county-years {CONFIG['pooled_ols']['years'][0]}-"
+                     f"{CONFIG['pooled_ols']['years'][1]}", fontsize=9, x=0.02, ha="left")
+        fig.tight_layout()
+        fig.savefig(OUT_DIR / f"fig_pooled_ols_{hiv}.png", dpi=200)
         plt.close(fig)
 
 
@@ -1104,14 +1275,14 @@ def main():
     draws = None
     if CONFIG["mode"] == "impute" and (HERE / "imputations.csv").exists():
         draws = pd.read_csv(HERE / "imputations.csv", dtype={"fips": str})
-        ci, ri, wide, res_cr2, samples, rob, cross, hiv_m = mi_analysis(rates, P, draws)
+        ci, ri, wide, res_cr2, samples, rob, cross, hiv_m, county_hiv = mi_analysis(rates, P, draws)
         res_wcb = res_cr2.iloc[0:0]
         main_sample = next(iter(samples))
         method = "CR2"
         print(f"Multiple imputation: {len(draws)} suppressed HIV county-years, {n_imputations(draws)} imputations; "
               "slopes and CR2 pooled by Rubin's rules.")
     else:
-        hiv_m = None
+        hiv_m, county_hiv = None, None
         ci = county_index(rates, P)
         ri = region_index(ci, P)
         wide = index_wide(ci)
@@ -1150,6 +1321,15 @@ def main():
         missing.to_csv(OUT_DIR / "index_ols_missing.csv", index=False)
         index_ols_figures(points, fits)
         print(f"Index OLS: {len(fits)} models, {CONFIG['index_ols']['years'][0]}-{CONFIG['index_ols']['years'][1]}.")
+    if CONFIG.get("pooled_ols"):
+        fits, coefs, missing, pts = pooled_ols(wide, county_hiv, P, main_sample)
+        fits.to_csv(OUT_DIR / "pooled_ols_fits.csv", index=False)
+        coefs.to_csv(OUT_DIR / "pooled_ols_coefs.csv", index=False)
+        missing.to_csv(OUT_DIR / "pooled_ols_missing.csv", index=False)
+        pts.to_csv(OUT_DIR / "pooled_ols_points.csv", index=False)
+        pooled_ols_figures(pts, coefs)
+        print(f"Pooled OLS by region: {len(fits)} models, county-years {CONFIG['pooled_ols']['years'][0]}-"
+              f"{CONFIG['pooled_ols']['years'][1]}.")
     (OUT_DIR / "config_used.json").write_text(json.dumps(CONFIG, indent=2))
     print(f"Inference shown in Table 2: {method}. Outputs written to {OUT_DIR}")
 

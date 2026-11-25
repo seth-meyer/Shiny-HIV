@@ -5,6 +5,8 @@ Checks, each cheap (CLAUDE.md: treat each reused formula and sign convention as 
   each regressor on the others);
 * alignment: y is the region's own HIV index in year t, the regressors the same year's STI indexes, the AR(1) lag the
   HIV index of t-1 (not t+1), cross-region columns the right regions;
+* the prevalence-lag option (D-52): the primary HIV diagnoses model in t gets the prevalence index of t-1 (never t or
+  t+1), no other model changes, and the record (and hash) carry it only when it is on;
 * centring the interaction leaves the fit, γ and F unchanged and makes ρ the persistence at the mean STI index;
 * D1 is the classical F, on the classical df, when nothing is imputed; Rubin pooling of identical imputations is OLS;
 * tables print, export to Markdown / LaTeX / PNG, and R prints them as Python does;
@@ -16,6 +18,7 @@ Checks, each cheap (CLAUDE.md: treat each reused formula and sign convention as 
 """
 from __future__ import annotations
 
+import dataclasses
 import io as _io
 import os
 import shutil
@@ -162,6 +165,68 @@ def test_alignment_y_regressors_and_lag(nh_run, nh_ols):
 
 
 @needs_data
+def test_prev_lag_is_prevalence_of_t_minus_1_in_the_diagnoses_model_only(nh_run, nh_ols):
+    """D-52. Diagnoses(t) on own STI(t) and prevalence(t-1): the lag is t-1 (not t, not t+1), a window from 2008 starts
+    in 2009, the coefficients are OLS on that frame, and every other design is exactly as without the option."""
+    from stif import index_ols as io
+    ri = nh_run["res"]["region_index"]
+    w = ri.set_index(["region", "disease", "year"])["w_bar"]
+    regions = list(nh_run["cfg"].regions)
+    o = io.OLSConfig(years=(2008, 2024), cross=("gonorrhea", "syphilis"), dynamic=("ar1", "chlamydia"),
+                     diag_prev_lag=True)
+    on, off = io.compute(nh_run["res"], o), io.compute(nh_run["res"], dataclasses.replace(o, diag_prev_lag=False))
+    store = io.series_store(ri)
+    checked = 0
+    for r in regions:
+        fr, _ = io.design_frame(store, "own", "hiv_diagnoses", r, "", regions, (2008, 2024), prev_lag=True)
+        if "prev_lag" not in fr or not len(fr):
+            continue
+        assert fr.index.min() >= 2009                                   # no 2007 prevalence
+        for t, row in fr.iterrows():
+            assert row["prev_lag"] == w.loc[(r, "hiv_prevalence", t - 1)]
+            assert row["y"] == w.loc[(r, "hiv_diagnoses", t)]
+            assert row["gonorrhea"] == w.loc[(r, "gonorrhea", t)]
+        C = on["coefs"]
+        cs = C[(C["family"] == "own") & (C["hiv"] == "hiv_diagnoses") & (C["region"] == r)].set_index("term")
+        if not len(cs):
+            continue
+        cols = ["gonorrhea", "chlamydia", "syphilis", "prev_lag"]
+        X = np.column_stack([np.ones(len(fr)), fr[[c for c in cols if c in fr]].to_numpy(float)])
+        b, *_ = np.linalg.lstsq(X, fr["y"].to_numpy(float), rcond=None)
+        assert np.allclose(cs["est"].to_numpy(), b, rtol=1e-9, atol=1e-12)
+        checked += 1
+    assert checked >= 1
+    C = on["coefs"]
+    with_lag = C[C["term"] == "prev_lag"]
+    assert len(with_lag) and set(with_lag["family"]) == {"own"} and set(with_lag["hiv"]) == {"hiv_diagnoses"}
+    keys = ["family", "hiv", "region", "option", "term"]
+    rest = lambda D: D[~((D["family"] == "own") & (D["hiv"] == "hiv_diagnoses"))].sort_values(keys).reset_index(  # noqa
+        drop=True)
+    pd.testing.assert_frame_equal(rest(on["coefs"]), rest(off["coefs"]))
+    nt_d, nt_p = io.table_num(on, "own", "hiv_diagnoses"), io.table_num(on, "own", "hiv_prevalence")
+    assert "HIV prev.(t−1) δ" in nt_d.display().columns and "HIV prev.(t−1) δ" not in nt_p.display().columns
+    assert "HIV prev.(t−1) δ" not in io.table_num(off, "own", "hiv_diagnoses").display().columns
+    assert any(n.startswith("δ is the coefficient") for n in io.table_notes(on, "own", "hiv_diagnoses"))
+    assert r"$\delta$" in io.export_latex(nt_d, "T", io.table_notes(on, "own", "hiv_diagnoses"))
+
+
+@needs_data
+def test_prev_lag_is_recorded_and_hashed_only_when_on(nh_run):
+    from stif import index_ols as io
+    from stif import records
+    o = io.OLSConfig(years=(2009, 2024))
+    assert io.OLSConfig.from_record(o.as_record()) == o and o.diag_prev_lag is False
+    on = io.OLSConfig(years=(2009, 2024), diag_prev_lag=True)
+    assert io.OLSConfig.from_record(on.as_record()) == on
+    assert io.OLSConfig.from_record({"years": [2009, 2024]}).diag_prev_lag is False     # records before D-52
+    r0 = records.index_record(nh_run["res"], nh_run["pc"], ols=o, report_type="sti_index_ols")
+    r1 = records.index_record(nh_run["res"], nh_run["pc"], ols=on, report_type="sti_index_ols")
+    assert "primary_diagnoses_prev_lag" not in r0["index_ols"]                       # the D-50 block, unchanged
+    assert "PREV(R,t-1)" in r1["index_ols"]["primary_diagnoses_prev_lag"]
+    assert r1["config_hash"] != r0["config_hash"]
+
+
+@needs_data
 def test_fitted_plus_residual_is_observed_and_ols_reproduces(nh_ols):
     P = nh_ols["points"]
     C = nh_ols["coefs"]
@@ -296,16 +361,17 @@ def _compare(ols_res, out: Path, tol: float):
 
 
 @needs_data
-@pytest.mark.parametrize("mode", ["exclude", "impute"])
-def test_python_script_reproduces_index_ols_exactly(mode, data_dir, tmp_path):
+@pytest.mark.parametrize("mode,prev_lag", [("exclude", False), ("exclude", True), ("impute", True)])
+def test_python_script_reproduces_index_ols_exactly(mode, prev_lag, data_dir, tmp_path):
     from stif import index_ols as io
     from stif import pipeline
     kw = dict(wcb_draws=199, mode="exclude") if mode == "exclude" else dict(wcb_draws=199, mi_imputations=6)
     run = pipeline.run_index(pipeline.default_index_config("NH", **kw))
-    o = io.OLSConfig(years=(2009, 2024), cross=("gonorrhea",), dynamic=("ar1", "syphilis"))
+    o = io.OLSConfig(years=(2009, 2024), cross=("gonorrhea",), dynamic=("ar1", "syphilis"), diag_prev_lag=prev_lag)
     res = io.compute(run["res"], o)
     if mode == "impute":
         assert res["imputations"] == 6 and (res["fits"]["df2"] <= res["fits"]["df"]).all()
+    assert (res["coefs"]["term"] == "prev_lag").any() == prev_lag
     p = _script(run, o, "python", tmp_path / "s")
     out = tmp_path / "out"
     env = dict(os.environ, STIF_DATA_DIR=str(data_dir), STIF_OUT_DIR=str(out), MPLBACKEND="Agg")
@@ -326,7 +392,8 @@ def test_r_script_reproduces_index_ols_to_rounding(nh_run, data_dir, tmp_path):
         for p in data_dir.rglob("*.parquet"):
             if not p.with_suffix(".csv").exists():
                 pd.read_parquet(p).to_csv(p.with_suffix(".csv"), index=False)
-    for o in (io.OLSConfig(years=(2009, 2024), cross=("gonorrhea", "syphilis"), dynamic=("ar1", "chlamydia")),
+    for o in (io.OLSConfig(years=(2009, 2024), cross=("gonorrhea", "syphilis"), dynamic=("ar1", "chlamydia"),
+                           diag_prev_lag=True),
               io.OLSConfig(years=(2008, 2016), cross=("chlamydia",), cross_intercept=False, dynamic=("gonorrhea",))):
         res = io.compute(nh_run["res"], o)
         p = _script(nh_run, o, "r", tmp_path / f"r{o.years[1]}")

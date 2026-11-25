@@ -7,7 +7,9 @@
         --ols-dynamic ar1 syphilis
 
 `index_ols` builds the Index OLS report (regional time-series regressions, D-50) after the index run; the same
---ols-* options set the Index OLS section of an `index` report when `--sections` includes index_ols.
+--ols-* options set the Index OLS section of an `index` report when `--sections` includes index_ols. --ols-prev-lag
+adds the region's HIV prevalence index in t-1 to the primary HIV diagnoses model (D-52). `--sections ... pooled_ols`
+adds the pooled OLS by region (D-54) over --pooled-years (default: the main sample's years).
 
 Every PDF is archived under reports/ with its JSON configuration record, exactly as when built in the app.
 `--code python r` also writes the reproduction-code bundle (standalone scripts in Python and/or R carrying the
@@ -28,6 +30,7 @@ sys.path.insert(0, str(ROOT))
 
 from stif import index_ols as io                           # noqa: E402
 from stif import pipeline, reports                         # noqa: E402
+from stif import pooled_ols as po                          # noqa: E402
 from stif import forecast as fc                            # noqa: E402
 from stif.config import (FORECAST_TARGETS, MODELS, POOLS, POP_SOURCES, STIS, SUPPRESSION_MODES,  # noqa: E402
                          WEIGHT_TYPES)
@@ -52,6 +55,11 @@ def _index_args(ix):
     ix.add_argument("--ols-no-intercept", action="store_true", help="ad hoc tests without an intercept")
     ix.add_argument("--ols-dynamic", nargs="*", default=[], choices=list(io.DYNAMIC_OPTIONS),
                     help="Index OLS supplemental equations: ar1, and AR(1) with a cross interaction")
+    ix.add_argument("--ols-prev-lag", action="store_true",
+                    help="Index OLS primary HIV diagnoses model: add the region's HIV prevalence index in t-1 (D-52)")
+    ix.add_argument("--pooled-years", nargs=2, type=int, metavar=("FIRST", "LAST"),
+                    help="pooled OLS by region section (--sections ... pooled_ols): county-years window (default: the "
+                         "main sample's years, D-54)")
 
 
 def main(argv=None) -> int:
@@ -93,7 +101,7 @@ def main(argv=None) -> int:
 
     if a.kind in ("index", "index_ols"):
         ols = io.OLSConfig(years=tuple(a.ols_years), cross=tuple(a.ols_cross), cross_intercept=not a.ols_no_intercept,
-                           dynamic=tuple(a.ols_dynamic)).normalised()
+                           dynamic=tuple(a.ols_dynamic), diag_prev_lag=a.ols_prev_lag).normalised()
         cfg = pipeline.default_index_config(
             st, base_year=a.base_year, weighted=a.weighted, pop_source=a.pop_source, pop_year=a.pop_year,
             mode=a.mode, forecast_2024=not a.no_forecast_2024, inference=a.inference, wcb_draws=a.draws,
@@ -104,11 +112,16 @@ def main(argv=None) -> int:
             assets = (lambda: pipeline.index_ols_assets(run, ols, author=a.author, appendix=not a.no_appendix))
             code = (lambda langs: pipeline.index_code(run, langs, ols=ols)) if a.code is not None else None
         else:
+            pooled = po.PooledConfig(tuple(a.pooled_years)) if a.pooled_years else None
             pdf, rec = pipeline.index_pdf(run, author=a.author, appendix=not a.no_appendix, sections=a.sections,
-                                          ols=ols)
+                                          ols=ols, pooled=pooled)
             assets = (lambda: pipeline.index_assets(run, author=a.author, appendix=not a.no_appendix,
-                                                    sections=a.sections, ols=ols))
-            code = (lambda langs: pipeline.index_code(run, langs)) if a.code is not None else None
+                                                    sections=a.sections, ols=ols, pooled=pooled))
+            secs = set(a.sections)
+            code = (lambda langs: pipeline.index_code(
+                run, langs, ols=ols if "index_ols" in secs else None,
+                pooled=(pooled or po.PooledConfig(po.main_years(run["res"]))) if "pooled_ols" in secs else None,
+                report_type="sti_index")) if a.code is not None else None
     else:
         covs = tuple(a.covariates) if a.covariates is not None else tuple(c for c in FORECAST_TARGETS
                                                                          if c != a.target)

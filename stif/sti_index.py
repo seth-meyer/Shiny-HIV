@@ -259,7 +259,7 @@ def compute_mi(cfg: IndexConfig) -> dict | None:
     samples = {f"2008-{end}": end} if end == 2023 else {"2008-2024": 2024, "2008-2023": 2023}
     main_sample = next(iter(samples))
     designs = list(itertools.product(samples.items(), HIV_MEASURES, STIS, list(cfg.regions)))
-    fits, robs, xs, stack, hiv_series = [], [], [], [], []
+    fits, robs, xs, stack, hiv_series, county_hiv = [], [], [], [], [], []
     ci_m = None
     for m in range(M):
         watchdog.beat(f"multiple imputation: completed panel {m + 1} of {M}")
@@ -278,6 +278,9 @@ def compute_mi(cfg: IndexConfig) -> dict | None:
         # the regional HIV index of this completed panel, for the Index OLS time-series models (D-50)
         hiv_series.append(region_index(ci_m[ci_m["disease"].isin(HIV_MEASURES)], P)[
             ["region", "disease", "year", "w_bar"]].assign(m=m))
+        # the county HIV index of this completed panel, for the pooled county-year OLS (D-53)
+        county_hiv.append(ci_m.loc[ci_m["disease"].isin(HIV_MEASURES) & ci_m["w"].notna(),
+                                   ["fips", "disease", "year", "w"]].assign(m=m))
     F = pd.DataFrame(fits)
     results = pool_results(F, M)
     ci = ci_m.copy()
@@ -304,7 +307,8 @@ def compute_mi(cfg: IndexConfig) -> dict | None:
             "robustness": pool_robustness(pd.concat(robs, ignore_index=True)), "cross_section": cross,
             "wide": wide, "missing": missing_cells(cfg, ci, results, main_sample), "imputed_keys": keys,
             "mi": {"M": M, "draws": draws, "diagnostics": diag, "per_imputation": F,
-                   "region_hiv": pd.concat(hiv_series, ignore_index=True)}}
+                   "region_hiv": pd.concat(hiv_series, ignore_index=True),
+                   "county_hiv": pd.concat(county_hiv, ignore_index=True)}}
 
 
 def pool_results(F: pd.DataFrame, M: int) -> pd.DataFrame:

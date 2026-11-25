@@ -528,6 +528,68 @@ def scatter_fig(res: dict, hiv: str, years: tuple[int, int] | None = None) -> go
     return fig
 
 
+def pooled_scatter_fig(pres: dict, hiv: str) -> go.Figure:
+    """Pooled OLS by region (D-53/D-54): county-years of each estimate on the index scale (not demeaned), rows
+    gonorrhea, chlamydia, P&S syphilis (the pooled tables' order), one column per region with an estimate, and the
+    pooled fit α + βx. Hollow points: 2024 (STI forecast); dark rings: imputed HIV values (D-44); point size: the
+    county's weight in a weighted run.
+    # R: ggplot(pts, aes(x, y)) + geom_point() + geom_abline(aes(intercept = alpha, slope = beta)) +
+    #    facet_grid(sti ~ region, scales = "free")"""
+    from .pooled_ols import STI_ORDER, STI_SHORT_LABEL, figure_regions, line
+    cfg = pres["index_cfg"]
+    regions = figure_regions(pres, hiv)
+    if not regions:
+        fig = go.Figure()
+        fig.add_annotation(text=f"No pooled estimate for {LABEL[hiv]} in this window.", showarrow=False,
+                           x=0.5, y=0.5, xref="paper", yref="paper")
+        fig.update_layout(height=160, xaxis_visible=False, yaxis_visible=False, paper_bgcolor="rgba(0,0,0,0)")
+        return fig
+    P = pres["points"]
+    fig = make_subplots(rows=3, cols=len(regions), column_titles=[cfg.region_label(r) for r in regions],
+                        row_titles=[STI_SHORT_LABEL[s] for s in STI_ORDER], horizontal_spacing=0.06,
+                        vertical_spacing=0.07)
+    for k, sti in enumerate(STI_ORDER):
+        for c, reg in enumerate(regions):
+            d = P[(P["hiv"] == hiv) & (P["sti"] == sti) & (P["region"] == reg)]
+            col = REGION_COLORS[reg]
+            if d.empty:
+                fig.add_annotation(text="no estimate", x=0.5, y=0.5, xref="x domain", yref="y domain",
+                                   showarrow=False, font=dict(color=MUTED), row=k + 1, col=c + 1)
+                continue
+            for est, sym in ((False, "circle"), (True, "circle-open")):
+                q = d[(d["year"] == 2024) == est]
+                if q.empty:
+                    continue
+                size = (4 + 12 * np.sqrt(q["w"] / d["w"].max())) if cfg.weighted else (6 if est else 5)
+                imp = q["imputed"].astype(bool).to_numpy()
+                fig.add_trace(go.Scatter(
+                    x=q["x"], y=q["y"], mode="markers", showlegend=False,
+                    marker=dict(symbol=sym, size=size, color=_rgba(col, 0.9 if est else 0.5),
+                                line=dict(width=np.where(imp, 1.5, 1 if est else 0).tolist(),
+                                          color=np.where(imp, INK, col).tolist())),
+                    customdata=np.column_stack([q["county"], q["year"],
+                                                np.where(imp, " (HIV suppressed: mean imputed value)", "")]),
+                    hovertemplate=("%{customdata[0]}, %{customdata[1]}" + (" (STI forecast)" if est else "")
+                                   + "%{customdata[2]}<br>STI index %{x:.2f}, HIV index %{y:.2f}<extra></extra>")),
+                    k + 1, c + 1)
+            ln = line(pres, hiv, sti, reg)
+            if ln is not None:
+                xs = np.array([d["x"].min(), d["x"].max()])
+                fig.add_trace(go.Scatter(x=xs, y=ln["alpha"] + ln["beta"] * xs, mode="lines", showlegend=False,
+                                         hoverinfo="skip", line=dict(color=INK, width=1.2)), k + 1, c + 1)
+                se = f" ({ln['se']:.2f})" if np.isfinite(ln["se"]) else ""
+                fig.add_annotation(text=f"β {ln['beta']:.2f}{se}, n {ln['n']}", x=0.03, y=0.97, xref="x domain",
+                                   yref="y domain", xanchor="left", yanchor="top", showarrow=False,
+                                   font=dict(size=11, color=MUTED), row=k + 1, col=c + 1)
+    a, b = pres["cfg"].years
+    fig.update_layout(height=760, margin=dict(l=70, r=30, t=40, b=50), paper_bgcolor="rgba(0,0,0,0)")
+    fig.add_annotation(text=f"STI index (region base = 1), county-years {a}-{b}", x=0.5, y=-0.06, xref="paper",
+                       yref="paper", showarrow=False, font=dict(size=12))
+    fig.add_annotation(text=f"{LABEL[hiv]} index (region base = 1)", x=0, y=0.5, xref="paper", yref="paper",
+                       xanchor="right", xshift=-42, textangle=-90, showarrow=False, font=dict(size=12))
+    return fig
+
+
 def predictive_fig(pc: pd.DataFrame, cfg) -> go.Figure:
     """Skill by design, read top down R1 to R4 (each: diagnoses then prevalence, on chlamydia, gonorrhea, syphilis).
     The bar joining a design's two skills is in its region's colour; hollow dot unweighted, filled dot weighted; an

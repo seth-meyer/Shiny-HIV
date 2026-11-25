@@ -18,6 +18,7 @@ from shiny import module, reactive, render, req, ui
 
 from .. import codegen, data, figures, pipeline, reports, watchdog
 from .. import index_ols as io
+from .. import pooled_ols as po
 from .. import sti_forecast as sf
 from .. import sti_index as si
 from ..config import (DEFAULT_BASE_YEAR, DEFAULT_STI_FORECAST, LABEL, POP_SOURCES, REGION_COLORS, REGION_RAMPS,
@@ -45,18 +46,49 @@ function stifCopy(id, btn) {
 """
 
 
+def pooled_ols_block():
+    """Pooled OLS by region under the county scatter (D-53): computed on demand for the slider's years."""
+    return ui.div(
+        ui.hr(),
+        ui.h6("Pooled OLS by region"),
+        md_caption("Each region's county HIV index on **one** STI index, its **county-years pooled** over the years "
+                   "the slider keeps: the region's intercept (its fixed effect), no year effects, CR2 standard errors "
+                   "clustered by county. One regression per region, HIV measure and STI; the summary lays the slopes "
+                   "out in the Index OLS column order (G, C, S). Move the slider, then press **Run Pooled OLS**."),
+        ui.div(ui.input_action_button("pooled_run", "Run Pooled OLS", class_="btn-primary btn-sm"),
+               ui.input_checkbox("pooled_fig_show", "Show the pooled OLS scatter plots", value=False),
+               class_="d-flex align-items-center gap-3 flex-wrap mb-2"),
+        ui.output_ui("pooled_status"),
+        ui.panel_conditional("input.pooled_fig_show",
+                             output_plotly("pooled_fig"), ui.output_ui("pooled_fig_note"),
+                             ui.div(ui.download_button("pooled_fig_png", "Figure (.png)", class_="btn-sm"),
+                                    ui.download_button("pooled_fig_svg", "Figure (.svg)", class_="btn-sm"),
+                                    ui.download_button("pooled_fig_pdf", "Figure (.pdf)", class_="btn-sm"),
+                                    class_="d-flex gap-2 flex-wrap mb-3")),
+        ui.output_ui("pooled_tables"),
+        ui.h6("Export a table", class_="mt-3"),
+        ui.layout_columns(ui.input_select("pooled_table", None, {}), ui.output_ui("pooled_export"),
+                          col_widths=(5, 7)))
+
+
 def index_ols_panel():
     """The Index OLS sub-tab (D-50): regional time-series regressions, computed on demand after an index run."""
     return ui.nav_panel(
         "Index OLS", ui.tags.script(COPY_JS), ui.output_ui("status_ols"),
         md_caption("Each region's HIV index regressed on regional STI indexes, **one observation per year** (the "
                    "regional index series of this run), by OLS. The primary model uses the region's own gonorrhea, "
-                   "chlamydia and syphilis indexes with the region's intercept (its fixed effect); the ad hoc tests put "
-                   "every region's index of one STI on the right; the supplemental equations add the HIV index's AR(1) "
-                   "term, alone or with one cross interaction. Computed on demand: press **Run Index OLS**."),
+                   "chlamydia and syphilis indexes with the region's intercept (its fixed effect), and the HIV "
+                   "diagnoses model can also take the region's HIV prevalence index a year earlier; the ad hoc tests "
+                   "put every region's index of one STI on the right; the supplemental equations add the HIV index's "
+                   "AR(1) term, alone or with one cross interaction. Computed on demand: press **Run Index OLS**."),
         ui.layout_columns(
             ui.div(ui.input_slider("ols_years", "Years", min=2008, max=2024, value=io.DEFAULT_YEARS, step=1, sep=""),
                    ui.div("2024 STI values are the run's forecasts. A model needs more years than coefficients.",
+                          class_="stif-help"),
+                   ui.input_switch("ols_prev_lag", "Primary, HIV diagnoses: + HIV prevalence index in t−1",
+                                   value=False),
+                   ui.div("Off: both HIV measures on the region's own STI indexes. On: the diagnoses model in t also "
+                          "takes the region's prevalence index in t−1 (a window from 2008 then starts in 2009).",
                           class_="stif-help")),
             ui.div(ui.input_checkbox_group("ols_cross", "Ad hoc: HIV(R) on every region's", OLS_STI_CHOICES),
                    ui.input_switch("ols_cross_int", "Intercept in the ad hoc tests", value=True)),
@@ -155,7 +187,7 @@ def panel_ui():
                        class_="d-flex gap-4 flex-wrap mt-2"),
                 ui.panel_conditional("input.reg_view === 'slopes'", output_plotly("coefs")),
                 ui.panel_conditional("input.reg_view === 'scatter'", output_plotly("scatter"),
-                                     ui.output_ui("scatter_note")),
+                                     ui.output_ui("scatter_note"), pooled_ols_block()),
                 ui.output_data_frame("table2"), ui.output_ui("method_note"), ui.output_ui("robust")),
             index_ols_panel(),
             ui.nav_panel("Levels & map", ui.output_ui("status3"), ui.output_ui("table3"),
@@ -637,6 +669,177 @@ def panel_server(input, output, session, ctx):
                           if scatter_span(res) else "")
                        + (" " + si.unavailable_note(res, hiv, gone) + " Those columns are left out." if gone else ""))
 
+    # ---- Pooled OLS by region under the county scatter (D-53): on demand, for the slider's years -------------------
+    pooled_state = reactive.value(None)       # {"run": the index run, "cfg": PooledConfig, "res": pooled_ols.compute}
+
+    def pooled_cfg_now(res) -> po.PooledConfig:
+        lo, hi = po.main_years(res)
+        yrs = input.scatter_years()
+        a, b = (int(yrs[0]), int(yrs[1])) if yrs else (lo, hi)
+        a, b = max(a, lo), min(b, hi)
+        return po.PooledConfig((a, b) if a <= b else (lo, hi)).normalised()
+
+    @reactive.effect
+    @reactive.event(input.pooled_run)
+    def _pooled_run():
+        r = finished()
+        if r is None or "error" in r:
+            ui.notification_show("Compute the index first: the pooled regressions use the run's county indexes.",
+                                 type="warning")
+            return
+        p = pooled_cfg_now(r["res"])
+        try:
+            out = pipeline.run_pooled_ols(r, p)
+        except Exception:
+            ui.notification_show(watchdog.log_exception("Pooled OLS"), type="error", duration=None)
+            return
+        pooled_state.set({"run": r, "cfg": p, "res": out})
+
+    def pooled_result() -> dict:
+        st = pooled_state()
+        r = finished()
+        req(st is not None and r is not None and st["run"] is r)
+        return st["res"]
+
+    @render.ui
+    def pooled_status():
+        r = finished()
+        if r is None or "error" in r:
+            return None
+        st = pooled_state()
+        now = pooled_cfg_now(r["res"])
+        if st is None or st["run"] is not r:
+            return alert(f"Press **Run Pooled OLS** for county-years {now.years[0]}-{now.years[1]} (the slider's "
+                         "years).", "info")
+        if st["cfg"] != now:
+            a, b = st["cfg"].years
+            return alert(f"The slider moved since the last run ({a}-{b}): press **Run Pooled OLS** for "
+                         f"{now.years[0]}-{now.years[1]}.", "warning")
+        return None
+
+    @render.ui
+    def pooled_tables():
+        pres = pooled_result()
+        hiv = input.scatter_hiv()
+        a, b = pres["cfg"].years
+        M = pres.get("imputations") or 0
+        out = [caption(f"County-years {a}-{b}: {len(pres['fits'])} regressions, {len(pres['missing'])} without an "
+                       "estimate. " + (f"Each pooled over {M} imputed panels (Rubin's rules). " if M else "")
+                       + "Stars: * p < 0.10, ** p < 0.05, *** p < 0.01 (CR2, Satterthwaite df).")]
+        for kind, h, s in po.tables_in(pres):
+            if h != hiv:
+                continue
+            nt = po.table_num(pres, kind, h, s)
+            title = po.table_title(pres, kind, h, s)
+            if nt is None:
+                out.append(alert(f"{title}: no region has enough county-years.", "warning"))
+                continue
+            out += [ui.h6(title, class_="mt-2"), ui.div(html_table(nt.display()), class_="stif-scroll"),
+                    caption(" ".join(po.table_notes(pres, kind, h, s)))]
+        return TagList(*out)
+
+    @render_plotly
+    def pooled_fig():
+        pres = pooled_result()
+        return figures.pooled_scatter_fig(pres, input.scatter_hiv()), CHART_CONFIG
+
+    @render.ui
+    def pooled_fig_note():
+        pres = pooled_result()
+        return caption(po.figure_caption(pres, input.scatter_hiv()) + " The downloads draw the HIV measure shown, "
+                       "with this caption, as PNG (200 dpi), SVG or PDF (vector).")
+
+    def _pooled_fig_stem() -> str:
+        a, b = pooled_result()["cfg"].years
+        return f"stif_pooled_ols_scatter_{state()}_{input.scatter_hiv()}_{a}-{b}"
+
+    def _pooled_fig_bytes(fmt: str) -> bytes:
+        pres = pooled_result()
+        from .. import pdf_figures as pf
+        with pipeline.BUILD_LOCK:                       # matplotlib is shared with report builds
+            return pf.pooled_scatter(pres, input.scatter_hiv(), fmt=fmt, caption=True)
+
+    @render.download(filename=lambda: _pooled_fig_stem() + ".png", media_type="image/png")
+    def pooled_fig_png():
+        yield _pooled_fig_bytes("png")
+
+    @render.download(filename=lambda: _pooled_fig_stem() + ".svg", media_type="image/svg+xml")
+    def pooled_fig_svg():
+        yield _pooled_fig_bytes("svg")
+
+    @render.download(filename=lambda: _pooled_fig_stem() + ".pdf", media_type="application/pdf")
+    def pooled_fig_pdf():
+        yield _pooled_fig_bytes("pdf")
+
+    @reactive.effect
+    def _pooled_table_choices():
+        st = pooled_state()
+        if st is None:
+            ui.update_select("pooled_table", choices={})
+            return
+        pres = st["res"]
+        ch = {"|".join(k): po.table_title(pres, *k) for k in po.tables_in(pres) if po.table_num(pres, *k) is not None}
+        with reactive.isolate():
+            cur = input.pooled_table()
+        ui.update_select("pooled_table", choices=ch, selected=cur if cur in ch else next(iter(ch), None))
+
+    def pooled_export_parts():
+        pres = pooled_result()
+        k = input.pooled_table()
+        req(k)
+        kind, hiv, sti = (k.split("|") + ["", ""])[:3]
+        nt = po.table_num(pres, kind, hiv, sti)
+        req(nt is not None)
+        return nt, po.table_title(pres, kind, hiv, sti), po.table_notes(pres, kind, hiv, sti), (kind, hiv, sti)
+
+    def _pooled_stem() -> str:
+        kind, hiv, sti = (input.pooled_table() or "||").split("|")[:3]
+        a, b = pooled_result()["cfg"].years
+        return f"stif_pooled_ols_{state()}_{hiv}_{sti or 'slopes'}_{a}-{b}"
+
+    @render.download(filename=lambda: _pooled_stem() + ".md")
+    def pooled_dl_md():
+        nt, title, notes, _k = pooled_export_parts()
+        yield io.export_markdown(nt, title, notes)
+
+    @render.download(filename=lambda: _pooled_stem() + ".tex")
+    def pooled_dl_tex():
+        nt, title, notes, k = pooled_export_parts()
+        yield io.export_latex(nt, title, notes, label="tab:pooled-ols-" + "-".join(x for x in k if x))
+
+    @render.download(filename=lambda: _pooled_stem() + ".png", media_type="image/png")
+    def pooled_dl_png():
+        nt, title, notes, _k = pooled_export_parts()
+        with pipeline.BUILD_LOCK:                       # matplotlib is shared with report builds
+            png = io.export_png(nt, title, notes)
+        yield png
+
+    @render.download_button(filename=lambda: f"stif_code_pooled_ols_{state()}_{pooled_result()['cfg'].years[0]}-"
+                                             f"{pooled_result()['cfg'].years[1]}.zip", media_type="application/zip")
+    async def pooled_code():
+        r, p, langs = result(), pooled_result()["cfg"], list(input.code_langs() or ("python", "r"))
+        zbytes, _ = await _build("Pooled OLS reproduction code", pipeline.index_code, r, langs, pooled=p)
+        yield zbytes
+
+    @render.ui
+    def pooled_export():
+        nt, title, notes, k = pooled_export_parts()
+        md_id, tex_id = session.ns("pooled_md_text"), session.ns("pooled_tex_text")
+        hidden = "position:absolute;left:-9999px;top:0;width:1px;height:1px;"
+        tex = io.export_latex(nt, title, notes, label="tab:pooled-ols-" + "-".join(x for x in k if x))
+        return ui.div(
+            ui.download_button("pooled_dl_md", "Markdown (.md)", class_="btn-sm"),
+            ui.download_button("pooled_dl_tex", "LaTeX (.tex)", class_="btn-sm"),
+            ui.download_button("pooled_dl_png", "Image (.png)", class_="btn-sm"),
+            ui.tags.button("Copy Markdown", type="button", class_="btn btn-sm btn-outline-secondary",
+                           onclick=f"stifCopy('{md_id}', this)"),
+            ui.tags.button("Copy LaTeX", type="button", class_="btn btn-sm btn-outline-secondary",
+                           onclick=f"stifCopy('{tex_id}', this)"),
+            ui.download_button("pooled_code", "Reproduction code (.zip)", class_="btn-sm"),
+            ui.tags.textarea(io.export_markdown(nt, title, notes), id=md_id, readonly=True, style=hidden),
+            ui.tags.textarea(tex, id=tex_id, readonly=True, style=hidden),
+            class_="d-flex gap-2 flex-wrap position-relative")
+
     @render.data_frame
     def table2():
         r = result()
@@ -772,15 +975,17 @@ def panel_server(input, output, session, ctx):
         yrs = input.ols_years() or io.DEFAULT_YEARS
         return io.OLSConfig(years=(int(yrs[0]), int(yrs[1])), cross=tuple(input.ols_cross() or ()),
                             cross_intercept=bool(input.ols_cross_int()),
-                            dynamic=tuple(input.ols_dyn() or ())).normalised()
+                            dynamic=tuple(input.ols_dyn() or ()),
+                            diag_prev_lag=bool(input.ols_prev_lag())).normalised()
 
     def report_ocfg() -> io.OLSConfig:
-        """What the reports use: the tab's years and intercept, and the ad hoc / supplemental models ticked under
-        'Index OLS report' (tick boxes on demand)."""
+        """What the reports use: the tab's years, intercept and prevalence-lag switch, and the ad hoc / supplemental
+        models ticked under 'Index OLS report' (tick boxes on demand)."""
         o = ols_cfg_now()
         cross = tuple(input.ols_rep_cross_which() or ()) if input.ols_rep_cross() else ()
         dyn = tuple(input.ols_rep_dyn_which() or ()) if input.ols_rep_dyn() else ()
-        return io.OLSConfig(years=o.years, cross=cross, cross_intercept=o.cross_intercept, dynamic=dyn).normalised()
+        return io.OLSConfig(years=o.years, cross=cross, cross_intercept=o.cross_intercept, dynamic=dyn,
+                            diag_prev_lag=o.diag_prev_lag).normalised()
 
     @reactive.effect
     def _ols_report_follows_tab():
@@ -829,8 +1034,13 @@ def panel_server(input, output, session, ctx):
         F = res["fits"]
         own = F[F["family"] == "own"] if len(F) else F
         rng = (f"{int(own['first_year'].min())}-{int(own['last_year'].max())}" if len(own) else "none")
+        dl = own[own["hiv"] == "hiv_diagnoses"] if o.diag_prev_lag and len(own) else own.iloc[0:0]
+        if len(dl):                                     # the prevalence lag costs the diagnoses model 2008 (D-52)
+            rng += f"; diagnoses with the prevalence lag {int(dl['first_year'].min())}-{int(dl['last_year'].max())}"
         return caption(f"Window {o.years[0]}-{o.years[1]} (years used by the primary models: {rng}); "
-                       f"{len(F)} models estimated, {len(res['missing'])} without an estimate. "
+                       + ("HIV diagnoses model with the region's HIV prevalence index in t−1 (δ); "
+                          if o.diag_prev_lag else "")
+                       + f"{len(F)} models estimated, {len(res['missing'])} without an estimate. "
                        + (f"Each model pooled over {M} imputed panels (Rubin's rules; F by D1). " if M else
                           "Classical OLS. ")
                        + "Stars: * p < 0.10, ** p < 0.05, *** p < 0.01.")
@@ -965,12 +1175,14 @@ def panel_server(input, output, session, ctx):
         o = report_ocfg()
         ran = st["cfg"] if st is not None and st["run"] is finished() else None
         msg = (f"The report covers {o.years[0]}-{o.years[1]}: the primary models"
+               + (" (HIV diagnoses with the prevalence index in t−1)" if o.diag_prev_lag else "")
                + (f", ad hoc tests for {', '.join(LABEL[x].lower() for x in o.cross)}" if o.cross else "")
                + (f", {len(o.dynamic)} supplemental equation{'s' if len(o.dynamic) > 1 else ''}" if o.dynamic else "")
                + ".")
-        if ran is not None and (ran.years != o.years or ran.cross_intercept != o.cross_intercept):
-            return alert(msg + " The years or the intercept changed since the last Run Index OLS; the report uses the "
-                         "current choices.", "warning")
+        if ran is not None and (ran.years != o.years or ran.cross_intercept != o.cross_intercept
+                                or ran.diag_prev_lag != o.diag_prev_lag):
+            return alert(msg + " The years, the intercept or the prevalence-lag switch changed since the last Run "
+                         "Index OLS; the report uses the current choices.", "warning")
         return caption(msg + " A model ticked for the report but not run on the tab is computed when the report "
                              "builds (a few seconds).")
 
@@ -1031,8 +1243,9 @@ def panel_server(input, output, session, ctx):
                             media_type="application/pdf")
     async def report():
         r, secs, author, app_, o = result(), chosen_sections(), ctx.author(), input.appendix(), report_ocfg()
+        p = pooled_cfg_now(r["res"])
         pdf, rec = await _build("STI Index PDF report", pipeline.index_pdf, r, author=author, appendix=app_,
-                                sections=secs, ols=o)
+                                sections=secs, ols=o, pooled=p)
         ctx.log_changed.set(ctx.log_changed() + 1)
         ui.notification_show(f"Report archived under reports/ (configuration {rec['config_hash']}; "
                              f"{len(secs)} of {len(reports.INDEX_SECTION_LABELS)} sections)", duration=6)
@@ -1043,15 +1256,20 @@ def panel_server(input, output, session, ctx):
         media_type="application/zip")
     async def assets():
         r, secs, author, app_, o = result(), chosen_sections(), ctx.author(), input.appendix(), report_ocfg()
+        p = pooled_cfg_now(r["res"])
         zbytes, _ = await _build("STI Index Report Assets", pipeline.index_assets, r, author=author, appendix=app_,
-                                 sections=secs, ols=o)
+                                 sections=secs, ols=o, pooled=p)
         yield zbytes
 
     @render.download_button(filename=lambda: f"stif_code_index_{state()}_base{input.base_year()}.zip",
                             media_type="application/zip")
     async def code():
-        r, langs = result(), list(input.code_langs() or ("python", "r"))
-        zbytes, _ = await _build("STI Index reproduction code", pipeline.index_code, r, langs)
+        r, langs, secs = result(), list(input.code_langs() or ("python", "r")), chosen_sections()
+        # the report's own record: with the opt-in sections ticked, the scripts rebuild them and carry the PDF's hash
+        o = report_ocfg() if "index_ols" in secs else None
+        p = pooled_cfg_now(r["res"]) if "pooled_ols" in secs else None
+        zbytes, _ = await _build("STI Index reproduction code", pipeline.index_code, r, langs, ols=o, pooled=p,
+                                 report_type="sti_index")
         yield zbytes
 
     @render.download_button(filename="parquet_data.zip", media_type="application/zip")
@@ -1072,8 +1290,13 @@ def panel_server(input, output, session, ctx):
         if n == 0:
             return alert("No section is ticked: the PDF will hold only the configuration summary and record (and the "
                          "mathematical appendix if it is ticked).", "warning")
+        secs = chosen_sections()
+        pw = pooled_cfg_now(r["res"]).years if "pooled_ols" in secs else None
         return caption("The full report takes 10-30 seconds (figures and tables are rendered at print resolution); "
-                       f"{n} of {len(reports.INDEX_SECTION_LABELS)} sections are ticked.")
+                       f"{n} of {len(reports.INDEX_SECTION_LABELS)} sections are ticked."
+                       + (f" Pooled OLS by region: county-years {pw[0]}-{pw[1]}, the county-scatter slider's years."
+                          if pw else "")
+                       + (" Index OLS: the Index OLS tab's choices." if "index_ols" in secs else ""))
 
     return cfg
 
