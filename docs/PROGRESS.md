@@ -117,6 +117,16 @@
 - [x] County scatter: "Show the pooled OLS scatter plots" toggle; PNG / SVG / PDF exports with captions
 - [x] Templates write pooled_ols_points.csv and fig_pooled_ols_<hiv>.png; tests/test_pooled_ols.py now 13 tests
 
+## v1.5.4 (2026-11-25): CR2 is the index run's default; bootstrap bubble (D-55; APP_VERSION still 1.4.0)
+
+- [x] Inference opens on CR2 (Satterthwaite df) in the STI Index tab, `IndexConfig` and `make_report.py index`, from
+      one constant, `config.DEFAULT_INFERENCE`; WCB and the placebo choice stay selectable (amends D-11)
+- [x] Message bubble under the Inference buttons while WCB or the placebo test is selected: they apply only with
+      suppressed HIV county-years excluded or at a bound; under imputation the run uses CR2 + Rubin
+- [x] Fixed: `make_report.py index --inference cr2` returned the WCB table labelled "cr2"; `IndexConfig` now maps any
+      spelling to WCB, CR2 or placebo and refuses anything else
+- [x] tests/test_inference_default.py (9 tests); README, Rosetta
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -215,9 +225,19 @@
   passed, 1 skipped (needs R); `test_app_object_builds` and the new figure, report-section and hash tests pass on the
   Mac's data. Uncommitted.
 
-**Next action:** on the Mac, `uv run pytest`, then `uv run shiny run stif-app.py --launch-browser`: California, paper
-regions, Compute index; Regressions › County scatter: set the slider, Run Pooled OLS, tick the scatter toggle, export
-a figure and a table; Report tab: tick Pooled OLS and Index OLS, build the PDF and check both sections.
+- 2026-11-25 (evening): Seth had committed D-52 to D-54 (a5da670, 81c2cac); tree clean. D-55 built in a copy of
+  81c2cac in the Mac's VM (Linux venv /tmp/stif/venv, no R, no browser), then applied to the project as uncommitted
+  edits. Suite on the copy, file by file (parquet_data.zip and the reports' JSON records copied in; `--basetemp` in
+  /tmp because the VM's home tmp is not writable): 128 passed, 7 skipped (6 need R, 1 the browser), 0 failed. Before
+  the fix, 81c2cac reproduced the CLI bug (NH, exclude, `inference="cr2"`: the WCB table); after it, "cr2" and the
+  default both give the CR2 table. The bubble was checked in a static render of the tab's sidebar with Shiny's
+  Bootstrap CSS (headless Chrome in the cloud): shown under WCB, hidden under CR2. Not checked: the live app (not
+  launched). Mock pages in reports/_claude_checks/ (git-ignored; delete freely).
+
+**Next action:** on the Mac, `uv run pytest`, then `uv run shiny run stif-app.py --launch-browser`: STI Index ›
+Inference opens on CR2, and choosing WCB or the placebo test shows the bubble (CR2 hides it); then California, paper
+regions, Compute index; Regressions › County scatter: Run Pooled OLS, scatter toggle, export a figure and a table;
+Report tab: tick Pooled OLS and Index OLS, build the PDF and check both sections.
 
 ## Open questions for Seth
 
@@ -245,7 +265,7 @@ a figure and a table; Report tab: tick Pooled OLS and Index OLS, build the PDF a
 9. (2026-11-23, D-45) Forecasts are on log(1 + rate) and back-transformed with expm1, a median-type forecast; the OLS
    was on the rate scale. Add a smearing (Duan) factor so the 2024 values are mean-type?
 10. (2026-11-23, D-49) With years hidden, also draw the slope fitted to the shown years (a different estimator)?
-11. (2026-11-23) Move error-11-23-26.md to resolved/ (see Where we left off)?
+11. (2026-11-23) Move error-11-23-26.md to resolved/ (see Where we left off)? [Done: it is in resolved/ as of 2026-11-25.]
 12. (2026-11-24, D-50) Index OLS uses classical SEs; with Durbin-Watson often away from 2, add Newey-West (HAC) SEs
     as an option, or report them alongside?
 13. (2026-11-24, D-50) Also offer a pooled Index OLS (all regions stacked, region fixed effects, common slopes), or
@@ -253,7 +273,7 @@ a figure and a table; Report tab: tick Pooled OLS and Index OLS, build the PDF a
 14. (2026-11-24, D-50) Point diameter is strictly proportional to region population, so small regions are dots
     (CA R1 vs R3). Keep, or scale area (sqrt) with a floor?
 15. (2026-11-24, D-50) The R template's Index OLS, like the rest of it, has no imputation path (open question 4).
-16. (2026-11-24) Run cache (would be D-55, amending D-38; D-52 to D-54 were taken since): save every finished run (Forecasts, specification
+16. (2026-11-24) Run cache (would be D-56, amending D-38; D-52 to D-55 were taken since): save every finished run (Forecasts, specification
     comparison, STI Index, Index OLS, Moran's I) to a git-ignored `cache/` keyed by its full configuration, app version
     and data fingerprint; reuse it when the same configuration is computed again; restore a state's last run when
     switching back to it; restore the last workspace (state, mode, regions, settings, runs) in a new session, by

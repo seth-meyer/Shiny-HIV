@@ -809,6 +809,9 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
             gone = [r for r in cfg.regions if r not in pf.scatter_regions(res, hiv)]
             if gone:
                 cap += " " + si.unavailable_note(res, hiv, gone) + " Those columns are left out."
+            if cfg.forecast_2024:
+                cap += (" Open circles are 2024 county-years, whose STI index uses the forecast 2024 STI value; "
+                        "2024 HIV values are published.")
             if (res.get("mi") or {}).get("M"):
                 cap += (" Dark-ringed points are suppressed county-years at their mean imputed value; the line is the "
                         "pooled slope.")

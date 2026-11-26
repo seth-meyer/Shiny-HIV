@@ -41,7 +41,8 @@ def _index_args(ix):
     ix.add_argument("--weighted", action="store_true")
     ix.add_argument("--pop-source", default="atlas_total", choices=list(POP_SOURCES))
     ix.add_argument("--pop-year", type=int)
-    ix.add_argument("--inference", default="wcb", choices=["wcb", "cr2", "placebo"])
+    ix.add_argument("--inference", default="cr2", choices=["cr2", "wcb", "placebo"],
+                    help="default cr2 (D-55); wcb and placebo apply with --mode exclude or a bound")
     ix.add_argument("--draws", type=int, default=9999)
     ix.add_argument("--no-forecast-2024", action="store_true")
     ix.add_argument("--sti-forecast", default="ml", choices=["ml", "ols"],

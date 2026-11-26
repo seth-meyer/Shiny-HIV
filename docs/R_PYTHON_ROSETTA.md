@@ -151,3 +151,10 @@ Each row: what the Python in this project does, and the R you would write for th
 | Swap in one imputation's columns | `wide.drop(columns=HIV).merge(county_hiv_m.pivot_table(...), on=["fips", "year"])` | `merge(wide[, !names(wide) %in% HIV], tidyr::pivot_wider(ch_m, names_from = disease, values_from = w))` |
 | Pooled scatter with each fit (D-54) | `figures.pooled_scatter_fig(pres, hiv)`; `pdf_figures.pooled_scatter(pres, hiv, fmt="svg")` | `ggplot(pts, aes(x, y)) + geom_point() + geom_abline(aes(intercept = a, slope = b)) + facet_grid(sti ~ region, scales = "free")`; `ggsave(..., device = "svg")` |
 | A figure as PNG / SVG / PDF bytes | `fig.savefig(buf, format="svg")` | `ggsave(file, plot, device = "svg")` |
+
+## v1.5 (2026-11-25): CR2 default and the bootstrap bubble (D-55)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Note shown while an option is selected | `ui.panel_conditional("input.inference !== 'CR2'", ui.div(note, class_="stif-bubble"))` | `conditionalPanel("input.inference !== 'CR2'", div(class = "stif-bubble", note))` |
+| One spelling per option, others refused | `IndexConfig.__post_init__`: `{m.lower(): m for m in INFERENCE_METHODS}.get(x.lower())` | `match.arg(toupper(x), c("WCB", "CR2", "PLACEBO"))` |

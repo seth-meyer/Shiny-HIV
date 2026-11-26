@@ -32,8 +32,9 @@ from . import imputation as imp
 from . import inference as inf
 from . import watchdog
 from .tables import NumTable
-from .config import (DEFAULT_BASE_YEAR, DEFAULT_MODE, DEFAULT_STI_FORECAST, HIV_MEASURES, LABEL, MI_IMPUTATIONS, MI_PREDICTIVE,
-                     PLACEBO_DRAWS, PLACEBO_REPS, POP_SOURCES, REGIONS, SEED, STI_FORECAST_FIT_START, STIS, WCB_DRAWS)
+from .config import (DEFAULT_BASE_YEAR, DEFAULT_INFERENCE, DEFAULT_MODE, DEFAULT_STI_FORECAST, HIV_MEASURES,
+                     INFERENCE_METHODS, LABEL, MI_IMPUTATIONS, MI_PREDICTIVE, PLACEBO_DRAWS, PLACEBO_REPS, POP_SOURCES,
+                     REGIONS, SEED, STI_FORECAST_FIT_START, STIS, WCB_DRAWS)
 
 MI_SEED = SEED + 44                                   # the imputation stream (D-44); the bootstrap keeps SEED
 
@@ -53,13 +54,21 @@ class IndexConfig:
     pop_year: int | None = None                          # None -> the index base year
     mode: str = DEFAULT_MODE                             # "impute" (D-44) | "exclude" | "lower" | "mid" | "upper"
     forecast_2024: bool = True
-    inference: str = "WCB"                               # WCB | CR2 | placebo (choose by the placebo test)
+    inference: str = DEFAULT_INFERENCE                   # CR2 (D-55) | WCB | placebo (choose by the placebo test)
     eval_years: tuple[int, int] = (2017, 2024)           # predictive check: forecast years
     wcb_draws: int = WCB_DRAWS
     placebo_reps: int = PLACEBO_REPS
     placebo_draws: int = PLACEBO_DRAWS
     mi_imputations: int = MI_IMPUTATIONS                 # used when mode == "impute"
     sti_forecast: str = DEFAULT_STI_FORECAST             # 2024 STI values: "ml" (D-45, by region) | "ols" (D-25)
+
+    def __post_init__(self):
+        # One spelling per method (D-55): regressions() picks the CR2 table only for exactly "CR2", so the CLI's "cr2"
+        # used to return the WCB table labelled "cr2". # R: match.arg(toupper(inference), ...)
+        canon = {m.lower(): m for m in INFERENCE_METHODS}.get(str(self.inference).lower())
+        if canon is None:
+            raise ValueError(f"inference must be one of {INFERENCE_METHODS}, not {self.inference!r}")
+        object.__setattr__(self, "inference", canon)
 
     @property
     def regions(self) -> dict[str, list[str]]:

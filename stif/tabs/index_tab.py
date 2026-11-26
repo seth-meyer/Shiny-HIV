@@ -21,8 +21,8 @@ from .. import index_ols as io
 from .. import pooled_ols as po
 from .. import sti_forecast as sf
 from .. import sti_index as si
-from ..config import (DEFAULT_BASE_YEAR, DEFAULT_STI_FORECAST, LABEL, POP_SOURCES, REGION_COLORS, REGION_RAMPS,
-                      REGIONS, STATE_NAMES, STI_FORECAST_METHODS, UNASSIGNED_COLOR)
+from ..config import (DEFAULT_BASE_YEAR, DEFAULT_INFERENCE, DEFAULT_STI_FORECAST, LABEL, POP_SOURCES, REGION_COLORS,
+                      REGION_RAMPS, REGIONS, STATE_NAMES, STI_FORECAST_METHODS, UNASSIGNED_COLOR)
 from ..plotly_output import CHART_CONFIG, MAP_CONFIG, output_plotly, render_plotly
 from ..ui_helpers import alert, caption, html_table, md_caption, metric, YEAR_PLAY
 
@@ -31,6 +31,10 @@ INFERENCE = {"WCB": "Wild cluster bootstrap (WCB)", "CR2": "CR2, Satterthwaite d
              "placebo": "Choose by placebo test (slower)"}
 MAP_MEASURES = {"hiv_prevalence": "HIV prevalence", "hiv_diagnoses": "HIV diagnoses", "chlamydia": "Chlamydia",
                 "gonorrhea": "Gonorrhea", "syphilis": "Syphilis (P&S)"}
+# Shown under the Inference buttons while the bootstrap (or the placebo test, which runs it) is selected (D-55).
+WCB_NOTE = ("The wild cluster bootstrap and the placebo test apply only when suppressed HIV county-years are "
+            "excluded or entered at a bound (left sidebar). Under multiple imputation the run uses CR2 with Rubin's "
+            "rules.")
 OLS_STI_CHOICES = {"gonorrhea": "G: gonorrhea", "chlamydia": "C: chlamydia", "syphilis": "S: P&S syphilis"}
 
 # Copy-to-clipboard for the Index OLS table export (D-50). The text sits in an off-screen textarea rendered with the
@@ -154,7 +158,8 @@ def panel_ui():
                              ui.div("Ridge, LASSO and elastic net are fitted on each region's counties first (own lags "
                                     "and the other two STIs, no HIV); the model with the lowest back-test error gives "
                                     "the region's 2024 values and their 95% bands.", class_="stif-help")),
-        ui.input_radio_buttons("inference", "Inference", INFERENCE, selected="WCB"),
+        ui.input_radio_buttons("inference", "Inference", INFERENCE, selected=DEFAULT_INFERENCE),
+        ui.panel_conditional("input.inference !== 'CR2'", ui.div(WCB_NOTE, class_="stif-bubble")),
         ui.input_select("draws", "Bootstrap draws", {"999": "999", "1999": "1,999", "4999": "4,999",
                                                      "9999": "9,999 (paper)"}, selected="9999"),
         ui.input_numeric("placebo_reps", "Placebo shuffles per design", 200, min=50, max=1000, step=50),

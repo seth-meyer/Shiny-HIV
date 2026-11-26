@@ -309,6 +309,7 @@ def index_config_from_record(rec: dict, **overrides) -> si.IndexConfig:
               base_year=int(rec["index_base_year"]), weighted=bool(w.get("enabled", False)),
               pop_source=w.get("source", "atlas_total"), pop_year=w.get("pop_year"),
               mode=rec.get("suppression_mode", "exclude"),
+              # a record without the key would predate D-55, when WCB was the default
               inference=ms.get("inference_setting", "WCB"), wcb_draws=int(ms.get("wcb_draws", si.WCB_DRAWS)),
               forecast_2024=ms.get("sti_2024_forecast", "") != "not used",
               # records written before D-45 have no method key: they used the pooled OLS

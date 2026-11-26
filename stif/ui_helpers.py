@@ -14,6 +14,11 @@ STYLE_CSS = """
 .stif-caption { font-size: 0.85rem; color: var(--bs-secondary-color); margin: 0.3rem 0 0.6rem; }
 .stif-caption p { margin-bottom: 0.3rem; }
 .stif-help { font-size: 0.78rem; color: var(--bs-secondary-color); margin: -0.5rem 0 0.6rem; }
+.stif-bubble { position: relative; font-size: 0.78rem; line-height: 1.35; background: #eef3fb; border: 1px solid #cde2fb;
+               border-radius: 0.6rem; padding: 0.4rem 0.6rem; margin: -0.35rem 0 0.9rem; }
+.stif-bubble::before { content: ""; position: absolute; top: -0.4rem; left: 1.1rem; width: 0.7rem; height: 0.7rem;
+                       background: #eef3fb; border-left: 1px solid #cde2fb; border-top: 1px solid #cde2fb;
+                       transform: rotate(45deg); }
 .stif-small { font-size: 0.85rem; }
 .stif-alert { padding: 0.55rem 0.85rem; margin-bottom: 0.6rem; }
 .stif-alert p:last-child { margin-bottom: 0; }

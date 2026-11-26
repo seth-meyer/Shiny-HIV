@@ -602,3 +602,34 @@ those as well").** Amends D-53 ("No PDF report").
   those points (tested).
 - **Templates:** both write `pooled_ols_points.csv` (compared with the app: Python exact, R to rounding) and
   `fig_pooled_ols_<hiv>.png` (matplotlib; ggplot2 in R when installed).
+
+**D-55 (2026-11-25) CR2 is the default inference of the index run; a message bubble flags the bootstrap's scope
+(amends D-11; Seth: "set the default on the index run to CR2, with a note that pops up when bootstrap is selected that
+it is compatible with excluding suppressed regions. Just a message bubble").**
+- **Default:** CR2 with Satterthwaite df, from one constant (`config.DEFAULT_INFERENCE`) used by the tab's Inference
+  buttons, `IndexConfig` and `make_report.py index` (`--inference cr2`). WCB and the placebo choice stay selectable.
+- **Why:** since D-44 the default suppression mode is multiple imputation, where the run always uses CR2 + Rubin (the
+  bootstrap and the placebo test have no pooling rule), so the WCB default was a setting the default run never applied:
+  its record showed `inference` CR2 beside `inference_setting` WCB. D-11's reason (few clusters) still holds for exclude
+  mode, where WCB is one click away. The paper's v2.2 configuration (6b3303d839c8) already used CR2.
+- **Bubble:** while WCB or the placebo test is selected, a speech bubble under the buttons (`index_tab.WCB_NOTE`,
+  style `.stif-bubble`): "The wild cluster bootstrap and the placebo test apply only when suppressed HIV county-years
+  are excluded or entered at a bound (left sidebar). Under multiple imputation the run uses CR2 with Rubin's rules."
+  Client-side only (`ui.panel_conditional`); nothing on the server changes. Readings: "suppressed regions" taken as
+  suppressed HIV county-years; the bound modes are named because their runs take the bootstrap too (only `impute`
+  skips it); the placebo option gets the bubble as well because it runs the bootstrap.
+- **Found on the way and fixed:** `regressions()` takes the CR2 table only when the setting is exactly "CR2", and the
+  CLI passed lower case, so `make_report.py index --inference cr2` returned the WCB table labelled "cr2". With cr2 as
+  the CLI default that would have hit every CLI run. `IndexConfig.__post_init__` now maps any spelling to WCB, CR2 or
+  placebo and refuses anything else.
+- **Hashes:** a configuration keeps its hash. A run that takes the default now records `inference_setting` CR2, so
+  "the default run" hashes differently than before D-55 (under imputation its numbers are unchanged; in exclude mode
+  its main table is CR2). A CLI report made with `--inference wcb` before D-55 recorded "wcb" and would now record
+  "WCB"; none of the archived reports in reports/ came from the CLI (all carry upper-case settings). Every hash cited so
+  far is unaffected.
+- **Reproduction (rule 8):** no template change; the scripts read the method from the record, which now always carries
+  one of the three spellings.
+- **Scope:** this sets the app's default. Open question 2 for Adams (which method the paper reports as primary) is
+  unchanged by it.
+- **Tests:** tests/test_inference_default.py (default in all three places, spellings, refusal, the checked button and
+  the bubble's condition and text).
