@@ -170,3 +170,86 @@ def test_two_cluster_inference_is_undefined_and_keeps_the_random_stream():
     assert np.isnan(inf.wcb_inference(d, 99, r1)["p"])
     inf.webb_weights(99, 2, r2)
     assert r1.random() == r2.random()          # the skipped cell consumed exactly the draws it would have used
+
+
+# ---- two-way fixed effects (D-60) ------------------------------------------------------------------------------------
+def _unbalanced(seed=5, G=8, T=7):
+    """A weighted, unbalanced panel: some county-years dropped, one county observed in a single year."""
+    d = _toy_panel(seed, G, T)
+    rng = np.random.default_rng(seed)
+    keep = rng.uniform(size=len(d)) > 0.2
+    d = d[keep | (d["geography"] == "c0")].reset_index(drop=True)
+    single = d[d["geography"] == "c1"].head(1)
+    return pd.concat([d[d["geography"] != "c1"], single], ignore_index=True)
+
+
+def _dummy_fit(d):
+    """The two-way model by brute force: WLS of y on x, an intercept and county and year dummies."""
+    X = np.column_stack([d["x"], np.ones(len(d)),
+                         pd.get_dummies(d["year"].astype(str), drop_first=True).to_numpy(float),
+                         pd.get_dummies(d["geography"], drop_first=True).to_numpy(float)])
+    return inference.cr2_design(X, d["y"].to_numpy(), d["w"].to_numpy(), d["geography"])
+
+
+def test_twoway_residual_maker_is_the_dummy_regression_residual():
+    d = _unbalanced()
+    w = d["w"].to_numpy()
+    Z = np.column_stack([np.ones(len(d)), pd.get_dummies(d["year"].astype(str), drop_first=True).to_numpy(float),
+                         pd.get_dummies(d["geography"], drop_first=True).to_numpy(float)])
+    for col in ("x", "y"):
+        m = d[col].to_numpy()
+        coef = np.linalg.lstsq(Z * np.sqrt(w)[:, None], m * np.sqrt(w), rcond=None)[0]
+        exact = m - Z @ coef
+        assert np.allclose(inference.twoway_resid(m, d["geography"].to_numpy(), d["year"].to_numpy(), w), exact,
+                           rtol=1e-10, atol=1e-10)
+
+
+def test_twfe_slope_and_cr2_equal_the_full_dummy_design():
+    """Slope, classical SE and CR2 (SE and Satterthwaite df) of the absorbed two-way model equal those of the explicit
+    dummy regression with CR2 by county (the singleton county included): what clubSandwich computes on
+    lm(y ~ x + factor(year) + factor(county), weights = w)."""
+    d = _unbalanced()
+    s = inference.ols_summary(d, county_fe=True)
+    c = inference.cr2_inference(d, county_fe=True)
+    ref = _dummy_fit(d)
+    assert s["slope"] == pytest.approx(ref["beta"][0], rel=1e-10)
+    assert s["se_ols"] == pytest.approx(ref["se_ols"][0], rel=1e-9)
+    assert c["se"] == pytest.approx(ref["se"][0], rel=1e-9)
+    assert c["df"] == pytest.approx(ref["df"][0], rel=1e-8)
+    assert s["slope"] != pytest.approx(inference.ols_summary(d)["slope"], rel=1e-3)     # a different estimator
+
+
+@pytest.mark.parametrize("beta0", [0.0, 0.5, 1.3])
+def test_twfe_wcb_closed_form_matches_brute_force(beta0):
+    """The bootstrap outcome beta0 x + u_r v_g is re-absorbed by the two-way residual maker before the refit."""
+    d = _unbalanced()
+    st = inference.wcb_setup(d, county_fe=True)
+    V = inference.webb_weights(25, st["G"], np.random.default_rng(1))
+    w, g, yr = d["w"].to_numpy(), d["geography"].to_numpy(), d["year"].to_numpy()
+    cl = pd.factorize(d["geography"])[0]
+    M = lambda m: inference.twoway_resid(m, g, yr, w)                                      # noqa: E731
+    x_t, y_t = M(d["x"].to_numpy()), M(d["y"].to_numpy())
+    D = np.sum(w * x_t ** 2)
+    brute = []
+    for v in V:
+        y_star = beta0 * x_t + M(v[cl] * (y_t - beta0 * x_t))
+        b_star = np.sum(w * x_t * y_star) / D
+        sc = np.bincount(cl, weights=w * x_t * (y_star - b_star * x_t))
+        brute.append((b_star - beta0) / (np.sqrt(np.sum(sc ** 2)) / D))
+    assert np.allclose(inference.wcb_tstats(st, beta0, V), brute, rtol=1e-9, atol=1e-9)
+    assert st["b"] == pytest.approx(inference.ols_summary(d, county_fe=True)["slope"], rel=1e-10)
+
+
+def test_twfe_without_within_variation_is_undefined():
+    d = _toy_panel()
+    d["x"] = d.groupby("geography")["x"].transform("mean")                 # constant within each county
+    assert np.isnan(inference.ols_summary(d, county_fe=True)["slope"])
+    assert np.isnan(inference.cr2_inference(d, county_fe=True)["se"])
+    assert np.isnan(inference.wcb_inference(d, 99, np.random.default_rng(0), county_fe=True)["p"])
+
+
+def test_saturated_twfe_is_undefined():
+    """Two counties in three years with one county-year missing: 5 county-years, 2 + 3 fixed effects and a slope."""
+    d = _toy_panel(G=2, T=3).iloc[:5]
+    assert np.isnan(inference.ols_summary(d, county_fe=True)["slope"])
+    assert np.isfinite(inference.ols_summary(d)["slope"])                     # the year-effects model is untouched

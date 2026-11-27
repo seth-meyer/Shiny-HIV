@@ -71,6 +71,12 @@ adjacency is built from).
 `<timestamp>_<kind>_<state>_<hash>.pdf` and `.json` (the full configuration record), and `report_log.jsonl` (one JSON
 record per line, newest last). Record fields: `report_type, state, counties_summary, counties, regional_assignments,
 excluded_counties, regional_assignments_used, index_base_year, weighting, suppression_mode, model_specifications,
-evaluation_period, app_version, data_versions, config_hash, generated, pdf`, and for forecast reports
+evaluation_period, app_version, hash_version, data_versions, config_hash, generated, pdf`, and for forecast reports
 `report_sections`. The hash covers the configuration and the data-file versions, not `generated` or `pdf`, so the same configuration on the same data always
-hashes the same.
+hashes the same. `app_version` is the release that built the report; inside the hash it is replaced by the frozen
+stamp `hash_version`, so a new release does not change a configuration's hash (D-56). Records from before
+D-56 have no `hash_version` and are hashed with their own `app_version`; `reports.record_hash(rec)` verifies either.
+`data_versions` (D-59): since v1.6.0 (stamp 1.6.0) each data file's `"sha256:<64 hex>"`, the SHA-256 of its bytes, or
+`"missing"`; before, its modification time in the computer's local time zone (stamp 1.4.0 and earlier). Index records
+since v1.6.0 also carry `model_specifications.regression_twfe`, the two-way fixed-effects model reported with every run
+(D-60).

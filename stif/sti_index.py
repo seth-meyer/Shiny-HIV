@@ -268,7 +268,7 @@ def compute_mi(cfg: IndexConfig) -> dict | None:
     samples = {f"2008-{end}": end} if end == 2023 else {"2008-2024": 2024, "2008-2023": 2023}
     main_sample = next(iter(samples))
     designs = list(itertools.product(samples.items(), HIV_MEASURES, STIS, list(cfg.regions)))
-    fits, robs, xs, stack, hiv_series, county_hiv = [], [], [], [], [], []
+    fits, fits_fe, robs, xs, stack, hiv_series, county_hiv = [], [], [], [], [], [], []
     ci_m = None
     for m in range(M):
         watchdog.beat(f"multiple imputation: completed panel {m + 1} of {M}")
@@ -281,6 +281,8 @@ def compute_mi(cfg: IndexConfig) -> dict | None:
                 continue
             fits.append({"m": m, "sample": sample, "hiv": hiv, "sti": sti, "region": r, **inf.ols_summary(d),
                          **inf.cr2_inference(d)})
+            fits_fe.append({"m": m, "sample": sample, "hiv": hiv, "sti": sti, "region": r,   # two-way FE (D-60)
+                            **inf.ols_summary(d, county_fe=True), **inf.cr2_inference(d, county_fe=True)})
         robs.append(_robust_parts(cfg, wide_m, P, samples[main_sample]).assign(m=m))
         xs.append(cross_section(cfg, wide_m, P).assign(m=m))
         stack.append(ci_m[["rate", "w", "w_state", "base", "base_state"]].to_numpy(float))
@@ -312,7 +314,7 @@ def compute_mi(cfg: IndexConfig) -> dict | None:
     return {"cfg": cfg, "rates": rates, "county_index": ci, "region_index": ri, "weights": weights,
             "weight_notes": wnotes, "zero_base_note": zero_base_note(ci, cfg),
             "results_cr2": results, "results_wcb": pd.DataFrame(columns=results.columns), "results": results,
-            "method": "CR2", "main_sample": main_sample, "samples": samples, "placebo": None, "choice": None,
+            "results_twfe": pool_results(pd.DataFrame(fits_fe), M), "method": "CR2", "main_sample": main_sample, "samples": samples, "placebo": None, "choice": None,
             "robustness": pool_robustness(pd.concat(robs, ignore_index=True)), "cross_section": cross,
             "wide": wide, "missing": missing_cells(cfg, ci, results, main_sample), "imputed_keys": keys,
             "mi": {"M": M, "draws": draws, "diagnostics": diag, "per_imputation": F,
@@ -651,10 +653,34 @@ def regressions(cfg: IndexConfig, ci: pd.DataFrame, P_all: pd.Series) -> dict:
     best = res_cr2 if method == "CR2" else res_wcb
     main_sample = next(iter(samples))
     return {"results_cr2": res_cr2, "results_wcb": res_wcb, "results": best, "method": method,
+            "results_twfe": twfe_regressions(cfg, wide, samples, P, method),
             "main_sample": main_sample, "samples": samples, "placebo": placebo_tab, "choice": choice,
             "robustness": robustness(cfg, wide, P, samples[main_sample]),
             "cross_section": cross_section(cfg, wide, P),
             "wide": wide}
+
+
+def twfe_regressions(cfg: IndexConfig, wide: pd.DataFrame, samples: dict, P, method: str) -> pd.DataFrame:
+    """The same 24 designs per sample with county and year fixed effects (two-way, D-60), a default output beside the
+    year-effects regressions: w_HIV(i,t) = a_i + g_t + b w_STI(i,t) + e, clustered by county, with the run's
+    inference method (CR2, or the WCB when that is the method or the placebo test chose it). The bootstrap draws come
+    from their own stream (SEED + 2), so every year-effects bootstrap result is unchanged by adding them.
+    # R: lm(y ~ x + factor(year) + factor(county), weights = w); clubSandwich::coef_test(vcov = "CR2", cluster = county)
+    """
+    rng = np.random.default_rng(SEED + 2)
+    rows = []
+    for (sample, last), hiv, sti, r in itertools.product(samples.items(), HIV_MEASURES, STIS, list(cfg.regions)):
+        watchdog.beat(f"two-way fixed effects: {r}, {LABEL[hiv]} on {LABEL[sti]} ({sample})")
+        d = get_panel(wide, r, hiv, sti, last, P)
+        if len(d) < 3:
+            continue
+        key = {"sample": sample, "hiv": hiv, "sti": sti, "region": r}
+        o = inf.ols_summary(d, county_fe=True)
+        if method == "WCB":
+            rows.append({**key, **o, **inf.wcb_inference(d, cfg.wcb_draws, rng, county_fe=True), "method": "WCB"})
+        else:
+            rows.append({**key, **o, **inf.cr2_inference(d, county_fe=True), "method": "CR2"})
+    return pd.DataFrame(rows)
 
 
 def run_placebo(cfg: IndexConfig, wide: pd.DataFrame, P) -> pd.DataFrame:
@@ -856,10 +882,15 @@ def table1(res: dict) -> pd.DataFrame:
     return table1_num(res).display()
 
 
-def table2_num(res: dict) -> NumTable | None:
-    """Slope [95% interval] and partial R² by HIV measure x region x STI; every assigned region keeps its rows."""
+def table2_num(res: dict, which: str = "results") -> NumTable | None:
+    """Slope [95% interval] and partial R² by HIV measure x region x STI; every assigned region keeps its rows.
+    `which`: "results" (year fixed effects, the paper's model) or "results_twfe" (county and year fixed effects, D-60;
+    R² is then the within-county-and-year share)."""
     cfg = res["cfg"]
-    m = res["results"][res["results"]["sample"] == res["main_sample"]]
+    tab = res.get(which)
+    if tab is None or tab.empty:
+        return None
+    m = tab[tab["sample"] == res["main_sample"]]
     if m.empty:
         return None
     rows = []
@@ -884,9 +915,27 @@ def table2_num(res: dict) -> NumTable | None:
     return NumTable(pd.DataFrame(rows), cols)
 
 
-def table2(res: dict) -> pd.DataFrame:
-    t = table2_num(res)
+def table2(res: dict, which: str = "results") -> pd.DataFrame:
+    t = table2_num(res, which)
     return pd.DataFrame() if t is None else t.display()
+
+
+def twfe_facts(res: dict) -> dict:
+    """How the two-way model compares with the year-effects model on the main sample (D-60): designs estimated, how many
+    keep the sign, how many intervals exclude zero, and the median ratio of the slopes."""
+    a, b = res["results"], res.get("results_twfe")
+    if b is None or b.empty or a.empty:
+        return {}
+    k = ["sample", "hiv", "sti", "region"]
+    m = a[a["sample"] == res["main_sample"]].merge(b, on=k, suffixes=("", "_fe"))
+    m = m[(m["counties"] > 1) & m["slope"].notna() & m["slope_fe"].notna()]
+    if m.empty:
+        return {}
+    ok = m["slope"].abs() > 0
+    return {"n": len(m), "same_sign": int((np.sign(m["slope"]) == np.sign(m["slope_fe"])).sum()),
+            "n_sig": int(((m["ci_l_fe"] > 0) | (m["ci_u_fe"] < 0)).sum()),
+            "n_sig_year": int(((m["ci_l"] > 0) | (m["ci_u"] < 0)).sum()),
+            "median_ratio": float((m.loc[ok, "slope_fe"] / m.loc[ok, "slope"]).median()) if ok.any() else np.nan}
 
 
 def table3_num(res: dict) -> NumTable:

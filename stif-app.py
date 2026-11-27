@@ -15,6 +15,8 @@ plus suppression as a unit-level variable with an include/exclude toggle (style 
 a Methods tab and a log of every report. This file is only the shell: the work is in the stif/ package. It also
 hosts the hang watchdog (stif/watchdog.py): a run or report that makes no progress for 30 seconds puts "Error: Check
 terminal for any error codes" on screen, with the diagnostic in the terminal.
+At the bottom of the sidebar, a configuration hash from any archived report fills in that run's state and settings
+(stif/restore.py, D-58), and after the next STI Index run says whether the run reproduces the hash.
 
 The app reads the prebuilt files in data/ only (scripts/build_*.py make them) and never touches the network.
 LOCAL USE ONLY: data/ehe holds restricted-derived PS21-2102 extracts; do not deploy.
@@ -31,11 +33,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))          # `import stif
 
 from shiny import App, reactive, render, ui  # noqa: E402
 
-from stif import data, watchdog  # noqa: E402
+from stif import data, restore, watchdog  # noqa: E402
 from stif.config import APP_VERSION, DEFAULT_MODE, STATE_NAMES, SUPPRESSION_MODES, WWW_DIR  # noqa: E402
 from stif.plotly_output import PLOTLY_BINDING_JS  # noqa: E402
 from stif.tabs import data_tab, forecast_tab, index_tab, log_tab, methods_tab, population_tab  # noqa: E402
-from stif.ui_helpers import STYLE_CSS, caption, md_caption  # noqa: E402
+from stif.ui_helpers import STYLE_CSS, alert, caption, md_caption  # noqa: E402
 
 try:
     STATES = data.states_with_data()
@@ -53,8 +55,24 @@ sidebar = ui.sidebar(
     ui.input_text("author", "Author on reports", "Seth Meyer"),
     ui.hr(),
     ui.output_ui("data_info"),
+    # Bottom left: restore a previous run from its configuration hash (D-58)
+    ui.div(
+        ui.input_text("restore_hash", "Restore a run from its configuration hash", placeholder="e.g. 3a9da21e9bdf",
+                      spellcheck="false"),
+        ui.input_action_button("restore_go", "Fill in settings", class_="btn-sm btn-outline-primary mb-2"),
+        ui.output_ui("restore_status"),
+        class_="stif-restore",
+    ),
     width=290,
 )
+RESTORE_CSS = """
+.bslib-sidebar-layout > .sidebar > .sidebar-content:has(> .stif-restore) { min-height: 100%; }
+.stif-restore { margin-top: auto; padding-top: 0.6rem; border-top: 1px solid var(--bs-border-color); }
+.stif-restore .form-control { font-family: var(--bs-font-monospace); font-size: 0.85rem; }
+.stif-restore ul { padding-left: 1rem; margin-bottom: 0.3rem; }
+"""
+KIND_LABEL = {"sti_index": "STI Index report", "sti_index_ols": "Index OLS report",
+              "sti_index_pooled_ols": "pooled OLS tables", "ml_forecast": "forecast report"}
 
 app_ui = ui.page_navbar(
     ui.nav_panel("Forecasts", forecast_tab.panel_ui("fc")),
@@ -68,7 +86,7 @@ app_ui = ui.page_navbar(
     id="tab",
     sidebar=sidebar,
     header=ui.TagList(
-        ui.head_content(ui.tags.style(STYLE_CSS)),
+        ui.head_content(ui.tags.style(STYLE_CSS + RESTORE_CSS)),
         ui.tags.script(PLOTLY_BINDING_JS),
         ui.tags.script(watchdog.CLIENT_JS),            # browser-side hang banner (the server may be the hung part)
         ui.div(ui.markdown(f"**Data error.** {DATA_ERROR}"), class_="alert alert-danger") if DATA_ERROR else None,
@@ -83,6 +101,7 @@ def server(input, output, session):
         mode_label=lambda: SUPPRESSION_MODES[input.mode()].lower(), log_changed=reactive.value(0),
         index_cfg=lambda: None, session_id=session.id,
         last_index=reactive.value(None),               # the last finished STI Index run (Population Dashboard import)
+        restore_request=reactive.value(None),          # {"settings": restore.settings(rec), "n": k} (D-58)
         # bound to the root session: called from a module, an unbound update would be namespaced ("pop-state")
         set_state=lambda st: ui.update_select("state", selected=st, session=session))
     ctx.index_cfg = index_tab.panel_server("ix", ctx)
@@ -90,6 +109,85 @@ def server(input, output, session):
     population_tab.panel_server("pop", ctx)
     data_tab.panel_server("ds", ctx)
     log_tab.panel_server("rl", ctx)
+
+    # ---- restore a run from its configuration hash (D-58) -------------------------------------------------------------
+    # The record is found in reports/ (stif/restore.py); the state and suppression mode are set here, every other
+    # control by its own tab (ctx.restore_request). Nothing runs: the user presses Compute index / Run forecasts.
+    restored = reactive.value(None)                    # {"rec", "where", "settings", "run_before"} or {"error"}
+
+    def do_restore(text: str):
+        try:
+            rec, where = restore.find_record(text)
+            s = restore.settings(rec)
+            if s["state"] not in STATES:
+                raise restore.RestoreError(f"The record is for {s['state']}, which has no data in this copy of the app.")
+        except restore.RestoreError as exc:
+            restored.set({"error": str(exc)})
+            return
+        ui.update_select("state", selected=s["state"])
+        ui.update_radio_buttons("mode", selected=s["mode"])
+        with reactive.isolate():
+            before = ctx.last_index()
+            n = (ctx.restore_request() or {}).get("n", 0) + 1
+        ctx.restore_request.set({"settings": s, "n": n})
+        ui.update_navset("tab", selected="STI Index" if s["kind"] == "index" else "Forecasts")
+        restored.set({"rec": rec, "where": where, "settings": s, "run_before": before})
+
+    @reactive.effect
+    @reactive.event(input.restore_go)
+    def _restore_clicked():
+        do_restore(input.restore_hash())
+
+    @reactive.effect
+    @reactive.event(input.restore_hash, ignore_init=True)
+    def _restore_typed():
+        # a full hash pasted or typed fills in at once; partial text waits for the button
+        if restore.normalise_hash(input.restore_hash()):
+            do_restore(input.restore_hash())
+
+    @reactive.calc
+    def restore_check() -> dict | None:
+        """After the first STI Index run since the restore: does it reproduce the loaded hash?"""
+        r = restored()
+        if not r or "error" in r or r["settings"]["kind"] != "index":
+            return None
+        run = ctx.last_index()
+        if run is None or run is r["run_before"] or run["cfg"].state != r["settings"]["state"]:
+            return None
+        return restore.check(r["rec"], restore.index_check_record(run, r["settings"]))
+
+    @render.ui
+    def restore_status():
+        r = restored()
+        if r is None:
+            return caption("Paste a hash from a report's footer, a file name or the Report log: the app fills in that "
+                           "run's state and settings, ready to compute.")
+        if "error" in r:
+            return alert(r["error"], "warning")
+        s, rec = r["settings"], r["rec"]
+        when = str(rec.get("generated", ""))[:16].replace("T", " ")
+        what = KIND_LABEL.get(rec["report_type"], rec["report_type"])
+        nxt = ("**Compute index** on the STI Index tab" if s["kind"] == "index" else "**Run forecasts**")
+        nxt += {"sti_index_ols": ", then **Run Index OLS**",
+                "sti_index_pooled_ols": ", then **Run Pooled OLS** under County scatter"}.get(rec["report_type"], "")
+        head = (f"**{s['hash']}** filled in: {what}, {STATE_NAMES.get(s['state'], s['state'])}, {when} "
+                f"(stif-app {rec.get('app_version', '?')}). Press {nxt}.")
+        out = [md_caption(head)]
+        if s["notes"]:
+            out.append(ui.tags.ul(*[ui.tags.li(n) for n in s["notes"]], class_="stif-help"))
+        chk = restore_check()
+        if chk is not None:
+            if chk["verdict"] == "same":
+                out.append(alert(f"The run reproduces configuration **{s['hash']}**.", "success"))
+            elif chk["verdict"] == "settings":
+                out.append(alert(f"Every setting of **{s['hash']}** is reproduced, on the same data files. The run's "
+                                 f"hash is **{chk['hash']}**: records now fingerprint data by content and include "
+                                 "the two-way fixed-effects regressions (D-59, D-60).", "success"))
+            else:
+                out.append(alert(f"The run's configuration is **{chk['hash']}**, not {s['hash']}. Differs in: "
+                                 + ", ".join(f"`{d}`" for d in chk["diff"][:8])
+                                 + (" …" if len(chk["diff"]) > 8 else "") + ".", "warning"))
+        return ui.TagList(*out)
 
     # ---- hang watchdog (stif/watchdog.py) -------------------------------------------------------------------------------
     watchdog.start_loop_monitor()                      # once per process: reports a blocked event loop in the terminal

@@ -31,7 +31,15 @@ DEFAULT_REGIONS = DATA_DIR / "reference" / "default_regions.json"
 WWW_DIR = APP_DIR / "www"
 REPORTS_DIR = APP_DIR / "reports"
 REPORT_LOG = REPORTS_DIR / "report_log.jsonl"
-APP_VERSION = "1.4.0"
+# The release, shown on screen and written into every PDF, record, Report Assets and code bundle (D-56). Bump it with
+# each PROGRESS.md release; pyproject.toml carries the same number.
+APP_VERSION = "1.6.0"
+# Frozen: the version stamp inside every configuration hash (D-56). A release does not move a hash; a code change that
+# alters the numbers of an existing configuration must add a hashed record key instead (the D-50 to D-55 rule). Change
+# this only to retire every hash on purpose. 1.4.0 from v1.4.0 to v1.5.6; 1.6.0 since D-59, when data files are
+# fingerprinted by content and the index records gain the two-way fixed-effects regressions (D-60).
+# R: HASH_VERSION <- "1.6.0"
+HASH_VERSION = "1.6.0"
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Geography: 50 states + DC (CDC surveillance scope; the HW5 and EHE dashboards use the same set).

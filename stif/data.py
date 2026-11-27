@@ -216,11 +216,38 @@ def default_regions() -> dict:
     return json.loads(DEFAULT_REGIONS.read_text())
 
 
+DATA_FILES = (ATLAS_PANEL, POPULATION, STATE_POPULATION, COUNTY_INFO, ADJACENCY, GEO_COUNTIES, EHE_COUNTIES,
+              EHE_CBOS, DEFAULT_REGIONS)
+
+
+def _sha256(path) -> str:
+    """SHA-256 of a file's bytes. Not cached: a cache keyed on size and modification time can miss a rewrite within
+    the file system's time resolution, and the data files (about 4 MB) hash in milliseconds."""
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def data_versions() -> dict[str, str]:
-    """mtime stamps of every data file, for the configuration record of each report."""
-    from datetime import datetime
+    """Content fingerprint of every data file, for the configuration record (and hash) of each report (D-59):
+    "sha256:<64 hex>" of the file's bytes, or "missing". The same bytes give the same fingerprint on any computer, in
+    any time zone, whenever the file was written; a rebuild that changes a single byte changes it.
+    # R: paste0("sha256:", digest::digest(file = path, algo = "sha256"))"""
     out = {}
-    for p in (ATLAS_PANEL, POPULATION, STATE_POPULATION, COUNTY_INFO, ADJACENCY, GEO_COUNTIES, EHE_COUNTIES,
-              EHE_CBOS, DEFAULT_REGIONS):
-        out[p.name] = datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="seconds") if p.exists() else "missing"
+    for p in DATA_FILES:
+        if p.exists():
+            out[p.name] = "sha256:" + _sha256(p)
+        else:
+            out[p.name] = "missing"
     return out
+
+
+def data_mtimes() -> dict[str, str]:
+    """The stamps records carried before D-59 (modification time in the computer's local time zone), kept only to
+    compare an old record with the files now (stif/restore.py); never hashed again."""
+    from datetime import datetime
+    return {p.name: datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="seconds") if p.exists()
+            else "missing" for p in DATA_FILES}

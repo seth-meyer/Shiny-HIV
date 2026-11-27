@@ -20,8 +20,8 @@ from matplotlib.colors import LinearSegmentedColormap, to_hex  # noqa: E402
 from matplotlib.ticker import MaxNLocator  # noqa: E402
 
 from . import data  # noqa: E402
-from .config import (GRID, INK, INK_SOFT, LABEL, MODEL_COLORS, NAIVE, REGION_COLORS, REGION_RAMPS,  # noqa: E402
-                     STATUS_COLOR, STATUS_LABEL, STIS, SURFACE, SUPPRESSED_COLOR, UNASSIGNED_COLOR)
+from .config import (GRID, HIV_MEASURES, INK, INK_SOFT, LABEL, MODEL_COLORS, NAIVE, REGION_COLORS,  # noqa: E402
+                     REGION_RAMPS, STATUS_COLOR, STATUS_LABEL, STIS, SURFACE, SUPPRESSED_COLOR, UNASSIGNED_COLOR)
 
 DPI = 200
 plt.rcParams.update({"font.size": 8, "axes.edgecolor": "#c3c2b7", "axes.labelcolor": INK_SOFT,
@@ -91,7 +91,10 @@ def region_map(state: str, assignment: dict[str, str], names: dict[str, str], ti
 
 def index_map(res: dict, panels: list[tuple[str, int, str]]) -> bytes:
     """Static version of the region-hue map: shade = index relative to the region's range (lowest to 95th percentile
-    across 2008-2024), grey = suppressed (Figure 4 of the paper)."""
+    across 2008-2024), grey = suppressed (Figure 4 of the paper). The STI Index report draws it twice, in the base
+    year: HIV prevalence and diagnoses, then gonorrhea, chlamydia and syphilis (D-57).
+
+    # R: one ggplot per panel (geom_polygon, fill = per-region colorRampPalette), patchwork::wrap_plots(nrow = 1)."""
     cfg, ci = res["cfg"], res["county_index"]
     fig, axes = plt.subplots(1, len(panels), figsize=(3.3 * len(panels), 3.8))
     axes = np.atleast_1d(axes)
@@ -108,7 +111,8 @@ def index_map(res: dict, panels: list[tuple[str, int, str]]) -> bytes:
             cols.setdefault(f, UNASSIGNED_COLOR)
         _draw_counties(ax, cols)
         ax.set_title(title, fontsize=8)
-    mi = bool((res.get("mi") or {}).get("M"))
+    # Imputation fills suppressed HIV counts only; STI cells have no bounds and stay missing in every mode (D-04).
+    mi = bool((res.get("mi") or {}).get("M")) and any(j in HIV_MEASURES for j, _, _ in panels)
     _caption(fig, "Each hue is one region; shade runs from the region's lowest value to its 95th percentile across "
                   "2008-2024, so shades compare across years but not across hues. "
                   + ("Suppressed HIV county-years show their mean imputed index. Grey: no value; " if mi else

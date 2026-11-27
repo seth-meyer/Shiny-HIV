@@ -213,6 +213,33 @@ def test_appendix_is_optional_and_outside_the_hash(vt):
     assert len(without) < len(with_app)
 
 
+def test_report_maps_are_the_base_year_hiv_then_the_stis(vt, monkeypatch):
+    """D-57: the map section draws two figures, both in the base year: HIV prevalence and diagnoses, then gonorrhea,
+    chlamydia and syphilis. They are the report's last figures (the appendix holds tables only), so no later figure
+    is renumbered.
+
+    # R: expect_identical(purrr::map(calls, ~ .x$disease), list(c("hiv_prevalence", "hiv_diagnoses"), ...))
+    """
+    from stif import pdf_figures as pf, pipeline, reports
+    by = vt["res"]["cfg"].base_year
+    calls, real = [], pf.index_map
+    monkeypatch.setattr(pf, "index_map", lambda res, panels: calls.append(panels) or real(res, panels))
+    _, rec = pipeline.index_pdf(vt, author="t", archive=False, appendix=False)
+    del calls[:]
+    cap = {"pdf": False}
+    reports.index_report(vt["res"], vt["pc"], vt["bt"], rec, appendix=False, capture=cap)
+    assert [[(j, y) for j, y, _ in panels] for panels in calls] == [
+        [("hiv_prevalence", by), ("hiv_diagnoses", by)],
+        [("gonorrhea", by), ("chlamydia", by), ("syphilis", by)]]
+    assert all(t.endswith(f", {by} (base year)") for panels in calls for _, _, t in panels)
+    figs = [e for e in cap["log"] if e["kind"] == "figure"]
+    hiv, sti = figs[-2:]
+    assert sti["n"] == hiv["n"] + 1 == len(figs)
+    assert hiv["caption"].startswith(f"HIV index by county in the base year ({by}): prevalence and diagnoses.")
+    assert sti["caption"].startswith(f"STI index by county in the base year ({by}): gonorrhea, chlamydia and P&S")
+    assert hiv["png"][:8] == sti["png"][:8] == b"\x89PNG\r\n\x1a\n"
+
+
 # ---- Report Assets ---------------------------------------------------------------------------------------------------
 def test_report_assets_carry_every_figure_and_table(vt):
     from stif import pipeline

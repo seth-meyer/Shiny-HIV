@@ -112,6 +112,13 @@ def index_record(res: dict, pc, ols=None, report_type: str = "sti_index", pooled
                        + (f", pooled over {res['mi']['M']} imputations by Rubin's rules"
                           if (res.get("mi") or {}).get("M") else ""),
             "regression": "w_HIV(i,t,R) = a(t,R) + b(R) w_STI(i,t,R) + e; year FE; county clusters",
+            # D-60: a default output of every run, beside the year-effects model
+            "regression_twfe": "w_HIV(i,t,R) = c(i,R) + a(t,R) + b(R) w_STI(i,t,R) + e; county and year FE; county "
+                               "clusters; inference " + ("CR2 (Moore-Penrose square roots, county effects nested in "
+                                                         "the clusters), Satterthwaite df"
+                                                         if res["method"] == "CR2" else
+                                                         "WCB, Webb weights, own random stream")
+                               + (", pooled by Rubin's rules" if (res.get("mi") or {}).get("M") else ""),
             "inference": res["method"], "inference_setting": cfg.inference, "wcb_draws": cfg.wcb_draws,
             "wcb_weights": "Webb six-point", "placebo_reps": cfg.placebo_reps if cfg.inference == "placebo" else None,
             "placebo_draws": cfg.placebo_draws if cfg.inference == "placebo" else None,

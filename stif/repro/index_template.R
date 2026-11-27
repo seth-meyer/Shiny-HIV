@@ -221,7 +221,8 @@ get_panel <- function(wide, region, hiv, sti, max_year, P) {
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
-# 3. Regression w^HIV_it = a_t + b w^STI_it + e_it (year fixed effects; WLS with weights w when weighted)
+# 3. Regression w^HIV_it = a_t + b w^STI_it + e_it (year fixed effects; WLS with weights w when weighted), and the
+#    two-way model w^HIV_it = c_i + a_t + b w^STI_it + e_it (county and year fixed effects, D-60), reported with it
 # ---------------------------------------------------------------------------------------------------------------------
 demean <- function(m, g, w) {
   # Weighted within-group demeaning, column by column: m - (sum_g w m / sum_g w)[g]
@@ -231,17 +232,42 @@ demean <- function(m, g, w) {
   as.numeric(m) - as.numeric(mu[key])
 }
 
-ols_summary <- function(d) {
-  # Slope b = sum w x~ y~ / sum w x~^2 after weighted year-demeaning (Frisch-Waugh-Lovell); partial and full R^2;
-  # classical SE with n - 1 - (number of years) degrees of freedom.
+twoway_resid <- function(m, g, years, w) {
+  # M_D m: residual of the weighted LS fit of m on county and year dummies, exact for unbalanced panels (FWL): demean
+  # within county, then remove the fit on the county-demeaned year dummies (first year dropped).
+  # (Same as resid(lm(m ~ factor(g) + factor(years), weights = w)).)
+  if (is.matrix(m)) return(apply(m, 2, twoway_resid, g = g, years = years, w = w))
+  mc <- demean(m, g, w)
+  yrs <- sort(unique(years))
+  if (length(yrs) > 1) {
+    Z <- matrix(sapply(yrs[-1], function(t) as.numeric(years == t)), ncol = length(yrs) - 1)
+    Zt <- demean(Z, g, w)
+    mc <- as.numeric(mc - Zt %*% (pinv(crossprod(Zt, w * Zt)) %*% crossprod(Zt, w * mc)))
+  }
+  mc
+}
+
+absorb <- function(d, county_fe = FALSE) {
+  # The model's residual maker: weighted year demeaning, or (county_fe) county and year effects.
+  if (county_fe) function(m) twoway_resid(m, d$geography, d$year, d$w) else function(m) demean(m, d$year, d$w)
+}
+
+ols_summary <- function(d, county_fe = FALSE) {
+  # Slope b = sum w x~ y~ / sum w x~^2 after absorbing the fixed effects (Frisch-Waugh-Lovell): year effects, or with
+  # county_fe county and year effects; partial and full R^2; classical SE with n - p degrees of freedom. The two-way
+  # model has no estimate when it is saturated or x has no within-county variation.
   w <- d$w; x <- d$x; y <- d$y
   G <- length(unique(d$geography)); n <- nrow(d)
   if (G > 1) {
-    xt <- demean(x, d$year, w); yt <- demean(y, d$year, w); p <- 1 + length(unique(d$year))
+    M <- absorb(d, county_fe)
+    xt <- M(x); yt <- M(y); p <- 1 + length(unique(d$year)) + (if (county_fe) G - 1 else 0)
   } else {
     xt <- x - sum(w * x) / sum(w); yt <- y - sum(w * y) / sum(w); p <- 2
   }
   D <- sum(w * xt * xt)
+  if (county_fe && (n - p < 1 || !(D > 1e-12 * max(sum(w * (x - sum(w * x) / sum(w))^2), 1e-300))))
+    return(list(n = n, counties = G, slope = NA_real_, r2_partial = NA_real_, r2_full = NA_real_, se_ols = NA_real_,
+                p_ols = NA_real_))
   b <- sum(w * xt * yt) / D
   e <- yt - b * xt
   ssr <- sum(w * e * e)
@@ -265,15 +291,24 @@ inv_sqrt_psd <- function(A, tol = 1e-10) {
   e$vectors %*% (inv * t(e$vectors))
 }
 
-cr2_inference <- function(d, level = 0.95) {
+cr2_inference <- function(d, level = 0.95, county_fe = FALSE) {
   # CR2 (Bell-McCaffrey): V = sum_g (p_g' e_g)^2, p_g = A_g X_g M c, A_g = (I - X_g M X_g')^(-1/2); Satterthwaite
   # df = (tr Q)^2 / ||Q||_F^2 with Q_gh = 1[g=h] p_g'p_g - r_g' M r_h, r_g = X_g' p_g.
+  # With county_fe the county dummies join X; nested in the clusters they make I - X_g M X_g' singular, and A_g is the
+  # symmetric square root of its Moore-Penrose inverse (Pustejovsky and Tipton 2018).
   # (Cross-check when clubSandwich is installed: coef_test(lm(y ~ x + factor(year), weights = w), vcov = "CR2",
-  #  cluster = geography, test = "Satterthwaite").)
+  #  cluster = geography, test = "Satterthwaite"); two-way: lm(y ~ x + factor(year) + factor(geography), ...). With
+  #  population weights the match is with vcov = vcovCR(fit, cluster = geography, type = "CR2", target = 1 / w,
+  #  inverse_var = FALSE): the weights as the working covariance; clubSandwich's default treats lm weights otherwise.)
   na <- list(se = NA_real_, df = NA_real_, p = NA_real_, ci_l = NA_real_, ci_u = NA_real_)
   if (length(unique(d$geography)) < MIN_CLUSTERS) return(na)     # two clusters + year effects: variance = 0
   sw <- sqrt(d$w)
-  X <- cbind(d$x, model.matrix(~ factor(d$year))) * sw
+  if (county_fe) {
+    xt <- absorb(d, TRUE)(d$x)
+    if (!(sum(d$w * xt * xt) > 1e-12 * max(sum(d$w * (d$x - sum(d$w * d$x) / sum(d$w))^2), 1e-300))) return(na)
+  }
+  X <- cbind(d$x, if (county_fe) model.matrix(~ factor(d$year) + factor(d$geography)) else
+    model.matrix(~ factor(d$year))) * sw
   y <- d$y * sw
   M <- pinv(crossprod(X))
   beta <- M %*% crossprod(X, y)
@@ -295,25 +330,27 @@ cr2_inference <- function(d, level = 0.95) {
   diag(Q) <- diag(Q) + sapply(P, function(p) sum(p * p))
   df <- sum(diag(Q))^2 / sum(Q * Q)
   se <- sqrt(V)
+  if (county_fe && !(se > 0 && is.finite(df))) return(na)
   b <- beta[1]
   crit <- qt(0.5 + level / 2, df)
   list(se = se, df = df, p = 2 * pt(abs(b / se), df, lower.tail = FALSE), ci_l = b - crit * se, ci_u = b + crit * se)
 }
 
-wcb_setup <- function(d) {
+wcb_setup <- function(d, county_fe = FALSE) {
   # Closed form of the restricted wild cluster bootstrap-t: with u_r = y~ - b0 x~ and Webb weights v_g,
   # b* - b0 = sum_g v_g a_g / D, a_g = sum_{i in g} w x~ demean(u_r 1[cluster g]); A = A_y - b0 A_x.
   w <- d$w
   cl <- match(d$geography, unique(d$geography))
   G <- max(cl)
-  x_t <- demean(d$x, d$year, w); y_t <- demean(d$y, d$year, w)
+  resid <- absorb(d, county_fe)                 # year demeaning, or the two-way residual maker (D-60)
+  x_t <- resid(d$x); y_t <- resid(d$y)
   D <- sum(w * x_t * x_t)
   b <- sum(w * x_t * y_t) / D
   scores <- tapply(w * x_t * (y_t - b * x_t), factor(cl, levels = seq_len(G)), sum)
   a_matrix <- function(z) {
     U <- matrix(0, length(z), G)
     U[cbind(seq_along(z), cl)] <- z
-    Ud <- demean(U, d$year, w)
+    Ud <- resid(U)
     rowsum((w * x_t) * Ud, cl, reorder = TRUE)
   }
   list(G = G, D = D, b = b, A_y = a_matrix(y_t), A_x = a_matrix(x_t),
@@ -352,12 +389,15 @@ wcb_bound <- function(st, V, direction) {
 
 webb_draws <- function(B, G) matrix(sample(WEBB, B * G, replace = TRUE), B, G)
 
-wcb_inference <- function(d, B) {
+wcb_inference <- function(d, B, county_fe = FALSE) {
   na <- list(p = NA_real_, ci_l = NA_real_, ci_u = NA_real_, se_cluster = NA_real_, draws = NA_real_)
   G <- length(unique(d$geography))
   if (G < 2) return(na)
   if (G < MIN_CLUSTERS) { webb_draws(B, G); return(na) }       # undefined; draws taken to keep the stream
-  st <- wcb_setup(d)
+  st <- wcb_setup(d, county_fe)
+  if (county_fe && !(st$D > 1e-12 * max(sum(d$w * (d$x - sum(d$w * d$x) / sum(d$w))^2), 1e-300))) {
+    webb_draws(B, st$G); return(na)                # no within variation; draws kept for the stream
+  }
   V <- webb_draws(B, st$G)
   list(p = wcb_p(st, 0, V), ci_l = wcb_bound(st, V, -1), ci_u = wcb_bound(st, V, 1), se_cluster = st$se0, draws = B)
 }
@@ -400,6 +440,23 @@ regressions <- function(wide, P) {
     wcb[[length(wcb) + 1]] <- cbind(key, o, as.data.frame(wcb_inference(d, CONFIG$wcb_draws)), method = "WCB")
   }
   list(cr2 = do.call(rbind, cr2), wcb = do.call(rbind, wcb), samples = samples)
+}
+
+twfe_regressions <- function(wide, P, samples, method) {
+  # The same designs with county and year fixed effects (D-60), with the run's inference method; the bootstrap draws
+  # come from their own stream (seed + 2), so the year-effects results are unchanged.
+  set.seed(CONFIG$seed + 2)
+  out <- list()
+  for (s in names(samples)) for (hiv in HIV) for (sti in STIS) for (r in REGIONS) {
+    d <- get_panel(wide, r, hiv, sti, samples[[s]], P)
+    if (nrow(d) < 3) next
+    key <- data.frame(sample = s, hiv = hiv, sti = sti, region = r)
+    o <- as.data.frame(ols_summary(d, county_fe = TRUE))
+    ic <- if (method == "WCB") wcb_inference(d, CONFIG$wcb_draws, county_fe = TRUE) else
+      cr2_inference(d, county_fe = TRUE)
+    out[[length(out) + 1]] <- cbind(key, o, as.data.frame(ic), method = method)
+  }
+  do.call(rbind, out)
 }
 
 run_placebo <- function(wide, P) {
@@ -797,7 +854,7 @@ fmt_ci <- function(v, inf_text) if (is.infinite(v)) inf_text else sprintf("%.2f"
 table2 <- function(res, main_sample) {
   m <- res[res$sample == main_sample, ]
   if (!nrow(m)) return(data.frame())
-  m$cell <- mapply(function(b, l, u) if (is.na(l)) sprintf("%.2f (no CI)", b) else
+  m$cell <- mapply(function(b, l, u) if (is.na(b)) "no estimate" else if (is.na(l)) sprintf("%.2f (no CI)", b) else
     sprintf("%.2f [%s, %s]", b, fmt_ci(l, "-inf"), fmt_ci(u, "inf")), m$slope, m$ci_l, m$ci_u)
   m$r2 <- sprintf("%.2f", m$r2_partial)
   rows <- list()
@@ -979,6 +1036,9 @@ main <- function() {
   write_out(rg$wcb, "results_wcb.csv")
   write_out(table1(ri), "table1_base_rates.csv")
   write_out(table2(res, main_sample), "table2_regressions.csv")
+  rt <- twfe_regressions(wide, P, rg$samples, method)        # county and year fixed effects (D-60)
+  write_out(rt, "results_twfe.csv")
+  write_out(table2(rt, main_sample), "table2_twfe.csv")
   write_out(table3(ri), "table3_statewide_index.csv")
   write_out(robustness(wide, P, rg$samples[[main_sample]]), "robustness.csv")
   write_out(cross_section(wide, P), "cross_section.csv")

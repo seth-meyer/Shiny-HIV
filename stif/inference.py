@@ -1,6 +1,8 @@
-"""Panel regression of a county HIV index on its STI index with year fixed effects: OLS/WLS point estimates, CR2
-cluster-robust inference with Satterthwaite degrees of freedom, and the restricted wild cluster bootstrap-t with Webb
-six-point weights (closed form), plus the placebo test that chooses between them.
+"""Panel regression of a county HIV index on its STI index with year fixed effects, and with county and year fixed
+effects (two-way, D-60): OLS/WLS point estimates, CR2 cluster-robust inference with Satterthwaite degrees of freedom,
+and the restricted wild cluster bootstrap-t with Webb six-point weights (closed form), plus the placebo test that
+chooses between them. Every function takes `county_fe`: False is the paper's year-effects model, True adds county
+effects (the two-way model); the only change is the residual maker that absorbs the fixed effects.
 
 Port of Paper STI Index R/STI_regressions_v2.r, generalised to analytic (population) weights. With unit weights every
 function reproduces the R script: OLS quantities and CR2 exactly (clubSandwich), WCB up to simulation error (different
@@ -43,20 +45,57 @@ def demean(m: np.ndarray, groups: np.ndarray, w: np.ndarray) -> np.ndarray:
     return out[:, 0] if flat else out
 
 
-def ols_summary(d: pd.DataFrame) -> dict:
-    """Slope, partial R² (within-year), full R², classical SE and p for y ~ x + year FE (plain y ~ x for one county)."""
+def twoway_resid(m: np.ndarray, groups: np.ndarray, years: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """M_D m: the residual of the weighted least-squares fit of m on county and year dummies, exact for unbalanced
+    panels (D-60). By Frisch-Waugh-Lovell: absorb the counties by within-county demeaning, then remove the fit on the
+    county-demeaned year dummies Z~: M_D m = m~ - Z~ (Z~' W Z~)^+ Z~' W m~, with ~ the weighted county demeaning.
+    Columns of a 2-D m are residualised separately.
+    # R: resid(lm(m ~ factor(county) + factor(year), weights = w))"""
+    m = np.asarray(m, dtype=float)
+    flat = m.ndim == 1
+    m2 = demean(m[:, None] if flat else m, groups, w)
+    codes = pd.factorize(years, sort=True)[0]
+    T = int(codes.max()) + 1 if len(codes) else 0
+    if T > 1:
+        Z = np.zeros((len(codes), T - 1))
+        rows = np.nonzero(codes > 0)[0]
+        Z[rows, codes[rows] - 1] = 1.0                       # year dummies, the first year dropped
+        Zt = demean(Z, groups, w)
+        gamma = np.linalg.pinv(Zt.T @ (w[:, None] * Zt)) @ (Zt.T @ (w[:, None] * m2))
+        m2 = m2 - Zt @ gamma
+    return m2[:, 0] if flat else m2
+
+
+def absorb(d: pd.DataFrame, county_fe: bool = False):
+    """The residual maker of the model: year effects (weighted within-year demeaning), or county and year effects."""
+    w, yr = _w(d), d["year"].to_numpy()
+    if county_fe:
+        g = d["geography"].to_numpy()
+        return lambda m: twoway_resid(m, g, yr, w)
+    return lambda m: demean(m, yr, w)
+
+
+def ols_summary(d: pd.DataFrame, county_fe: bool = False) -> dict:
+    """Slope, partial R² (within), full R², classical SE and p for y ~ x + year FE, or with county_fe y ~ x + county FE
+    + year FE (two-way, D-60); plain y ~ x for one county either way."""
     w = _w(d)
     x, y, yr = d["x"].to_numpy(float), d["y"].to_numpy(float), d["year"].to_numpy()
     G = d["geography"].nunique()
     n = len(d)
     if G > 1:
-        xt, yt = demean(x, yr, w), demean(y, yr, w)
-        p = 1 + len(np.unique(yr))
+        M = absorb(d, county_fe)
+        xt, yt = M(x), M(y)
+        p = 1 + len(np.unique(yr)) + (G - 1 if county_fe else 0)
     else:
         mx, my = np.average(x, weights=w), np.average(y, weights=w)
         xt, yt = x - mx, y - my
         p = 2
     D = np.sum(w * xt * xt)
+    if county_fe and (n - p < 1 or not D > 1e-12 * max(np.sum(w * (x - np.average(x, weights=w)) ** 2), 1e-300)):
+        # no residual degrees of freedom (saturated: as many county and year effects as county-years), or no
+        # variation in x left after the fixed effects (an STI index constant within every county): no estimate
+        return {"n": n, "counties": G, "slope": np.nan, "r2_partial": np.nan, "r2_full": np.nan, "se_ols": np.nan,
+                "p_ols": np.nan}
     b = np.sum(w * xt * yt) / D
     e = yt - b * xt
     ssr = np.sum(w * e * e)
@@ -78,8 +117,11 @@ def _inv_sqrt_psd(A: np.ndarray, tol: float = 1e-10) -> np.ndarray:
     return (vecs * inv) @ vecs.T
 
 
-def cr2_inference(d: pd.DataFrame, level: float = 0.95) -> dict:
-    """CR2 SE, Satterthwaite df, p and CI for the slope on x in y ~ x + factor(year) (weights in column w).
+def cr2_inference(d: pd.DataFrame, level: float = 0.95, county_fe: bool = False) -> dict:
+    """CR2 SE, Satterthwaite df, p and CI for the slope on x in y ~ x + factor(year) (weights in column w), or with
+    county_fe in y ~ x + factor(year) + factor(county) (D-60). The county dummies are nested in the county clusters,
+    so I - X_g M X_g' is singular (its own dummy's direction has eigenvalue 0) and A_g is the symmetric square root of
+    its Moore-Penrose inverse (Pustejovsky and Tipton 2018), as _inv_sqrt_psd computes; clubSandwich does the same.
 
     With X the full design (x, intercept, year dummies) after sqrt(w) scaling, M = (X'X)^-1, residuals e and
     A_g = (I - X_g M X_g')^(-1/2), the variance is V = sum_g (p_g' e_g)^2 with p_g = A_g X_g M c. The Satterthwaite
@@ -92,8 +134,16 @@ def cr2_inference(d: pd.DataFrame, level: float = 0.95) -> dict:
         return {"se": np.nan, "df": np.nan, "p": np.nan, "ci_l": np.nan, "ci_u": np.nan}
     w = _w(d)
     sw = np.sqrt(w)
+    if county_fe:                                     # x collinear with the dummies: the slope is not identified
+        x = d["x"].to_numpy(float)
+        xt = absorb(d, True)(x)
+        if not np.sum(w * xt * xt) > 1e-12 * max(np.sum(w * (x - np.average(x, weights=w)) ** 2), 1e-300):
+            return {"se": np.nan, "df": np.nan, "p": np.nan, "ci_l": np.nan, "ci_u": np.nan}
     yrs = pd.Categorical(d["year"])
     dummies = pd.get_dummies(yrs, drop_first=True).to_numpy(dtype=float)
+    if county_fe:
+        dummies = np.column_stack([dummies, pd.get_dummies(pd.Categorical(d["geography"]),
+                                                           drop_first=True).to_numpy(dtype=float)])
     X = np.column_stack([d["x"].to_numpy(float), np.ones(len(d)), dummies]) * sw[:, None]
     y = d["y"].to_numpy(float) * sw
     M = np.linalg.pinv(X.T @ X)
@@ -117,6 +167,8 @@ def cr2_inference(d: pd.DataFrame, level: float = 0.95) -> dict:
     Q[np.diag_indices(G)] += np.array([pg @ pg for pg in P])
     df = np.trace(Q) ** 2 / np.sum(Q * Q)
     se = np.sqrt(V)
+    if county_fe and not (se > 0 and np.isfinite(df)):     # no within variation left (year-effects path untouched)
+        return {"se": np.nan, "df": np.nan, "p": np.nan, "ci_l": np.nan, "ci_u": np.nan}
     tval = beta[0] / se
     crit = stats.t.ppf(0.5 + level / 2, df)
     return {"se": se, "df": df, "p": 2 * stats.t.sf(abs(tval), df), "ci_l": beta[0] - crit * se,
@@ -181,19 +233,22 @@ def webb_weights(B: int, G: int, rng: np.random.Generator) -> np.ndarray:
     return rng.choice(WEBB, size=(B, G))
 
 
-def wcb_setup(d: pd.DataFrame) -> dict:
+def wcb_setup(d: pd.DataFrame, county_fe: bool = False) -> dict:
     """Pieces of the closed form that do not depend on the null value beta0.
 
-    x_t, y_t: weighted year-demeaned x and y; D = sum w x_t^2; b = sum w x_t y_t / D; A_y, A_x (G x G):
-    A[h, g] = sum_{i in h} w_i x_t,i * demean(z * 1[cluster = g])_i for z = y_t, x_t, so that the restricted
+    x_t, y_t: x and y with the fixed effects absorbed (weighted year demeaning; with county_fe the two-way residual
+    maker M_D, D-60); D = sum w x_t^2; b = sum w x_t y_t / D; A_y, A_x (G x G):
+    A[h, g] = sum_{i in h} w_i x_t,i * M_D(z * 1[cluster = g])_i for z = y_t, x_t, so that the restricted
     residuals u_r = y_t - beta0 x_t give A = A_y - beta0 A_x; cc[h] = sum_{i in h} w x_t^2; se0 = CR0 cluster SE.
+    The bootstrap outcome beta0 x + u_r * v_g is re-absorbed with M_D before the slope is refitted, so the closed form
+    holds for any residual maker; with county effects M_D(u_r * v) is not u_r * v, which A carries.
     """
     w = _w(d)
     cl = pd.factorize(d["geography"])[0]
     G = cl.max() + 1
-    yr = d["year"].to_numpy()
-    x_t = demean(d["x"].to_numpy(float), yr, w)
-    y_t = demean(d["y"].to_numpy(float), yr, w)
+    resid = absorb(d, county_fe)
+    x_t = resid(d["x"].to_numpy(float))
+    y_t = resid(d["y"].to_numpy(float))
     D = np.sum(w * x_t * x_t)
     b = np.sum(w * x_t * y_t) / D
     scores = np.bincount(cl, weights=w * x_t * (y_t - b * x_t), minlength=G)
@@ -201,7 +256,7 @@ def wcb_setup(d: pd.DataFrame) -> dict:
     def a_matrix(z):
         U = np.zeros((len(z), G))
         U[np.arange(len(z)), cl] = z
-        Ud = demean(U, yr, w)
+        Ud = resid(U)
         A = np.zeros((G, G))
         np.add.at(A, cl, (w * x_t)[:, None] * Ud)
         return A
@@ -243,7 +298,7 @@ def wcb_bound(st: dict, V: np.ndarray, direction: int) -> float:
         return outer
 
 
-def wcb_inference(d: pd.DataFrame, B: int, rng: np.random.Generator) -> dict:
+def wcb_inference(d: pd.DataFrame, B: int, rng: np.random.Generator, county_fe: bool = False) -> dict:
     na = {"p": np.nan, "ci_l": np.nan, "ci_u": np.nan, "se_cluster": np.nan, "draws": np.nan}
     G = d["geography"].nunique()
     if G < 2:
@@ -251,7 +306,12 @@ def wcb_inference(d: pd.DataFrame, B: int, rng: np.random.Generator) -> dict:
     if G < MIN_CLUSTERS:                     # undefined (see cr2_inference); the draws are still taken so the
         webb_weights(B, G, rng)              # random stream, and every other cell's bootstrap, is unchanged (D-31)
         return na
-    st = wcb_setup(d)
+    st = wcb_setup(d, county_fe)
+    x = d["x"].to_numpy(float)
+    ss = np.sum(_w(d) * (x - np.average(x, weights=_w(d))) ** 2)
+    if county_fe and not st["D"] > 1e-12 * max(ss, 1e-300):   # no within variation left; draws kept for the stream
+        webb_weights(B, st["G"], rng)
+        return na
     V = webb_weights(B, st["G"], rng)
     return {"p": wcb_p(st, 0.0, V), "ci_l": wcb_bound(st, V, -1), "ci_u": wcb_bound(st, V, 1),
             "se_cluster": st["se0"], "draws": B}

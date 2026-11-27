@@ -158,3 +158,38 @@ Each row: what the Python in this project does, and the R you would write for th
 |---|---|---|
 | Note shown while an option is selected | `ui.panel_conditional("input.inference !== 'CR2'", ui.div(note, class_="stif-bubble"))` | `conditionalPanel("input.inference !== 'CR2'", div(class = "stif-bubble", note))` |
 | One spelling per option, others refused | `IndexConfig.__post_init__`: `{m.lower(): m for m in INFERENCE_METHODS}.get(x.lower())` | `match.arg(toupper(x), c("WCB", "CR2", "PLACEBO"))` |
+
+## v1.5 (2026-11-26): the release number and the hash stamp (D-56)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Hash a record with a frozen version stamp | `reports.record_hash(rec)`: drop `NOT_HASHED`, `core["app_version"] = rec.get("hash_version", rec["app_version"])`, `hashlib.sha256(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:12]` | `core <- rec[setdiff(names(rec), NOT_HASHED)]`; `core$app_version <- rec$hash_version %\|\|% rec$app_version`; `substr(digest::digest(json_py, algo = "sha256", serialize = FALSE), 1, 12)` (`json_py`: Python's sorted-key JSON bytes; jsonlite does not reproduce them exactly) |
+| Read the project's version | `tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]` | `desc::desc_get_version()` (DESCRIPTION file) |
+
+## v1.5.5 (2026-11-27): base-year index maps in the report (D-57)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| One static map per measure, all in the base year, one row of panels | `pdf_figures.index_map(res, [(j, cfg.base_year, title) for j in measures])`: `plt.subplots(1, len(panels))`, `PolyCollection` per county, colour from `LinearSegmentedColormap.from_list(region, REGION_RAMPS[region])` scaled to the region's min and 95th percentile | `purrr::map(measures, ~ ggplot(polys) + geom_polygon(aes(fill = shade)) + coord_quickmap() + theme_void())` with `colorRampPalette(REGION_RAMPS[[r]])`, then `patchwork::wrap_plots(nrow = 1)` |
+| Drop a phrase from a note unless a panel needs it | `any(j in HIV_MEASURES for j, _, _ in panels)` | `any(purrr::map_chr(panels, "disease") %in% HIV_MEASURES)` |
+
+## v1.5.6 (2026-11-27): restore a run from its configuration hash (D-58)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Find the hash in pasted text | `re.findall(r"(?<![0-9a-f])[0-9a-f]{12}(?![0-9a-f])", text.lower())` | `regmatches(x, gregexpr("(?<![0-9a-f])[0-9a-f]{12}(?![0-9a-f])", tolower(x), perl = TRUE))` |
+| Read every archived record with that hash | `restore.find_record(h)`: `reports/*{h}*.json`, `report_log.jsonl`, `zipfile.ZipFile(z).read(".../config.json")` | `jsonlite::read_json()`, `jsonlite::stream_in(file("reports/report_log.jsonl"))`, `jsonlite::fromJSON(unz(z, ".../config.json"))` |
+| Record back to settings | `restore.index_settings(rec)`: `{c["fips"]: r for r, v in rec["regional_assignments"].items() for c in v["counties"]}` | `stack(lapply(rec$regional_assignments, \(v) purrr::map_chr(v$counties, "fips")))` |
+| Fill in a control from the server | `ui.update_numeric("base_year", value=2010)` (inside the tab's module) | `updateNumericInput(session, "base_year", value = 2010)` |
+| Use a restored value once, when the state arrives | `pending.set((state, value))`; in the effect that re-derives the control: `if pending()[0] == state(): value = ...; pending.set(None)` | `pending <- reactiveVal(NULL)`; `observeEvent(input$state, { p <- isolate(pending()); if (identical(p$state, input$state)) {...; pending(NULL)} })` |
+| Which hashed fields differ | `restore.differences(old, new)` | `names(Filter(Negate(identity), purrr::map2_lgl(old[k], new[k], identical)))` |
+
+## v1.6.0 (2026-11-27): data fingerprinted by content (D-59); two-way fixed effects (D-60)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Fingerprint a data file | `"sha256:" + hashlib.sha256(Path(p).read_bytes()).hexdigest()` (`data.data_versions`) | `paste0("sha256:", digest::digest(file = p, algo = "sha256"))` |
+| Two-way residual maker, unbalanced and weighted | `inference.twoway_resid(m, county, year, w)`: county-demean, then remove the fit on the county-demeaned year dummies | `resid(lm(m ~ factor(county) + factor(year), weights = w))` |
+| Two-way slope and CR2 | `inference.ols_summary(d, county_fe=True)`, `inference.cr2_inference(d, county_fe=True)` | `fit <- lm(y ~ x + factor(year) + factor(county), weights = w)`; `clubSandwich::coef_test(fit, vcov = vcovCR(fit, cluster = county, type = "CR2", target = 1 / w, inverse_var = FALSE), test = "Satterthwaite", coefs = "x")` (unweighted: `vcov = "CR2"`) |
+| Two-way wild cluster bootstrap | `inference.wcb_inference(d, B, rng, county_fe=True)`: the closed form with the two-way residual maker | `fwildclusterboot::boottest(fixest::feols(y ~ x | county + year, weights = ~w), param = "x", clustid = "county", type = "webb")` (its own random stream) |
+| The two-way table | `sti_index.table2_num(res, "results_twfe")` | `table2(results_twfe, main_sample)` in the R reproduction script |

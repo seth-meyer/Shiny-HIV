@@ -233,6 +233,8 @@ def test_python_index_script_reproduces_multiple_imputation_exactly(nh_index_mi,
         ("region_index.csv", res["region_index"], ["region", "disease", "year"], ["w_bar", "w_state_bar", "n_obs"]),
         ("results_cr2.csv", res["results_cr2"], ["sample", "hiv", "sti", "region"],
          ["slope", "r2_partial", "se", "df", "p", "ci_l", "ci_u", "mi_lambda"]),
+        ("results_twfe.csv", res["results_twfe"], ["sample", "hiv", "sti", "region"],                     # D-60
+         ["slope", "r2_partial", "se", "df", "p", "ci_l", "ci_u", "mi_lambda"]),
         ("robustness.csv", res["robustness"], ["hiv", "sti", "region"], ["slope", "slope_county_fe", "loo_min"]),
         ("cross_section.csv", res["cross_section"], ["hiv", "sti", "region", "year"], ["slope", "r"]),
         ("index_performance.csv", run["pc"], ["weighting", "region", "hiv", "sti"], ["rmse_model", "skill"]),
@@ -264,6 +266,8 @@ def test_python_index_script_reproduces_the_app_exactly(nh_index, data_dir, tmp_
         ("results_cr2.csv", res["results_cr2"], ["sample", "hiv", "sti", "region"],
          ["slope", "r2_partial", "se", "df", "p", "ci_l", "ci_u"]),
         ("results_wcb.csv", res["results_wcb"], ["sample", "hiv", "sti", "region"], ["slope", "p", "ci_l", "ci_u"]),
+        ("results_twfe.csv", res["results_twfe"], ["sample", "hiv", "sti", "region"],                     # D-60
+         ["slope", "r2_partial", "se_ols", "p", "ci_l", "ci_u"]),
         ("index_performance.csv", run["pc"], ["weighting", "region", "hiv", "sti"], ["rmse_model", "skill"]),
     ]
     for f, ref, keys, cols in checks:
@@ -314,6 +318,8 @@ def test_r_index_script_agrees(nh_index, data_dir, tmp_path):
         ("county_index.csv", res["county_index"], ["fips", "disease", "year"], ["w", "w_state"]),
         ("region_index.csv", res["region_index"], ["region", "disease", "year"], ["w_bar", "w_state_bar"]),
         ("results_cr2.csv", res["results_cr2"], ["sample", "hiv", "sti", "region"], ["slope", "se", "df", "p"]),
+        ("results_twfe.csv", res["results_twfe"], ["sample", "hiv", "sti", "region"],                     # D-60
+         ["slope", "r2_partial", "se_ols"] + (["se", "df", "p"] if res["method"] == "CR2" else [])),
         ("index_performance.csv", run["pc"], ["weighting", "region", "hiv", "sti"], ["rmse_model", "skill"]),
     ]
     for f, ref, keys, cols in checks:
@@ -343,3 +349,28 @@ def test_r_forecast_script_agrees(de_forecast, data_dir, tmp_path):
     assert len(same) >= 0.8 * len(fl), fl[["year", "alpha_a", "alpha_b"]]
     lasso = m[(m["model"] == "LASSO") & m["year"].isin(same)]
     assert lasso["err"].max() < 1e-3
+
+
+@pytest.fixture(scope="module")
+def nh_index_wcb(data_dir, tmp_path_factory):
+    """WCB as the run's method, so the two-way table carries bootstrap intervals (D-60)."""
+    from stif import codegen, pipeline, records
+    run = pipeline.run_index(pipeline.default_index_config("NH", wcb_draws=199, mode="exclude", inference="WCB",
+                                                           sti_forecast="ols"))
+    rec = records.index_record(run["res"], run["pc"])
+    conf = codegen.index_config(run, rec)
+    return run, rec, conf, write_scripts(conf, tmp_path_factory.mktemp("nh_index_wcb"), codegen.index_extras(run))
+
+
+def test_python_index_script_reproduces_the_twfe_bootstrap_exactly(nh_index_wcb, data_dir, tmp_path):
+    run, _, _, scripts = nh_index_wcb
+    out = tmp_path / "out"
+    run_python(scripts["python"], data_dir, out)
+    res = run["res"]
+    assert set(res["results_twfe"]["method"]) == {"WCB"}
+    d = max_diff(res["results_twfe"], pd.read_csv(out / "results_twfe.csv"), ["sample", "hiv", "sti", "region"],
+                 ["slope", "p", "ci_l", "ci_u", "se_cluster"])
+    assert max(d.values()) < 1e-10, d
+    d = max_diff(res["results_wcb"], pd.read_csv(out / "results_wcb.csv"), ["sample", "hiv", "sti", "region"],
+                 ["p", "ci_l", "ci_u"])
+    assert max(d.values()) < 1e-10, d                                   # the year-effects stream is untouched

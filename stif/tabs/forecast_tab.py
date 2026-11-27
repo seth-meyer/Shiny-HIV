@@ -123,11 +123,24 @@ def panel_ui():
 def panel_server(input, output, session, ctx):
     baskets = reactive.value({})            # state -> frozenset of selected FIPS
     ablation = reactive.value(None)
+    # A restore (D-58) waiting for the controls that the state or target re-derive: covariates (their choices depend
+    # on the target), the data-through year (its range does) and the comparison county (its choices are the basket).
+    pending = reactive.value({})
 
     # ---- inputs that depend on the state / target -----------------------------------------------------------------
     @reactive.calc
     def state() -> str:
         return ctx.state()
+
+    def _take(key: str, ok) -> object:
+        """A restored value waiting in `pending`, used once when `ok(value)` holds (D-58)."""
+        with reactive.isolate():
+            p = dict(pending())
+        if key in p and ok(p[key]):
+            v = p.pop(key)
+            pending.set(p)
+            return v
+        return None
 
     @reactive.effect
     def _covariate_choices():
@@ -137,6 +150,9 @@ def panel_server(input, output, session, ctx):
             cur = input.covariates()
         default = [c for c in choices if c in STIS] if t == "hiv_diagnoses" else list(choices)
         keep = [c for c in (cur or ()) if c in choices] or default
+        got = _take("covariates", lambda v: v[0] == t)
+        if got is not None:
+            keep = [c for c in got[1] if c in choices]
         ui.update_checkbox_group("covariates", choices=choices, selected=keep)
 
     @reactive.effect
@@ -149,7 +165,11 @@ def panel_server(input, output, session, ctx):
         lo, hi = int(y.min()) + 7, int(y.max())
         with reactive.isolate():
             cur = input.year()
-        ui.update_slider("year", min=lo, max=hi, value=min(max(cur, lo), hi - 1) if cur else hi - 1)
+        value = min(max(cur, lo), hi - 1) if cur else hi - 1
+        got = _take("year", lambda v: v[:2] == (state(), t))
+        if got is not None:
+            value = min(max(got[2], lo), hi)
+        ui.update_slider("year", min=lo, max=hi, value=value)
 
     @reactive.calc
     def names() -> dict:
@@ -207,8 +227,54 @@ def panel_server(input, output, session, ctx):
         b = sorted(basket(), key=lambda f: names().get(f, f))
         with reactive.isolate():
             cur = input.county()
+        got = _take("county", lambda v: v[0] == state() and v[1] in b)
+        if got is not None:
+            cur = got[1]
         ui.update_selectize("county", choices={f: names().get(f, f) for f in b},
                             selected=cur if cur in b else (b[0] if b else None))
+
+    # ---- restore a run from its configuration hash (D-58; the field is at the bottom of the app's sidebar) ----------
+    # The basket is stored for the record's state before the state input changes; the controls the state or target
+    # re-derive take their restored values from `pending` (above). The Index tab restores its own part of the record.
+    @reactive.effect
+    @reactive.event(ctx.restore_request, ignore_init=True)
+    def _restore():
+        rq = ctx.restore_request()
+        if not rq or rq["settings"]["kind"] != "forecast":
+            return
+        s = rq["settings"]
+        st, t = s["state"], s["target"]
+        with reactive.isolate():
+            cur_state, cur_target = state(), input.target()
+            b = dict(baskets())
+        moves = st != cur_state or t != cur_target
+        p = {"county": (st, s["county"])} if s["county"] else {}
+        if t != cur_target:
+            p["covariates"] = (t, tuple(s["covariates"]))
+        if moves and s["year"]:
+            p["year"] = (st, t, s["year"])
+        pending.set(p)
+        b[st] = frozenset(s["basket"])
+        baskets.set(b)
+        ui.update_radio_buttons("target", selected=t)
+        ui.update_checkbox_group("models", selected=list(s["models"]))
+        if t == cur_target:
+            ui.update_checkbox_group("covariates", selected=list(s["covariates"]))
+        if s["year"] and not moves:
+            ui.update_slider("year", value=s["year"])
+        ui.update_checkbox_group("interactions", selected=list(s["interactions"]))
+        ui.update_checkbox_group("spatial", selected=list(s["spatial"]))
+        ui.update_select("weights", selected=s["weights"])
+        if s["k"]:
+            ui.update_numeric("k", value=s["k"])
+        if s["band_km"]:
+            ui.update_numeric("band", value=s["band_km"])
+        ui.update_switch("cross_state", value=s["cross_state"])
+        ui.update_radio_buttons("pool", selected=s["pool"])
+        if s["sections"]:
+            ui.update_checkbox_group("sections", selected=list(s["sections"]))
+        if s["appendix"] is not None:
+            ui.update_checkbox("appendix", value=bool(s["appendix"]))
 
     @reactive.calc
     def observed_fips() -> list[str]:

@@ -189,6 +189,30 @@ $$
 
 Restricted residuals impose $H_0:\beta=\beta_0$; the closed form gives all draws (9,999 by default) without refitting. p = share of $|t^*|\geq|t|$; the 95% interval inverts the test (the β₀ not rejected at 5%). With few clusters Webb's six-point weights give more distinct draws than Rademacher.
 
+### Two-way fixed effects: county and year (D-60)
+
+$$
+w^{HIV}_{itR}=\gamma_{iR}+\alpha_{tR}+\beta^{FE}_R\,w^{STI}_{itR}+\varepsilon_{itR}
+$$
+
+Reported with every run beside the year-effects model, same designs, weights, clusters and inference. A county effect $\gamma_{iR}$ absorbs everything about a county that does not change over the years, so $\beta^{FE}_R$ uses only how a county's two indexes move together over time, net of the region's common year shocks; the year-effects $\beta_R$ also uses persistent differences between counties. With D = [C, T] the county and year dummies, Π = diag(π) and the weighted residual maker $M_D=I-D(D^{\prime}\Pi D)^{+}D^{\prime}\Pi$, Frisch-Waugh-Lovell gives
+
+$$
+\hat{\beta}^{FE}_R=\frac{\sum_{i,t}\pi_i\,\ddot{x}_{it}\ddot{y}_{it}}{\sum_{i,t}\pi_i\,\ddot{x}_{it}^{2}},\qquad \ddot{x}=M_Dx,\quad \ddot{y}=M_Dy
+$$
+
+The panels are unbalanced (suppressed and unpublished county-years), so $\ddot x$ is not $x_{it}-\bar x_{i}-\bar x_{t}+\bar x$ (that holds only for a balanced, unweighted panel). It is computed exactly by partitioning D: with $M_C$ the weighted within-county demeaning, the residual of m on [C, T] is the residual of $M_Cm$ on $M_CT$ (FWL applied to the partition), so
+
+$$
+M_Dm=M_Cm-M_CT\,\left(T^{\prime}M_C^{\prime}\Pi M_CT\right)^{+}T^{\prime}M_C^{\prime}\Pi\,M_Cm
+$$
+
+with T the year dummies less the first: one small solve per design, no iteration (tested against the explicit dummy regression to 1e-10). Within R² is $(\sum\pi\ddot x\ddot y)^2/(\sum\pi\ddot x^2\sum\pi\ddot y^2)$. The model has G + T coefficients (slope, intercept, T − 1 year and G − 1 county effects), so it needs $n-G-T\geq1$ county-years and STI variation within counties ($\sum\pi\ddot x^2>0$); otherwise the design has no two-way estimate. A county observed in a single year is fitted exactly by its own effect and adds nothing to $\hat\beta^{FE}$.
+
+**CR2.** X becomes [slope, intercept, year dummies, county dummies] after $\sqrt{\pi}$ scaling, $M=(X^{\prime}X)^{+}$, and V, ν and Q are as above. The county dummies are nested in the county clusters: cluster g's own dummy restricted to g is $\mathbf{1}_g$, a column of $X_g$, so $(I-X_gMX_g^{\prime})\mathbf{1}_g=0$ and the matrix is singular. $A_g$ is then the symmetric square root of its Moore-Penrose inverse (eigenvalues below 1e-10 set to 0), the generalised CR2 of Pustejovsky and Tipton (2018, JBES), who show it equals CR2 computed with the fixed effects absorbed. It matches clubSandwich's coef_test on lm(y ~ x + factor(year) + factor(county)) to 1e-10 on eight California designs; with population weights, as for the year-effects model, the match is with the weights as the working covariance: vcovCR(fit, cluster, type = "CR2", target = 1/w, inverse_var = FALSE) (clubSandwich's default treats lm weights differently). $G\geq3$ is still needed (D-31's argument holds with county effects).
+
+**Wild cluster bootstrap.** The closed form above with $\tilde x$ replaced by $\ddot x$ and the re-absorption made explicit: the bootstrap outcome $\beta_0x+v_g\hat u^r$ is passed through $M_D$ before the slope is refitted, so $a_g$ and the scores use $M_D(\hat u^{r}\mathbf{1}[g])$. With year effects only, $M_D$ is within-year demeaning; with county effects $M_D(v\odot\hat u^r)\neq v\odot\hat u^r$, because $v_g$ is constant within a county (county sums stay zero) but varies across counties within a year (year sums do not). Draws come from their own stream (seed + 2), so every year-effects bootstrap result is unchanged. Under multiple imputation: CR2 on each completed panel, Rubin's rules with $\nu_{com}$ the Satterthwaite df, as in M2.
+
 ### Choosing the inference method; robustness
 
 Placebo test (optional): whole county HIV series are shuffled across counties within the region, keeping year effects, serial correlation and outliers but destroying any true link; the method whose 5% rejection rate is closer to 5% (mean absolute deviation over designs) is chosen. Robustness: the slope without fixed effects, with county instead of year fixed effects (between vs within), the leave-one-county-out range and the most influential county, and single-year cross-sections.

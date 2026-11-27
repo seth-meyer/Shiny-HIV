@@ -43,7 +43,7 @@ from . import data, methods, watchdog
 from . import pdf_figures as pf
 from .tables import NumTable
 from .tables import clean as tables_clean
-from .config import APP_VERSION, LABEL, REPORT_LOG, REPORTS_DIR, SHORT, STATE_NAMES, STIS, SUPPRESSION_MODES
+from .config import APP_VERSION, HASH_VERSION, LABEL, REPORT_LOG, REPORTS_DIR, SHORT, STATE_NAMES, STIS, SUPPRESSION_MODES
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Fonts and styles (DejaVu ships with matplotlib, so the glyphs ≥ × ² − render on every machine)
@@ -278,16 +278,31 @@ def _fmt_cell(v) -> str:
 # =====================================================================================================================
 # Presentation, not configuration (D-33, D-46): the appendix toggle and the a-la-carte section choice change what is
 # printed, never a number, so a PDF, its Report Assets and its reproduction code keep one hash whichever is chosen.
-NOT_HASHED = ("generated", "config_hash", "pdf", "math_appendix", "report_sections")
+# The release (app_version) is recorded but replaced inside the hash by the frozen stamp hash_version (D-56).
+NOT_HASHED = ("generated", "config_hash", "pdf", "math_appendix", "report_sections", "hash_version")
+
+
+def record_hash(rec: dict) -> str:
+    """The 12-character configuration hash of a record: SHA-256 of its JSON (sorted keys) without the NOT_HASHED keys,
+    with app_version replaced by the record's hash_version (D-56). A record from before D-56 has no hash_version and
+    is hashed with its own app_version, so every archived record still verifies: record_hash(rec) == rec["config_hash"].
+    # R: core <- rec[setdiff(names(rec), NOT_HASHED)]; core$app_version <- rec$hash_version %||% rec$app_version
+    #    substr(digest::digest(json_py, algo = "sha256", serialize = FALSE), 1, 12)
+    #    (json_py: the bytes of Python's json.dumps(core, sort_keys=True), which jsonlite does not reproduce exactly)
+    """
+    core = {k: v for k, v in rec.items() if k not in NOT_HASHED}
+    core["app_version"] = rec.get("hash_version", rec["app_version"])
+    return hashlib.sha256(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
 def finalize_record(rec: dict) -> dict:
-    """Add the timestamp, app version, data versions and the hash of the configuration (timestamp excluded)."""
+    """Add the timestamp, app version (the release, and the frozen stamp the hash uses, D-56), data versions and the
+    hash of the configuration (timestamp excluded)."""
     rec = dict(rec)
     rec["app_version"] = APP_VERSION
+    rec["hash_version"] = HASH_VERSION
     rec["data_versions"] = data.data_versions()
-    core = {k: v for k, v in rec.items() if k not in NOT_HASHED}
-    rec["config_hash"] = hashlib.sha256(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:12]
+    rec["config_hash"] = record_hash(rec)
     rec["generated"] = datetime.now().isoformat(timespec="seconds")
     return rec
 
@@ -374,7 +389,7 @@ def _record_section(b: Builder, rec: dict, full: bool):
                 "Regional assignments", col_widths=[1.2 * inch, 0.6 * inch, 4.7 * inch], font_size=6.6)
     for key, title in (("counties", "Counties"), ("weighting", "Weighting configuration"),
                        ("model_specifications", "Model specifications"), ("evaluation_period", "Evaluation period"),
-                       ("data_versions", "Data files (modification time)")):
+                       ("data_versions", "Data files (SHA-256 of contents; before D-59, modification time)")):
         val = rec.get(key)
         if not val:
             continue
@@ -461,7 +476,7 @@ INDEX_SECTION_LABELS = {
     "performance": "Index performance (predictive check)",
     "suppression": "Observation status and suppression",
     "limits": "Limits and next steps",
-    "map": "Index map",
+    "map": "Index maps, base year (HIV; STIs)",
     "appendix_tables": "Appendix tables (placebo, back-test, robustness)",
 }
 
@@ -540,6 +555,11 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
             bl.append(f"**Between counties, not over time:** with county fixed effects in place of year fixed effects "
                       f"the slope shrinks in {facts['fe_n_shrink']} of {facts['fe_n']} regressions (median ratio "
                       f"{facts['fe_median_ratio']:.2f}) and {facts['fe_n_negative']} turn negative.")
+        ff = si.twfe_facts(res)
+        if ff:
+            bl.append(f"**Two-way fixed effects (county and year):** the 95% interval excludes zero in {ff['n_sig']} of "
+                      f"{ff['n']} regressions ({ff['n_sig_year']} with year effects only); {ff['same_sign']} keep their "
+                      f"sign; the median slope ratio is {ff['median_ratio']:.2f}.")
         if facts.get("influential"):
             top = ", ".join(f"{k} ({v})" for k, v in facts["influential"].items() if k)
             bl.append(f"**Influential counties:** the county whose removal moves a slope most is, most often, {top}.")
@@ -775,7 +795,8 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
                       "band: leave-one-county-out range." + (f" Empty grey circles: no estimate. {miss_all}" if miss_all
                                                             else ""))
         t2 = si.table2_num(res)
-        b.table(t2.display() if t2 is not None else None, f"HIV index on STI index, by region: slope, {res['method']} "
+        n_main = b.table(t2.display() if t2 is not None else None,
+                         f"HIV index on STI index, by region: slope, {res['method']} "
                      "95% interval, and "
                      "partial R²", notes=[f"OLS{' (WLS)' if cfg.weighted else ''} with year fixed effects, "
                                           f"{res['main_sample']}, standard errors clustered by county. R² is partial: the "
@@ -800,6 +821,36 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
                           f"moves the slope between {w.loo_min:.2f} and {w.loo_max:.2f}; the most influential county is "
                           f"{w.loo_county}.")
         b.bullets(rb)
+        # D-60: the two-way model, a default output of every run
+        fe = res.get("results_twfe")
+        if fe is not None:
+            fe_method = fe["method"].iat[0] if len(fe) else res["method"]
+            b.h2("Two-way fixed effects: county and year")
+            b.p("The same regressions with a fixed effect for every county added to the year effects. Each slope then "
+                "uses only how a county's two indexes move together over time, relative to the county's own average "
+                "and to its region's year: differences between counties that persist across years no longer count. "
+                + ("Weighted least squares with the same population weights. " if cfg.weighted else "")
+                + f"Standard errors are clustered by county; inference {fe_method}"
+                + (" pooled by Rubin's rules" if (res.get("mi") or {}).get("M") else "") + ".")
+            b.equation(r"$w^{HIV}_{itR}=\gamma_{iR}+\alpha_{tR}+\beta^{FE}_R\,w^{STI}_{itR}+\varepsilon_{itR}$")
+            t2fe = si.table2_num(res, "results_twfe")
+            b.table(t2fe.display() if t2fe is not None else None,
+                    f"HIV index on STI index with county and year fixed effects, by region: slope, {fe_method} 95% "
+                    "interval, and within R²",
+                    notes=[f"OLS{' (WLS)' if cfg.weighted else ''} with county and year fixed effects, "
+                           f"{res['main_sample']}, standard errors clustered by county. R² is the share of the HIV "
+                           "variation left after both sets of fixed effects that the STI index explains.",
+                           "Single-county regions get OLS without fixed effects and no interval. A design with no "
+                           "county-year left over after the county and year effects, or whose STI index does not vary "
+                           "within counties, has no two-way estimate."],
+                    font_size=6.6, num=t2fe)
+            ff = si.twfe_facts(res)
+            if ff:
+                b.p(f"Against the year-effects model" + (f" (Table {n_main})" if n_main else "") + f": "
+                    f"{ff['same_sign']} of {ff['n']} slopes keep their "
+                    f"sign, the median ratio of the two-way slope to the year-effects slope is "
+                    f"{ff['median_ratio']:.2f}, and the 95% interval excludes zero in {ff['n_sig']} of {ff['n']} "
+                    f"regressions ({ff['n_sig_year']} with year effects only).")
 
     # ---- County scatter ----------------------------------------------------------------------------------------
     if "scatter" in sections:
@@ -965,11 +1016,17 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
         ])
 
     # ---- Map --------------------------------------------------------------------------------------------------------
+    # D-57: both maps show the base year, HIV in one figure and the three STIs in the next. The base year is within
+    # 2008-2023 (the tab's input), so every panel is reported data, never a 2024 forecast.
     if "map" in sections:
-        b.figure(pf.index_map(res, [("hiv_prevalence", 2024, "HIV prevalence, 2024"),
-                                    ("gonorrhea", 2023, "Gonorrhea, 2023"),
-                                    ("syphilis", cfg.base_year, f"Syphilis, {cfg.base_year} (base year)")]),
-                 "Static map using the dashboard's colour rule (region hue; shade within the region's range).")
+        by = cfg.base_year
+        rule = "Static map using the dashboard's colour rule (region hue; shade within the region's range)."
+        b.figure(pf.index_map(res, [(j, by, f"{LABEL[j]}, {by} (base year)")
+                                    for j in ("hiv_prevalence", "hiv_diagnoses")]),
+                 f"HIV index by county in the base year ({by}): prevalence and diagnoses. {rule}")
+        b.figure(pf.index_map(res, [(j, by, f"{LABEL[j]}, {by} (base year)")
+                                    for j in ("gonorrhea", "chlamydia", "syphilis")]),
+                 f"STI index by county in the base year ({by}): gonorrhea, chlamydia and P&S syphilis. {rule}")
 
     # ---- Appendix ---------------------------------------------------------------------------------------------------
     if "appendix_tables" in sections:

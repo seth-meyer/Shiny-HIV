@@ -193,7 +193,8 @@ def panel_ui():
                 ui.panel_conditional("input.reg_view === 'slopes'", output_plotly("coefs")),
                 ui.panel_conditional("input.reg_view === 'scatter'", output_plotly("scatter"),
                                      ui.output_ui("scatter_note"), pooled_ols_block()),
-                ui.output_data_frame("table2"), ui.output_ui("method_note"), ui.output_ui("robust")),
+                ui.output_data_frame("table2"), ui.output_ui("method_note"), ui.output_ui("table_twfe"),
+                ui.output_ui("robust")),
             index_ols_panel(),
             ui.nav_panel("Levels & map", ui.output_ui("status3"), ui.output_ui("table3"),
                          ui.layout_columns(ui.input_select("map_measure", "Measure", MAP_MEASURES),
@@ -252,6 +253,7 @@ def panel_ui():
 def panel_server(input, output, session, ctx):
     assignments = reactive.value({})          # state -> {fips: region}
     region_names = reactive.value({})         # state -> {region: name}
+    pending_pop = reactive.value(None)        # (state, population source, year) while a restore waits (D-58)
 
     @reactive.calc
     def state() -> str:
@@ -364,15 +366,86 @@ def panel_server(input, output, session, ctx):
         for r in REGIONS:
             ui.update_text(f"name_{r}", value=nm.get(r, ""))
 
+    def pop_years(st: str, src: str) -> list[int]:
+        p = data.population()
+        return sorted(int(y) for y in p.loc[(p["state"] == st) & (p["source"] == src), "year"].unique())
+
     @reactive.effect
     def _pop_years():
         src = input.pop_source()
-        p = data.population()
-        yrs = sorted(p.loc[(p["state"] == state()) & (p["source"] == src), "year"].unique())
+        yrs = pop_years(state(), src)
         with reactive.isolate():
             by = input.base_year()
+            pend = pending_pop()
         default = min(yrs, key=lambda y: abs(y - (by or DEFAULT_BASE_YEAR))) if yrs else None
+        # A restore (D-58) that switched the state or the source names the year to keep, once that pair has arrived.
+        if pend is not None and pend[:2] == (state(), src) and pend[2] in yrs:
+            default = pend[2]
+            pending_pop.set(None)
         ui.update_select("pop_year", choices={str(y): str(y) for y in yrs}, selected=str(default) if default else None)
+
+    # ---- restore a run from its configuration hash (D-58; the field is at the bottom of the app's sidebar) ----------
+    # The sidebar finds the record and puts its settings in ctx.restore_request; this tab fills in its own controls.
+    # Regions and names are stored for the record's state before the state input changes, so _init_state finds them
+    # and does not lay the starting assignment over them. Controls that the state or source re-derive (the population
+    # year) get the restored value through pending_pop, used once.
+
+    @reactive.effect
+    @reactive.event(ctx.restore_request, ignore_init=True)
+    def _restore():
+        rq = ctx.restore_request()
+        if not rq:
+            return
+        s = rq["settings"]
+        part = s if s["kind"] == "index" else s["index"]
+        st = s["state"]
+        with reactive.isolate():
+            cur_state, cur_src = state(), input.pop_source()
+            d = dict(assignments())
+            n = dict(region_names())
+        d[st] = dict(part["assignment"])
+        assignments.set(d)
+        n[st] = {r: part["names"].get(r, "") for r in REGIONS}
+        region_names.set(n)
+        if st == cur_state:                   # otherwise _init_state pushes them when the state arrives
+            for r in REGIONS:
+                ui.update_text(f"name_{r}", value=n[st][r])
+        if part.get("base_year"):
+            ui.update_numeric("base_year", value=part["base_year"])
+        if "weighted" in part:
+            ui.update_switch("weighted", value=part["weighted"])
+            ui.update_select("pop_source", selected=part["pop_source"])
+            yrs = pop_years(st, part["pop_source"])
+            py = part["pop_year"] if part["pop_year"] in yrs else None
+            if py is not None:
+                ui.update_select("pop_year", choices={str(y): str(y) for y in yrs}, selected=str(py))
+                changes = st != cur_state or part["pop_source"] != cur_src
+                pending_pop.set((st, part["pop_source"], py) if changes else None)
+        if s["kind"] != "index":
+            return
+        ui.update_switch("forecast_2024", value=s["forecast_2024"])
+        if s["sti_forecast"]:
+            ui.update_radio_buttons("sti_method", selected=s["sti_forecast"])
+        ui.update_radio_buttons("inference", selected=s["inference"])
+        ui.update_select("draws", selected=str(s["wcb_draws"]))
+        if s["placebo_reps"]:
+            ui.update_numeric("placebo_reps", value=s["placebo_reps"])
+        ui.update_slider("eval_years", value=tuple(s["eval_years"]))
+        ui.update_checkbox_group("sections", selected=list(s["sections"]))
+        if s["appendix"] is not None:
+            ui.update_checkbox("ols_rep_appendix" if s["report_type"] == "sti_index_ols" else "appendix",
+                               value=bool(s["appendix"]))
+        o = s["ols"]
+        if o:                                  # the report's boxes follow the tab's (_ols_report_follows_tab)
+            ui.update_slider("ols_years", value=tuple(o["years"]))
+            ui.update_checkbox_group("ols_cross", selected=list(o["cross"]))
+            ui.update_switch("ols_cross_int", value=o["cross_intercept"])
+            ui.update_checkbox_group("ols_dyn", selected=list(o["dynamic"]))
+            ui.update_switch("ols_prev_lag", value=o["diag_prev_lag"])
+            ui.update_checkbox("ols_rep_cross", value=True)
+            ui.update_checkbox("ols_rep_dyn", value=True)
+        if s["pooled_years"]:                  # pooled OLS runs over the county scatter's slider (D-53, D-54)
+            ui.update_slider("scatter_years", value=tuple(s["pooled_years"]))
 
     # ---- configuration -------------------------------------------------------------------------------------------
     @reactive.calc
@@ -872,6 +945,26 @@ def panel_server(input, output, session, ctx):
         miss = si.missing_note(res)
         return TagList(alert("Empty grey circles at 0 mark designs with no estimate. " + miss, "warning") if miss
                        else None, caption(txt))
+
+    @render.ui
+    def table_twfe():
+        # D-60: the two-way model (county and year fixed effects), shown with every run
+        res = result()["res"]
+        t = si.table2(res, "results_twfe")
+        if t.empty:
+            return None
+        fe = res["results_twfe"]
+        ff = si.twfe_facts(res)
+        note = (f"OLS{' (WLS, population weights)' if res['cfg'].weighted else ''} with county and year fixed "
+                f"effects, {res['main_sample']}; 95% intervals by {fe['method'].iat[0]}"
+                + (" pooled by Rubin's rules" if (res.get("mi") or {}).get("M") else "")
+                + ", clustered by county; R² is within county and year.")
+        if ff:
+            note += (f" Against year effects only: {ff['same_sign']} of {ff['n']} slopes keep their sign, median "
+                     f"ratio {ff['median_ratio']:.2f}; intervals exclude zero in {ff['n_sig']} (year effects: "
+                     f"{ff['n_sig_year']}).")
+        return TagList(ui.h6("Two-way fixed effects: county and year", class_="mt-3"),
+                       ui.div(html_table(t), class_="stif-scroll"), caption(note))
 
     @render.ui
     def robust():

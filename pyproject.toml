@@ -1,6 +1,6 @@
 [project]
 name = "stif-app"
-version = "1.2.5"
+version = "1.6.0"
 description = "STI Forecasting: county HIV/STI forecasts, a regional STI index with PDF reports, and a population & EHE dashboard (Shiny for Python)"
 readme = "README.md"
 requires-python = ">=3.12"

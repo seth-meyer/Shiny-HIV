@@ -117,7 +117,7 @@
 - [x] County scatter: "Show the pooled OLS scatter plots" toggle; PNG / SVG / PDF exports with captions
 - [x] Templates write pooled_ols_points.csv and fig_pooled_ols_<hiv>.png; tests/test_pooled_ols.py now 13 tests
 
-## v1.5.4 (2026-11-25): CR2 is the index run's default; bootstrap bubble (D-55; APP_VERSION still 1.4.0)
+## v1.5.4 (2026-11-25): CR2 is the index run's default; bootstrap bubble (D-55); the number itself on 2026-11-26 (D-56)
 
 - [x] Inference opens on CR2 (Satterthwaite df) in the STI Index tab, `IndexConfig` and `make_report.py index`, from
       one constant, `config.DEFAULT_INFERENCE`; WCB and the placebo choice stay selectable (amends D-11)
@@ -126,6 +126,38 @@
 - [x] Fixed: `make_report.py index --inference cr2` returned the WCB table labelled "cr2"; `IndexConfig` now maps any
       spelling to WCB, CR2 or placebo and refuses anything else
 - [x] tests/test_inference_default.py (9 tests); README, Rosetta
+- [x] (2026-11-26, D-56) The version caught up: `config.APP_VERSION`, pyproject.toml and uv.lock say 1.5.4 (were
+      1.4.0 and 1.2.5), on screen, in PDFs, Report Assets, code bundles and records; hashes use the frozen stamp
+      `config.HASH_VERSION` 1.4.0 (`reports.record_hash`), so every cited hash is unchanged; records gain
+      `hash_version`; tests/test_version_and_hash.py (4 tests)
+
+## v1.5.5 (2026-11-27): base-year index maps (D-57)
+
+- [x] STI Index report, `map` section: two figures in the base year, HIV prevalence and diagnoses, then gonorrhea,
+      chlamydia and P&S syphilis (was one figure: HIV prevalence 2024, gonorrhea 2023, syphilis base year); the
+      imputation note only on the HIV map; section label "Index maps, base year (HIV; STIs)"; hashes unchanged
+- [x] `config.APP_VERSION`, pyproject.toml and uv.lock at 1.5.5; tests/test_assets_and_figures.py +1 test
+
+## v1.5.6 (2026-11-27): restore a run from its configuration hash (D-58)
+
+- [x] Sidebar, bottom: "Restore a run from its configuration hash": paste a hash (or a footer line / file name), the app
+      finds the newest archived record (JSON, report log, code or assets bundle), sets state and suppression mode and
+      fills in every setting of the STI Index or Forecasts run, opens its tab; nothing runs until Compute / Run
+- [x] After the next STI Index run: "reproduces configuration X", or the new hash and the fields that differ; notes for
+      pre-1.4.0 stamps, changed data files and settings the controls cannot change
+- [x] `stif/restore.py`; tests/test_restore.py (23); end-to-end check in a headless copy (websocket client)
+
+## v1.6.0 (2026-11-27): data fingerprinted by content (D-59); two-way fixed effects by default (D-60)
+
+- [x] `data.data_versions()`: SHA-256 of each data file's bytes ("sha256:..."), not its modification time;
+      `config.HASH_VERSION` 1.4.0 -> 1.6.0 (every earlier hash still verifies against its archived record; a new run of
+      the same settings gets a new hash); restore compares old records by mtime and says when every setting matches
+- [x] Every index run also fits the 24 designs with county and year fixed effects (`res["results_twfe"]`), with the
+      run's inference (CR2 with Moore-Penrose square roots for the nested county dummies; WCB closed form with the
+      two-way residual maker, own random stream; Rubin's rules under imputation); app table under the method note, PDF
+      subsection with table and comparison, Summary bullet, Methods M6, record key `regression_twfe`, both reproduction
+      scripts (`results_twfe.csv`, `table2_twfe.csv`)
+- [x] Checked against clubSandwich (8 California designs, unweighted and weighted, to 4e-11) and the R script (2e-13)
 
 ## Where we left off
 
@@ -234,10 +266,54 @@
   Bootstrap CSS (headless Chrome in the cloud): shown under WCB, hidden under CR2. Not checked: the live app (not
   launched). Mock pages in reports/_claude_checks/ (git-ignored; delete freely).
 
-**Next action:** on the Mac, `uv run pytest`, then `uv run shiny run stif-app.py --launch-browser`: STI Index ›
-Inference opens on CR2, and choosing WCB or the placebo test shows the bubble (CR2 hides it); then California, paper
-regions, Compute index; Regressions › County scatter: Run Pooled OLS, scatter toggle, export a figure and a table;
-Report tab: tick Pooled OLS and Index OLS, build the PDF and check both sections.
+- 2026-11-26 (evening): version number (D-56). Seth had committed D-55 (7d20502); tree clean. Found three numbers
+  (pyproject 1.2.5, APP_VERSION 1.4.0, PROGRESS v1.5.4); Seth chose "Show 1.5.4, keep hashes". Edited in the
+  project as uncommitted changes. Suite in the Mac's VM on a copy in /tmp/s56 (the earlier session's Linux venv
+  /tmp/stif/venv, no R, no browser), file by file with 4 workers: 129 passed, 7 skipped (6 need R, 1 the browser),
+  0 failed; 3 of the 9 tests in test_imputation.py did not finish inside the VM's 3-minute call limit (nothing there
+  touches records or hashes). `uv lock --check` passes. All 10 archived records verify; 3a9da21e9bdf rehashes to
+  itself under 1.5.4. Paper note (not edited): STI_Index_v3.1.qmd's app path reads `~/Desktop/Workshop/Shiny
+  Projects/STI Forecasting/stif-app.py (path not verified)`; the app is at `~/Workshop/Shiny Projects/STI Index
+  App/stif-app.py`.
+
+- 2026-11-27: D-57 (base-year maps) edited in the project as uncommitted changes, on top of the uncommitted D-56.
+  Checked in the Mac's VM on copies in /tmp/s57 (the Linux venv /tmp/stif/venv, no R, no browser):
+  tests/test_version_and_hash.py and tests/test_assets_and_figures.py, 20 passed and 1 skipped (needs R) before the
+  change, 21 passed and 1 skipped after it (the new test included); after it also tests/test_sti_forecast.py (11)
+  and tests/test_reports_and_app.py with tests/test_signs_and_invariants.py (27), all passed. Rendered CA, paper regions, base 2010, exclude,
+  OLS path (f11f44f6c23c): the maps are Figures 7 and 8 there; PNGs in reports/_claude_checks/20261127_base_year_maps/
+  (git-ignored; delete freely). The app was not launched.
+
+- 2026-11-27 (later): D-58 (restore from hash) edited in the project as uncommitted changes. In the Mac's VM (copy
+  /tmp/s57/final, Linux venv /tmp/stif/venv): tests/test_restore.py, test_version_and_hash.py, test_reports_and_app.py,
+  test_assets_and_figures.py, test_sti_forecast.py and test_signs_and_invariants.py: 82 passed, 1 skipped (needs R).
+  The app was launched headless in a copy with Seth's permission and driven over its websocket by a throwaway client (/tmp/s57/e2e, not in the repo): CA ->
+  NH restore of a record with every index setting off its default, every control checked, Compute index, "reproduces
+  configuration b843f5125c0c"; the cited 3a9da21e9bdf from CA defaults and again after NH; an old 1.2.5 record (note
+  shown); unknown and partial hashes; a forecast record from CA and from the same state with another target; a changed
+  window reported as the differing field. Test records were written only in the copy's reports/. Static render of the
+  sidebar (CSS only) in reports/_claude_checks/20261127_restore_field/ (git-ignored; delete freely).
+
+- 2026-11-27 (afternoon): D-59 and D-60 edited in the project as uncommitted changes (with D-57 and D-58, also
+  uncommitted). In the Mac's VM (copy /tmp/s57/final, Linux venv /tmp/stif/venv, TZ=America/Chicago, no R), file by
+  file: test_restore 24, test_version_and_hash 6, test_signs_and_invariants 23, test_reproduction 10,
+  test_inference_default 9, test_reports_and_app 11, test_assets_and_figures 18 (1 skipped, R), test_sti_forecast 11,
+  test_pooled_ols 13 (1 skipped, R), test_index_ols + test_dashboard_and_watchdog 26 (2 skipped, R), test_codegen
+  (Python tests all pass; 2 R tests skipped), test_imputation 9: all pass. In the cloud workspace (R 4.3 + clubSandwich
+  installed there): the two-way CR2 equals clubSandwich on 8 CA designs (exported to
+  reports/_claude_checks/20261127_twfe_r/), and the generated R script for NH (CR2) reproduces the app's two-way table
+  to 2e-13 and its year-effects table unchanged. Check PDF: CA, paper regions, base 2010, exclude, OLS 2024 STIs, CR2
+  (4e0ccbf0f536), Summary + Regressions, in the same folder (git-ignored; delete freely). The app was not launched.
+- Found on the way (no change made): for population-weighted runs the app's CR2 (both models) equals clubSandwich only
+  with `vcovCR(fit, cluster, type = "CR2", target = 1/w, inverse_var = FALSE)`; clubSandwich's default on
+  `lm(..., weights = w)` gives other SEs and df. Recorded in D-60, Methods M6 and the R script's comment.
+
+**Next action:** on the Mac, `uv run pytest` (the R tests now include the two-way table; the browser test), then
+`uv run shiny run stif-app.py --launch-browser`: caption "stif-app 1.6.0"; California, paper regions, base 2010,
+Compute index; Regressions shows "Two-way fixed effects: county and year" under Table 2's note; build the PDF and
+check its Regressions section (two-way subsection) and Figures 11 and 12 (D-57); paste `3a9da21e9bdf` in the sidebar
+field: after Compute index it should say every setting is reproduced, with the new hash (if it lists fields
+instead, those are what moved since 2026-11-25).
 
 ## Open questions for Seth
 
@@ -273,7 +349,7 @@ Report tab: tick Pooled OLS and Index OLS, build the PDF and check both sections
 14. (2026-11-24, D-50) Point diameter is strictly proportional to region population, so small regions are dots
     (CA R1 vs R3). Keep, or scale area (sqrt) with a floor?
 15. (2026-11-24, D-50) The R template's Index OLS, like the rest of it, has no imputation path (open question 4).
-16. (2026-11-24) Run cache (would be D-56, amending D-38; D-52 to D-55 were taken since): save every finished run (Forecasts, specification
+16. (2026-11-24) Run cache (would be D-61, amending D-38; D-52 to D-60 were taken since): save every finished run (Forecasts, specification
     comparison, STI Index, Index OLS, Moran's I) to a git-ignored `cache/` keyed by its full configuration, app version
     and data fingerprint; reuse it when the same configuration is computed again; restore a state's last run when
     switching back to it; restore the last workspace (state, mode, regions, settings, runs) in a new session, by
@@ -288,3 +364,18 @@ Report tab: tick Pooled OLS and Index OLS, build the PDF and check both sections
     Add a "year fixed effects" switch to the pooled tables, so both can be reported from one pane?
 20. (2026-11-25, D-53) For an exact comparison with Index OLS's multi-STI coefficients, also offer the pooled county-year
     regression on all three STI indexes at once? On one sample, single minus multi is the omitted-variable term exactly.
+21. (2026-11-27, D-58) The restore fills in the controls but leaves the run to you. Should a restore also start the run
+    (one click less, but a CA imputation run starts on paste), or offer a "Fill in and compute" button beside it?
+22. (2026-11-27, D-58) Forecast runs get no hash check in the sidebar (their hash depends on the comparison county and
+    data-through year chosen after the run). Add one, computed when the forecast run finishes?
+23. [Done 2026-11-27, D-59: content fingerprints, stamp 1.6.0.] (2026-11-27, found while testing D-58) `data.data_versions()` stamped each data file with its mtime in the
+    computer's local time zone, and the stamps are hashed. Under another time zone the same files give other stamps,
+    so every new hash differs from the archived ones (the VM needed TZ=America/Chicago to reproduce the Mac's hashes).
+    If the Mac's time zone changes (travel), a restore will report "Data files changed". Stamp in UTC or by content
+    (SHA-256 of the bytes)? Either retires every hash once (a HASH_VERSION bump, D-56), so decide before more are cited.
+24. (2026-11-27, D-60) The two-way model is reported beside the year-effects model, which stays primary (Table 2,
+    the coefficient figure, the summary counts). Should TWFE become the primary specification, or stay a second
+    table? A question for Adams with open question 1.
+25. (2026-11-27, D-59) STI_Index_v3.1 cites 3a9da21e9bdf. It still identifies its archived report, but a new build of
+    that configuration now has a new hash (content fingerprints, two-way record line). Cite the new hash when the
+    paper's numbers are regenerated, or keep citing the archived report?

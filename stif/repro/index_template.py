@@ -209,7 +209,8 @@ def get_panel(wide, region, hiv, sti, max_year, P):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# 3. Regression w^HIV_it = a_t + b w^STI_it + e_it (year fixed effects; WLS with weights w when weighted)
+# 3. Regression w^HIV_it = a_t + b w^STI_it + e_it (year fixed effects; WLS with weights w when weighted), and the
+#    two-way model w^HIV_it = c_i + a_t + b w^STI_it + e_it (county and year fixed effects, D-60), reported with it
 # ---------------------------------------------------------------------------------------------------------------------
 def demean(m, groups, w):
     """Weighted within-group demeaning, column by column: m - (sum_g w m / sum_g w)[g]."""
@@ -224,19 +225,52 @@ def demean(m, groups, w):
     return out[:, 0] if flat else out
 
 
-def ols_summary(d):
-    """Slope b = sum w x~ y~ / sum w x~^2 after weighted year-demeaning (Frisch-Waugh-Lovell); partial R^2; full R^2;
-    classical SE with n - 1 - (number of years) degrees of freedom."""
+def twoway_resid(m, groups, years, w):
+    """M_D m: residual of the weighted LS fit of m on county and year dummies, exact for unbalanced panels (FWL):
+    demean within county, then remove the fit on the county-demeaned year dummies (first year dropped)."""
+    m = np.asarray(m, dtype=float)
+    flat = m.ndim == 1
+    m2 = demean(m[:, None] if flat else m, groups, w)
+    codes = pd.factorize(years, sort=True)[0]
+    T = int(codes.max()) + 1 if len(codes) else 0
+    if T > 1:
+        Z = np.zeros((len(codes), T - 1))
+        rows = np.nonzero(codes > 0)[0]
+        Z[rows, codes[rows] - 1] = 1.0
+        Zt = demean(Z, groups, w)
+        m2 = m2 - Zt @ (np.linalg.pinv(Zt.T @ (w[:, None] * Zt)) @ (Zt.T @ (w[:, None] * m2)))
+    return m2[:, 0] if flat else m2
+
+
+def absorb(d, county_fe=False):
+    """The model's residual maker: weighted year demeaning, or (county_fe) county and year effects."""
+    w, yr = d["w"].to_numpy(float), d["year"].to_numpy()
+    if county_fe:
+        g = d["geography"].to_numpy()
+        return lambda m: twoway_resid(m, g, yr, w)
+    return lambda m: demean(m, yr, w)
+
+
+NA_FIT = {"slope": np.nan, "r2_partial": np.nan, "r2_full": np.nan, "se_ols": np.nan, "p_ols": np.nan}
+
+
+def ols_summary(d, county_fe=False):
+    """Slope b = sum w x~ y~ / sum w x~^2 after absorbing the fixed effects (Frisch-Waugh-Lovell): year effects, or with
+    county_fe county and year effects; partial R^2; full R^2; classical SE with n - p degrees of freedom. The two-way
+    model has no estimate when it is saturated or x has no within-county variation."""
     w = d["w"].to_numpy(float)
     x, y, yr = d["x"].to_numpy(float), d["y"].to_numpy(float), d["year"].to_numpy()
     G, n = d["geography"].nunique(), len(d)
     if G > 1:
-        xt, yt = demean(x, yr, w), demean(y, yr, w)
-        p = 1 + len(np.unique(yr))
+        M = absorb(d, county_fe)
+        xt, yt = M(x), M(y)
+        p = 1 + len(np.unique(yr)) + (G - 1 if county_fe else 0)
     else:
         xt, yt = x - np.average(x, weights=w), y - np.average(y, weights=w)
         p = 2
     D = np.sum(w * xt * xt)
+    if county_fe and (n - p < 1 or not D > 1e-12 * max(np.sum(w * (x - np.average(x, weights=w)) ** 2), 1e-300)):
+        return {"n": n, "counties": G, **NA_FIT}
     b = np.sum(w * xt * yt) / D
     e = yt - b * xt
     ssr = np.sum(w * e * e)
@@ -254,13 +288,25 @@ def inv_sqrt_psd(A, tol=1e-10):
     return (vecs * inv) @ vecs.T
 
 
-def cr2_inference(d, level=0.95):
+def cr2_inference(d, level=0.95, county_fe=False):
     """CR2 (Bell-McCaffrey) variance V = sum_g (p_g' e_g)^2, p_g = A_g X_g M c, A_g = (I - X_g M X_g')^(-1/2);
-    Satterthwaite df = (tr Q)^2 / ||Q||_F^2 with Q_gh = 1[g=h] p_g'p_g - r_g' M r_h, r_g = X_g' p_g."""
+    Satterthwaite df = (tr Q)^2 / ||Q||_F^2 with Q_gh = 1[g=h] p_g'p_g - r_g' M r_h, r_g = X_g' p_g. With county_fe the
+    county dummies join X; nested in the clusters they make I - X_g M X_g' singular, and A_g is the symmetric square
+    root of its Moore-Penrose inverse (Pustejovsky and Tipton 2018)."""
+    na = {"se": np.nan, "df": np.nan, "p": np.nan, "ci_l": np.nan, "ci_u": np.nan}
     if d["geography"].nunique() < MIN_CLUSTERS:     # two clusters + year effects: variance is identically 0
-        return {"se": np.nan, "df": np.nan, "p": np.nan, "ci_l": np.nan, "ci_u": np.nan}
-    sw = np.sqrt(d["w"].to_numpy(float))
+        return na
+    w = d["w"].to_numpy(float)
+    sw = np.sqrt(w)
+    if county_fe:
+        x = d["x"].to_numpy(float)
+        xt = absorb(d, True)(x)
+        if not np.sum(w * xt * xt) > 1e-12 * max(np.sum(w * (x - np.average(x, weights=w)) ** 2), 1e-300):
+            return na
     dummies = pd.get_dummies(pd.Categorical(d["year"]), drop_first=True).to_numpy(dtype=float)
+    if county_fe:
+        dummies = np.column_stack([dummies, pd.get_dummies(pd.Categorical(d["geography"]),
+                                                           drop_first=True).to_numpy(dtype=float)])
     X = np.column_stack([d["x"].to_numpy(float), np.ones(len(d)), dummies]) * sw[:, None]
     y = d["y"].to_numpy(float) * sw
     M = np.linalg.pinv(X.T @ X)
@@ -283,19 +329,22 @@ def cr2_inference(d, level=0.95):
     Q[np.diag_indices(G)] += np.array([pg @ pg for pg in P])
     df = np.trace(Q) ** 2 / np.sum(Q * Q)
     se = np.sqrt(V)
+    if county_fe and not (se > 0 and np.isfinite(df)):
+        return na
     crit = stats.t.ppf(0.5 + level / 2, df)
     return {"se": se, "df": df, "p": 2 * stats.t.sf(abs(beta[0] / se), df), "ci_l": beta[0] - crit * se,
             "ci_u": beta[0] + crit * se}
 
 
-def wcb_setup(d):
+def wcb_setup(d, county_fe=False):
     """Closed form of the restricted wild cluster bootstrap-t: with u_r = y~ - b0 x~ and Webb weights v_g,
-    b* - b0 = sum_g v_g a_g / D, a_g = sum_{i in g} w x~ demean(u_r 1[cluster g]); scores need A = A_y - b0 A_x."""
+    b* - b0 = sum_g v_g a_g / D, a_g = sum_{i in g} w x~ M(u_r 1[cluster g]); scores need A = A_y - b0 A_x. M is the
+    model's residual maker (year demeaning, or the two-way residual maker with county_fe)."""
     w = d["w"].to_numpy(float)
     cl = pd.factorize(d["geography"])[0]
     G = cl.max() + 1
-    yr = d["year"].to_numpy()
-    x_t, y_t = demean(d["x"].to_numpy(float), yr, w), demean(d["y"].to_numpy(float), yr, w)
+    resid = absorb(d, county_fe)
+    x_t, y_t = resid(d["x"].to_numpy(float)), resid(d["y"].to_numpy(float))
     D = np.sum(w * x_t * x_t)
     b = np.sum(w * x_t * y_t) / D
     scores = np.bincount(cl, weights=w * x_t * (y_t - b * x_t), minlength=G)
@@ -304,7 +353,7 @@ def wcb_setup(d):
         U = np.zeros((len(z), G))
         U[np.arange(len(z)), cl] = z
         A = np.zeros((G, G))
-        np.add.at(A, cl, (w * x_t)[:, None] * demean(U, yr, w))
+        np.add.at(A, cl, (w * x_t)[:, None] * resid(U))
         return A
 
     return {"G": G, "D": D, "b": b, "A_y": a_matrix(y_t), "A_x": a_matrix(x_t),
@@ -343,7 +392,7 @@ def wcb_bound(st, V, direction):
         return outer
 
 
-def wcb_inference(d, B, rng):
+def wcb_inference(d, B, rng, county_fe=False):
     na = {"p": np.nan, "ci_l": np.nan, "ci_u": np.nan, "se_cluster": np.nan, "draws": np.nan}
     G = d["geography"].nunique()
     if G < 2:
@@ -351,7 +400,11 @@ def wcb_inference(d, B, rng):
     if G < MIN_CLUSTERS:                     # undefined; the draws are still taken so the random stream matches
         rng.choice(WEBB, size=(B, G))
         return na
-    st = wcb_setup(d)
+    st = wcb_setup(d, county_fe)
+    x, w = d["x"].to_numpy(float), d["w"].to_numpy(float)
+    if county_fe and not st["D"] > 1e-12 * max(np.sum(w * (x - np.average(x, weights=w)) ** 2), 1e-300):
+        rng.choice(WEBB, size=(B, st["G"]))            # no within variation; draws kept for the stream
+        return na
     V = rng.choice(WEBB, size=(B, st["G"]))
     return {"p": wcb_p(st, 0.0, V), "ci_l": wcb_bound(st, V, -1), "ci_u": wcb_bound(st, V, 1),
             "se_cluster": st["se0"], "draws": B}
@@ -398,6 +451,24 @@ def regressions(wide, P):
         cr2.append({**key, **o, **cr2_inference(d), "method": "CR2"})
         wcb.append({**key, **o, **wcb_inference(d, CONFIG["wcb_draws"], rng), "method": "WCB"})
     return pd.DataFrame(cr2), pd.DataFrame(wcb), samples
+
+
+def twfe_regressions(wide, P, samples, method):
+    """The same designs with county and year fixed effects (D-60), with the run's inference method; the bootstrap
+    draws come from their own stream (seed + 2), so the year-effects results above are unchanged."""
+    rng = np.random.default_rng(CONFIG["seed"] + 2)
+    rows = []
+    for (sample, last), hiv, sti, r in itertools.product(samples.items(), HIV, STIS, REGIONS):
+        d = get_panel(wide, r, hiv, sti, last, P)
+        if len(d) < 3:
+            continue
+        key = {"sample": sample, "hiv": hiv, "sti": sti, "region": r}
+        o = ols_summary(d, county_fe=True)
+        if method == "WCB":
+            rows.append({**key, **o, **wcb_inference(d, CONFIG["wcb_draws"], rng, county_fe=True), "method": "WCB"})
+        else:
+            rows.append({**key, **o, **cr2_inference(d, county_fe=True), "method": "CR2"})
+    return pd.DataFrame(rows)
 
 
 def run_placebo(wide, P):
@@ -620,13 +691,27 @@ def pool_robustness(R):
     return pd.DataFrame(rows)
 
 
+def pool_fits(F, M):
+    """Rubin's rules per design: slope, CR2 SE, Barnard-Rubin df, interval and p; R^2 averaged."""
+    rows = []
+    for k, g in F.groupby(["sample", "hiv", "sti", "region"], sort=False):
+        r = rubin(g["slope"], g["se"] ** 2, g["df"].iat[0])
+        ols = rubin(g["slope"], g["se_ols"] ** 2, max(g["n"].iat[0] - 2, 1))
+        rows.append({"sample": k[0], "hiv": k[1], "sti": k[2], "region": k[3], "n": int(g["n"].iat[0]),
+                     "counties": int(g["counties"].iat[0]), "slope": r["est"], "r2_partial": g["r2_partial"].mean(),
+                     "r2_full": g["r2_full"].mean(), "se_ols": ols["se"], "p_ols": ols["p"], "se": r["se"],
+                     "df": r["df"], "p": r["p"], "ci_l": r["ci_l"], "ci_u": r["ci_u"], "method": "CR2",
+                     "mi_lambda": r["lambda"], "mi_mc_se": r["mc_se"], "mi_imputations": M})
+    return pd.DataFrame(rows)
+
+
 def mi_analysis(rates, P, draws):
     """Every estimate on each completed panel; slopes and CR2 pooled by Rubin's rules, the rest averaged."""
     M = n_imputations(draws)
     end = 2024 if CONFIG["forecast_2024"] else 2023
     samples = {f"2008-{end}": end} if end == 2023 else {"2008-2024": 2024, "2008-2023": 2023}
     main_sample = next(iter(samples))
-    fits, robs, xs, stack, hiv_series, county_hiv = [], [], [], [], [], []
+    fits, fits_fe, robs, xs, stack, hiv_series, county_hiv = [], [], [], [], [], [], []
     ci_m = None
     for m in range(M):
         ci_m = county_index(complete(rates, draws, m), P)
@@ -637,6 +722,8 @@ def mi_analysis(rates, P, draws):
                 continue
             fits.append({"m": m, "sample": sample, "hiv": hiv, "sti": sti, "region": r, **ols_summary(d),
                          **cr2_inference(d)})
+            fits_fe.append({"m": m, "sample": sample, "hiv": hiv, "sti": sti, "region": r,
+                            **ols_summary(d, county_fe=True), **cr2_inference(d, county_fe=True)})
         robs.append(robust_parts(wide_m, P, samples[main_sample]).assign(m=m))
         xs.append(cross_section(wide_m, P).assign(m=m))
         stack.append(ci_m[["rate", "w", "w_state", "base", "base_state"]].to_numpy(float))
@@ -644,17 +731,8 @@ def mi_analysis(rates, P, draws):
             ["region", "disease", "year", "w_bar"]].assign(m=m))          # for the Index OLS models (section 4c)
         county_hiv.append(ci_m.loc[ci_m["disease"].isin(HIV) & ci_m["w"].notna(),
                                    ["fips", "disease", "year", "w"]].assign(m=m))   # for section 4d
-    F = pd.DataFrame(fits)
-    rows = []
-    for k, g in F.groupby(["sample", "hiv", "sti", "region"], sort=False):
-        r = rubin(g["slope"], g["se"] ** 2, g["df"].iat[0])
-        ols = rubin(g["slope"], g["se_ols"] ** 2, max(g["n"].iat[0] - 2, 1))
-        rows.append({"sample": k[0], "hiv": k[1], "sti": k[2], "region": k[3], "n": int(g["n"].iat[0]),
-                     "counties": int(g["counties"].iat[0]), "slope": r["est"], "r2_partial": g["r2_partial"].mean(),
-                     "r2_full": g["r2_full"].mean(), "se_ols": ols["se"], "p_ols": ols["p"], "se": r["se"],
-                     "df": r["df"], "p": r["p"], "ci_l": r["ci_l"], "ci_u": r["ci_u"], "method": "CR2",
-                     "mi_lambda": r["lambda"], "mi_mc_se": r["mc_se"], "mi_imputations": M})
-    res = pd.DataFrame(rows)
+    res = pool_fits(pd.DataFrame(fits), M)
+    res_fe = pool_fits(pd.DataFrame(fits_fe), M)
     ci = ci_m.copy()
     ci[["rate", "w", "w_state", "base", "base_state"]] = np.nanmean(np.stack(stack), axis=0)
     ri = region_index(ci, P)
@@ -667,7 +745,7 @@ def mi_analysis(rates, P, draws):
              .agg(counties=("counties", "first"), slope=("slope", "mean"), r=("r", "mean"),
                   sti_estimated=("sti_estimated", "first")).reset_index()) if len(X) else X
     return (ci, ri, index_wide(ci), res, samples, pool_robustness(pd.concat(robs, ignore_index=True)), cross,
-            pd.concat(hiv_series, ignore_index=True), pd.concat(county_hiv, ignore_index=True))
+            pd.concat(hiv_series, ignore_index=True), pd.concat(county_hiv, ignore_index=True), res_fe)
 
 
 def index_performance_mi(rates, P_all, draws):
@@ -1090,6 +1168,8 @@ def table2(res, main_sample):
         return pd.DataFrame()
 
     def cell(r):
+        if pd.isna(r.slope):
+            return "no estimate"
         if pd.isna(r.ci_l):
             return f"{r.slope:.2f} (no CI)"
         lo = "-inf" if np.isinf(r.ci_l) else f"{r.ci_l:.2f}"
@@ -1275,7 +1355,7 @@ def main():
     draws = None
     if CONFIG["mode"] == "impute" and (HERE / "imputations.csv").exists():
         draws = pd.read_csv(HERE / "imputations.csv", dtype={"fips": str})
-        ci, ri, wide, res_cr2, samples, rob, cross, hiv_m, county_hiv = mi_analysis(rates, P, draws)
+        ci, ri, wide, res_cr2, samples, rob, cross, hiv_m, county_hiv, res_twfe = mi_analysis(rates, P, draws)
         res_wcb = res_cr2.iloc[0:0]
         main_sample = next(iter(samples))
         method = "CR2"
@@ -1298,6 +1378,8 @@ def main():
         method = "CR2" if mad_cr2 <= mad_wcb else "WCB"
         print(f"Placebo test: mean |rejection - 5%| CR2 {mad_cr2:.3f}, WCB {mad_wcb:.3f} -> {method}")
     res = res_cr2 if method == "CR2" else res_wcb
+    if draws is None:
+        res_twfe = twfe_regressions(wide, P, samples, method)       # county and year fixed effects (D-60)
 
     ci.drop(columns=["pw"]).to_csv(OUT_DIR / "county_index.csv", index=False)
     ri.to_csv(OUT_DIR / "region_index.csv", index=False)
@@ -1306,6 +1388,8 @@ def main():
     res_wcb.to_csv(OUT_DIR / "results_wcb.csv", index=False)
     table1(ri).to_csv(OUT_DIR / "table1_base_rates.csv", index=False)
     table2(res, main_sample).to_csv(OUT_DIR / "table2_regressions.csv", index=False)
+    res_twfe.to_csv(OUT_DIR / "results_twfe.csv", index=False)
+    table2(res_twfe, main_sample).to_csv(OUT_DIR / "table2_twfe.csv", index=False)
     table3(ri).to_csv(OUT_DIR / "table3_statewide_index.csv", index=False)
     rob.to_csv(OUT_DIR / "robustness.csv", index=False)
     cross.to_csv(OUT_DIR / "cross_section.csv", index=False)

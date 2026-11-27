@@ -633,3 +633,164 @@ it is compatible with excluding suppressed regions. Just a message bubble").**
   unchanged by it.
 - **Tests:** tests/test_inference_default.py (default in all three places, spellings, refusal, the checked button and
   the bubble's condition and text).
+
+**D-56 (2026-11-26) The release number is shown; the hash keeps a frozen version stamp (Seth: "The app version has
+not recently been updated. Check and update the app version number as necessary."; of three options he chose "Show
+1.5.4, keep hashes").**
+- **Found:** three numbers for one app. `pyproject.toml` (and uv.lock's root entry) said 1.2.5, unchanged since the
+  first commit; `config.APP_VERSION` said 1.4.0, left there since D-50 because it entered every configuration hash;
+  PROGRESS.md had releases up to v1.5.4. The frozen label misdescribed the code: 3a9da21e9bdf, which STI_Index_v3.1
+  cites as "stif-app 1.4.0", was built 2026-11-25 with the Index OLS and pooled OLS sections, i.e. on v1.5.3 code.
+- **Change:** `config.APP_VERSION` = "1.5.4" is the release, shown on screen (the "stif-app 1.5.4 · local use only"
+  caption) and written into the PDF metadata (Creator), the Report Assets `report.qmd`, the code bundles (header,
+  `config.json`) and every record's `app_version`. New `config.HASH_VERSION` = "1.4.0", frozen: `reports.record_hash`
+  hashes a record with `app_version` replaced by `hash_version`. Records now carry `hash_version`, which is in
+  `NOT_HASHED`, so it adds nothing to the hash. `pyproject.toml` and uv.lock's `stif-app` entry go to 1.5.4
+  (`uv lock --check` passes; nothing to re-resolve).
+- **Why not put the release into the hash:** every release would move every hash, starting the night before the draft
+  that cites 3a9da21e9bdf, and the pressure to keep hashes would freeze the number again, as it did after D-50. Since
+  D-50 the working rule has been that a code change which alters an existing configuration's numbers adds a hashed
+  record key (D-52 to D-54 test that old hashes are unchanged; D-55 changed the recorded default). So the hash
+  identifies configuration plus data, as docs/DATA_DICTIONARY.md already said, and `app_version` says which release
+  built a report.
+- **Cost, stated:** the hash does not catch a code change that alters numbers without a new record key. That was
+  already so from D-50 to D-55 (the 1.4.0 stamp covered v1.4.0 to v1.5.4). The rule stands: such a change needs a
+  hashed key, or a deliberate `HASH_VERSION` bump, which retires every hash at once.
+- **Old records:** a record without `hash_version` is hashed with its own `app_version`, so every archived record in
+  reports/ still verifies (`record_hash(rec) == rec["config_hash"]`; 10 of 10 on 2026-11-26, 6b3303d839c8 at 1.2.2
+  and 3a9da21e9bdf at 1.4.0 included). A 1.5.4 report of 3a9da21e9bdf's configuration on the same data files gets
+  3a9da21e9bdf (tested).
+- **From now on:** each PROGRESS.md `## vX.Y.Z` release bumps `APP_VERSION`, `pyproject.toml` and uv.lock's
+  `stif-app` entry together; tests/test_version_and_hash.py fails when they disagree.
+- **Reproduction (rule 8):** no analysis changed, so no template change; the bundles' `config.json` shows the release.
+- **Tests:** tests/test_version_and_hash.py (4): one release number everywhere; a release does not move a hash, the
+  stamp does; every archived record verifies; the cited configuration rehashes to itself under 1.5.4.
+- The run cache proposed in open question 16 (PROGRESS.md) would now be D-57.
+
+**D-57 (2026-11-27) The report's index maps show the base year: HIV in one figure, the STIs in the next (Seth: "The
+figure 11 that generates in the PDF currently shows 2024 prevalence, gonorrhea, and 2010 syphilis. Change it: This
+should show BASE YEAR HIV prevalence, HIV diagnoses, and a newly defined figure 12 should show BASE YEAR gonorrhea,
+chlamydia, syphilis.").**
+- **Was:** the STI Index report's `map` section drew one figure whose three panels came from three years: HIV
+  prevalence 2024, gonorrhea 2023 and syphilis in the base year.
+- **Now:** two figures, every panel in `cfg.base_year`: (1) HIV prevalence and HIV diagnoses; (2) gonorrhea, chlamydia
+  and P&S syphilis, in that order. Panel titles read "<measure>, <year> (base year)"; the captions name the base year.
+  The colour rule is unchanged (`pdf_figures.index_map`: region hue, shade from the region's lowest index to its 95th
+  percentile over 2008-2024). The base year is limited to 2008-2023 (the tab's input), so no panel is a 2024 forecast.
+- **In-figure note:** "Suppressed HIV county-years show their mean imputed index" now appears only when an HIV panel is
+  drawn; STI cells are never imputed (D-04), so the STI figure says "Grey: no published value" in every mode.
+- **Numbering:** `map` is the last figure section and the appendix holds tables only, so the new figure follows the
+  HIV map and no later figure is renumbered. In a default report with ML forecasts and imputation these are Figures 11
+  and 12; with fewer sections or the OLS forecast path the numbers are lower (CA, base 2010, exclude, OLS: 7 and 8).
+- **Section label:** "Index maps, base year (HIV; STIs)". The key stays `map`, so `--sections map` and saved choices
+  still work.
+- **Hash:** unchanged. Sections are presentation (D-46) and no number changes. Release v1.5.5 (D-56 rule), so a PDF's
+  `app_version` tells which map it carries: 1.5.4 and earlier the mixed-year map, 1.5.5 the two base-year maps.
+- **Not changed:** the app's Levels & map tab (measure and year are chosen there); the reproduction templates, which do
+  not draw the index map (rule 8: no analysis changed).
+- **Tests:** tests/test_assets_and_figures.py::test_report_maps_are_the_base_year_hiv_then_the_stis (panels, years,
+  titles, captions, the two maps are the last figures and consecutive).
+- The run cache proposed in open question 16 (PROGRESS.md) would now be D-61 (D-58 to D-60 below).
+
+**D-58 (2026-11-27) Restore a run from its configuration hash (Seth: "Insert a text field, bottom-left, that will
+accept the configuration hash of a previous run and automatically fill in the specifications of that previous run
+(state and all particulars) so that it can be run immediately.").**
+- **Where:** the last block of the app's left sidebar, pinned to its bottom: a text field, a **Fill in settings**
+  button and a status line. A full 12-character hash typed or pasted (alone or inside a footer line or file name) fills
+  in at once; the button re-applies it.
+- **Lookup (`stif/restore.py`, read only):** every archived record with that hash in reports/: the JSON beside each
+  PDF, report_log.jsonl, and `config.json` / `record.json` inside the code and Report Assets bundles; the newest is
+  used. A record that no longer hashes to its own `config_hash` (edited by hand) is refused, so the field never fills
+  in settings the hash does not stand for.
+- **What is filled in:** the state and suppression mode (sidebar), then every hashed setting the record holds. STI
+  Index records (sti_index, sti_index_ols, sti_index_pooled_ols): regions and names, base year, weighting switch,
+  population source and year, 2024 STI forecast switch and method, inference, bootstrap draws, placebo shuffles,
+  predictive-check years; and the unhashed report choices: sections and the appendix box. Index OLS: years, ad hoc STIs,
+  intercept, supplemental equations, prevalence lag (the report's boxes follow). Pooled OLS: the county-scatter slider.
+  Forecast records (ml_forecast): target, models, covariates, interactions, neighbour terms and weights (k, band),
+  cross-state neighbours, training pool, selected counties, comparison county, data-through year, sections, appendix,
+  and the Index tab's regions, base year and weighting, which that record also carries and hashes. Records before
+  D-45 name no 2024 forecast method; their values came from the pooled OLS, so that is set.
+- **Nothing is computed:** the app opens the run's tab and says which button to press (CLAUDE.md rule 5: long fits stay
+  user-started ExtendedTasks).
+- **Hash check:** after the first STI Index run since the restore, the status line rebuilds the record a report of
+  that run would carry (same report type, same Index OLS and pooled OLS blocks) and says either "The run reproduces
+  configuration X" or the new hash and the recorded fields that differ (`restore.differences`, one level into nested
+  blocks). Forecast runs get no check in the sidebar; their report's hash is shown when the PDF is built.
+- **Said, not hidden (notes under the field):** a hash stamp other than 1.4.0 (records before D-56's frozen stamp, i.e.
+  stif-app before 1.4.0: the settings come back, the hash cannot); data files changed since the record; a setting the
+  controls cannot change (imputations, the placebo's bootstrap draws, a draw count not on the menu, the forecaster's
+  lag orders); a forecast record without Index regions clears that state's regions to match.
+- **Why the state switch needs care:** switching state lays the starting assignment on a state not seen in the session
+  (`_init_state`) and re-derives the population years, covariate choices, data-through range and comparison county.
+  The restore stores the record's regions, names and basket for its state before the state input changes, and hands
+  the re-derived controls their values through one-shot pending values used when the state, source or target arrives.
+- **Hash unchanged:** records gain nothing; no existing hash moves. Release v1.5.6 (D-56 rule).
+- **Reproduction (rule 8):** no analysis changed, so no template change.
+- **Tests:** tests/test_restore.py (23): hash parsing; lookup in each archive form; edited and missing records refused;
+  `differences`; an NH run with every index setting off its default goes record -> settings -> the identical
+  IndexConfig, OLSConfig and PooledConfig and the same hash, for all three index report types; placebo settings and the
+  notes; a forecast record gives back the identical Spec, models, pool, basket, county and year; the cited
+  3a9da21e9bdf and the pre-stamp 6b3303d839c8 read back; the field is the sidebar's last block. Driven end to end in a
+  headless copy of the app in the Mac's VM (a websocket client standing in for the browser): restores that switch
+  state, population source and forecast target leave every control at the record's value; the NH run after the
+  restore reproduces its hash; a changed predictive-check window is reported as `evaluation_period.predictive_check_years`.
+
+**D-59 (2026-11-27) Data files are fingerprinted by content in every new hash (Seth: "Fingerprint all hashes moving
+forward by content."; open question 23).**
+- **Was:** `data.data_versions()` stamped each data file with its modification time in the computer's local time
+  zone, and the stamps were hashed. Found while testing D-58: in the VM (UTC) and under Eastern time the same files
+  gave other stamps, so a different time zone, a copy or a byte-identical rebuild changed every hash.
+- **Now:** `"sha256:<64 hex>"`, the SHA-256 of each data file's bytes (or `"missing"`), computed on every record (the
+  nine files are about 4 MB: 3.5 ms). Not cached: a cache keyed on size and modification time returned a stale
+  fingerprint in a test when a file was rewritten within the file system's time resolution.
+- **Hash stamp:** `config.HASH_VERSION` 1.4.0 -> 1.6.0, the deliberate retirement D-56 allows, together with D-60.
+  Every hash cited so far (3a9da21e9bdf in STI_Index_v3.1 included) still verifies against its archived record under
+  its own stamp and data stamps; a new run of the same settings gets a new hash. From now on the same settings on the
+  same bytes give the same hash on any computer, in any time zone, whenever the files were written.
+- **Restore (D-58):** a record since D-59 is compared with the files by content, an older one by modification time
+  (all it has), and the note says so. After a run, a record whose settings all match but whose hash differs only by
+  what D-59/D-60 changed (`data_versions`, the stamp, `model_specifications.regression_twfe`), on unchanged data files,
+  gets "Every setting of X is reproduced" with the new hash, instead of a list of differences.
+- **PDF:** the record table is titled "Data files (SHA-256 of contents; before D-59, modification time)".
+- **Not changed:** the reproduction bundles already check the parquet files by md5 against the report's own copy.
+- **Tests:** tests/test_version_and_hash.py (fingerprint = SHA-256 of the bytes, unchanged by a new mtime, changed by
+  one byte; the cited record still verifies and the new stamp retires its hash); tests/test_restore.py (a pre-D-59
+  record of the same settings gets the "settings" verdict; a changed setting or changed data does not).
+
+**D-60 (2026-11-27) Two-way fixed effects (county and year) are a default output of the index regressions (Seth:
+"Incorporate two-way fixed effects into the results as a default-output for the index regressions.").**
+- **Reading taken:** reported with every run, beside the paper's year-effects model, which stays the main
+  specification (Table 2, the coefficient figure, the summary counts). Making it the primary model is a separate
+  question (open question 24).
+- **Model:** w_HIV(i,t,R) = c(i,R) + a(t,R) + b(R) w_STI(i,t,R) + e, for the same 24 designs and both samples,
+  same weights, clusters and inference method as the run (CR2; WCB when that is the method or the placebo test chose
+  it; under imputation CR2 pooled by Rubin's rules). Results in `res["results_twfe"]` (same columns as `results`).
+- **Estimator (`stif/inference.py`):** `twoway_resid`, the exact weighted residual maker of county and year dummies
+  for unbalanced panels (county demeaning, then the fit on the county-demeaned year dummies; FWL on the partition);
+  `ols_summary`, `cr2_inference`, `wcb_setup`, `wcb_inference` take `county_fe`. CR2 puts the county dummies in X;
+  nested in the clusters they make I - X_g M X_g' singular, and A_g is the symmetric square root of its Moore-Penrose
+  inverse (Pustejovsky and Tipton 2018). The bootstrap's closed form holds with the two-way residual maker in place
+  of year demeaning (with county effects the re-absorption of v * u_r matters; A carries it). The two-way draws use
+  their own stream (SEED + 2), so every year-effects bootstrap result is unchanged (tested).
+- **No estimate when:** the two-way model is saturated (n - G - T < 1), or the STI index does not vary within
+  counties; fewer than 3 counties gives no interval (D-31). The year-effects model is untouched by these guards.
+- **Checked against R:** CR2 SE, Satterthwaite df and p equal clubSandwich's coef_test on lm(y ~ x + factor(year) +
+  factor(county)) to 4e-11 (relative) on eight California designs, unweighted and weighted. With population weights
+  the match is with `vcovCR(fit, cluster, type = "CR2", target = 1/w, inverse_var = FALSE)`, the convention the
+  year-effects model already follows (checked the same day: clubSandwich's default treats lm weights differently, so
+  its default CR2 differs from the app's for weighted runs, for both models). The R reproduction script's two-way table
+  agrees with the app to 2e-13 (NH, CR2), the Python script exactly (CR2, WCB and imputation).
+- **Where it shows:** STI Index > Regressions, a table "Two-way fixed effects: county and year" under the method note,
+  with a one-line comparison (signs kept, median slope ratio, intervals excluding zero); the PDF's Regressions section,
+  subsection, equation, table (and its numeric CSV in Report Assets) and comparison sentence; one Summary bullet;
+  Methods M6 (derivations: FWL on the partition, identification, CR2 with nested effects, the bootstrap); every index
+  record's `model_specifications.regression_twfe` (hashed, with D-59's stamp); both reproduction scripts
+  (`results_twfe.csv`, `table2_twfe.csv`). The robustness table keeps its "County FE" column (county effects instead
+  of year effects).
+- **Cost:** CR2 two-way per design is one pseudo-inverse of the dummy design (K = G + T); the WCB two-way setup
+  residualises a G-column matrix. Under imputation it runs on every completed panel.
+- **Tests:** tests/test_signs_and_invariants.py (+6: residual maker = dummy regression residual; slope, classical SE,
+  CR2 SE and df = the explicit dummy design; bootstrap closed form = brute force with re-absorption; no within
+  variation and saturation give no estimate, the year-effects model untouched); tests/test_codegen.py (two-way table:
+  Python exact under CR2, WCB and imputation; R to 1e-8; the year-effects WCB stream unchanged).

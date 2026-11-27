@@ -5,7 +5,7 @@ One Shiny for Python app that combines three earlier projects:
 | Tab | What it does | Came from |
 |---|---|---|
 | **Forecasts** | One-year-ahead county forecasts of HIV diagnoses, chlamydia, gonorrhea or syphilis with Ridge, LASSO and elastic net; chosen STI covariates, STI interactions, neighbouring-county (space-time lag) covariates, three neighbour definitions, three training pools; rolling-origin back-test, intervals, model comparison, Moran's I and LISA, a specification comparison, and a PDF report with selectable sections | HW5 `cs715-db-shiny.py` (generalised) |
-| **STI Index** | Four hand-painted regions for any state (any counties, all allowed), base year (default 2019), population-weighting toggle (source and base year from the population parquet); **first** the 2024 STI values are forecast region by region (Ridge, LASSO, elastic net; the back-test winner per region and STI, shown on screen with its 95% bands; the paper's pooled OLS is a setting); then the 24 HIV-on-STI regressions with CR2 (default, D-55) / WCB / placebo-chosen inference, robustness, the index-performance check, a county scatter with a year slider and, under it, pooled OLS by region (county-years pooled over the slider's years, one STI at a time, the region's intercept, CR2 by county; tables exportable as Markdown / LaTeX / PNG), **Index OLS** (on demand: each region's HIV index on regional STI indexes, one observation per year; primary own-index models (optionally with the region's HIV prevalence index in t−1 in the diagnoses model), ad hoc cross-region tests, AR(1) supplemental equations; stacked region figures, tables exportable as Markdown / LaTeX / PNG or copied, and a report of its own), and the PDF workup, whole or section by section (a la carte) | Paper STI Index v2 (R), generalised |
+| **STI Index** | Four hand-painted regions for any state (any counties, all allowed), base year (default 2019), population-weighting toggle (source and base year from the population parquet); **first** the 2024 STI values are forecast region by region (Ridge, LASSO, elastic net; the back-test winner per region and STI, shown on screen with its 95% bands; the paper's pooled OLS is a setting); then the 24 HIV-on-STI regressions with CR2 (default, D-55) / WCB / placebo-chosen inference, each also with county and year fixed effects (two-way, reported by default beside the year-effects model, D-60), robustness, the index-performance check, a county scatter with a year slider and, under it, pooled OLS by region (county-years pooled over the slider's years, one STI at a time, the region's intercept, CR2 by county; tables exportable as Markdown / LaTeX / PNG), **Index OLS** (on demand: each region's HIV index on regional STI indexes, one observation per year; primary own-index models (optionally with the region's HIV prevalence index in t−1 in the diagnoses model), ad hoc cross-region tests, AR(1) supplemental equations; stacked region figures, tables exportable as Markdown / LaTeX / PNG or copied, and a report of its own), and the PDF workup, whole or section by section (a la carte) | Paper STI Index v2 (R), generalised |
 | **Population Dashboard** | State and county population for every year in the population parquet, EHE county typology, PS21-2102 CBOs, county table with CSV download, and Moran's I (global by year and LISA) for the whole state or within the regions of an imported STI Index run | ehe-dashboard-shiny |
 | **Data & suppression** | Observation status as a unit-level variable (positive / zero / suppressed / not available), transitions, county profiles, and what the suppression toggle changes (default: multiple imputation in the STI Index, D-44) | TDA-EHE convention (style only) |
 | **Methods** | Models, assumptions, weightings and formulas (the same text as every PDF appendix) | |
@@ -54,7 +54,25 @@ uv run python scripts/make_report.py forecast --state CA --interactions own_x_co
 ```
 
 Every PDF (from the app or the script) is archived in `reports/` with a JSON record of its configuration and a line in
-`reports/report_log.jsonl`; the configuration hash is printed in each page footer and in the PDF metadata.
+`reports/report_log.jsonl`; the configuration hash is printed in each page footer and in the PDF metadata. Since
+v1.6.0 (D-59) the hash fingerprints every data file by its content (SHA-256 of the bytes), so the same settings on the
+same files give the same hash on any computer and in any time zone; hashes cited before v1.6.0 still identify their
+archived reports, but a new run of those settings gets a new hash (the restore field says when every setting matches).
+
+### Restore a run from its configuration hash
+
+At the bottom of the left sidebar, paste a configuration hash (from a PDF footer, a file name in `reports/` or the
+Report log; surrounding text is fine) into **Restore a run from its configuration hash**. A full hash fills in at once;
+**Fill in settings** applies it again. The app finds the newest archived record with that hash (the JSON beside each
+PDF, `report_log.jsonl`, or the record inside a code or Report Assets bundle), sets the state and suppression mode,
+and fills in every control of the run: regions and their names, base year, weighting (source and year), 2024 STI
+forecasts, inference and draws, the predictive-check years, report sections and appendix, Index OLS and pooled OLS
+settings; for a forecast record the target, models, covariates, interactions, neighbours, training pool, selected
+counties, comparison county and data-through year, plus the Index tab's regions and weighting the record carries. It
+then opens the run's tab; nothing is computed until you press **Compute index** (or **Run forecasts**). After the next
+STI Index run the field says whether the run reproduces the hash, and if not, which recorded fields differ. A record
+from before stif-app 1.4.0, data files changed since, or a setting the controls cannot change (the number of
+imputations, the placebo's bootstrap draws) is listed under the field.
 
 ### Report Assets: rebuild a report by hand in Quarto
 
