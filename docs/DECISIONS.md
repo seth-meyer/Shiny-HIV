@@ -690,7 +690,7 @@ chlamydia, syphilis.").**
   not draw the index map (rule 8: no analysis changed).
 - **Tests:** tests/test_assets_and_figures.py::test_report_maps_are_the_base_year_hiv_then_the_stis (panels, years,
   titles, captions, the two maps are the last figures and consecutive).
-- The run cache proposed in open question 16 (PROGRESS.md) would now be D-61 (D-58 to D-60 below).
+- The run cache proposed in open question 16 (PROGRESS.md) would now be D-62 (D-58 to D-61 below).
 
 **D-58 (2026-11-27) Restore a run from its configuration hash (Seth: "Insert a text field, bottom-left, that will
 accept the configuration hash of a previous run and automatically fill in the specifications of that previous run
@@ -794,3 +794,12 @@ forward by content."; open question 23).**
   CR2 SE and df = the explicit dummy design; bootstrap closed form = brute force with re-absorption; no within
   variation and saturation give no estimate, the year-effects model untouched); tests/test_codegen.py (two-way table:
   Python exact under CR2, WCB and imputation; R to 1e-8; the year-effects WCB stream unchanged).
+
+**D-61 (2026-11-28) The code is MIT-licensed (Seth: "Add the MIT license to my stif-app.py project, add commit and
+push.").**
+- `LICENSE` at the root (MIT, Copyright (c) 2026 Seth Meyer); `pyproject.toml` declares `license = "MIT"` and
+  `license-files = ["LICENSE"]` (PEP 639); README section "License".
+- **Scope:** the tracked code and docs. Not `data/` (git-ignored; `data/ehe/` stays local use only under rule 3 whatever
+  the licence says), not the source folders, and not `www/topojson/usa_110m.json`, third-party map data under its own
+  terms.
+- **Not changed:** no analysis, record, hash or version (still 1.6.0); `uv lock --check` passes.

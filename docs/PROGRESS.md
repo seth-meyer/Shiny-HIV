@@ -308,6 +308,11 @@
   with `vcovCR(fit, cluster, type = "CR2", target = 1/w, inverse_var = FALSE)`; clubSandwich's default on
   `lm(..., weights = w)` gives other SEs and df. Recorded in D-60, Methods M6 and the R script's comment.
 
+- 2026-11-28: MIT licence (D-61): `LICENSE`, `pyproject.toml` licence fields, README "License". Committed on `main` from
+  the Mac's VM as Seth (one commit, these five files only) and pushed to origin. Checks in the VM on a copy in /tmp
+  (Linux venv /tmp/stif/venv): `uv lock --check` passes; tests/test_version_and_hash.py passes. Full suite not run (no
+  code changed).
+
 **Next action:** on the Mac, `uv run pytest` (the R tests now include the two-way table; the browser test), then
 `uv run shiny run stif-app.py --launch-browser`: caption "stif-app 1.6.0"; California, paper regions, base 2010,
 Compute index; Regressions shows "Two-way fixed effects: county and year" under Table 2's note; build the PDF and
@@ -349,7 +354,7 @@ instead, those are what moved since 2026-11-25).
 14. (2026-11-24, D-50) Point diameter is strictly proportional to region population, so small regions are dots
     (CA R1 vs R3). Keep, or scale area (sqrt) with a floor?
 15. (2026-11-24, D-50) The R template's Index OLS, like the rest of it, has no imputation path (open question 4).
-16. (2026-11-24) Run cache (would be D-61, amending D-38; D-52 to D-60 were taken since): save every finished run (Forecasts, specification
+16. (2026-11-24) Run cache (would be D-62, amending D-38; D-52 to D-61 were taken since): save every finished run (Forecasts, specification
     comparison, STI Index, Index OLS, Moran's I) to a git-ignored `cache/` keyed by its full configuration, app version
     and data fingerprint; reuse it when the same configuration is computed again; restore a state's last run when
     switching back to it; restore the last workspace (state, mode, regions, settings, runs) in a new session, by
@@ -379,3 +384,8 @@ instead, those are what moved since 2026-11-25).
 25. (2026-11-27, D-59) STI_Index_v3.1 cites 3a9da21e9bdf. It still identifies its archived report, but a new build of
     that configuration now has a new hash (content fingerprints, two-way record line). Cite the new hash when the
     paper's numbers are regenerated, or keep citing the archived report?
+26. (2026-11-28, D-61) Licence scope. (a) If any part of HW5's `cs715-db-shiny.py` (the forecaster's origin) came from
+    course starter code, that part is not yours to release under MIT; was it all yours? (b) docs/SOURCES.md calls
+    `www/topojson/usa_110m.json` "us-atlas 110m", but its layers (coastlines, countries, lakes, land, ocean, rivers,
+    subunits) are those of Plotly's sane-topojson (MIT; built from public-domain Natural Earth data), not us-atlas
+    (ISC). Correct the SOURCES row and credit it in the README?

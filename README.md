@@ -178,3 +178,9 @@ Python ≥ 3.12 (pinned 3.13 in `.python-version`), with versions locked in `uv.
 MapLibre `choroplethmap` with the tile-free `white-bg` style), pandas, numpy, scipy, scikit-learn, pyarrow, matplotlib,
 reportlab, pillow. Build group: geopandas, pyogrio, shapely, openpyxl. Dev group: pytest, playwright, pyflakes.
 No R installation is needed; `docs/R_PYTHON_ROSETTA.md` maps each Python step to its R equivalent.
+
+## License
+
+The code is released under the [MIT License](LICENSE) (D-61). It covers what is tracked in this repository. It does
+not cover `data/` (git-ignored; `data/ehe/` is restricted-derived and stays local, see *Data handling rules*) or the
+third-party map file `www/topojson/usa_110m.json`, which keeps its own terms (`docs/SOURCES.md`).
