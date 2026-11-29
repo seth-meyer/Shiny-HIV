@@ -844,3 +844,14 @@ stif-app.py to shiny-hiv-app.py").**
 - **Folder:** `~/Workshop/Shiny Projects/Shiny HIV Econometrics` → `.../Shiny-HIV`.
 - **Data release:** republished as `shiny-hiv/v1.0.0` (same bytes as `stif/v1.0.0`, which was deleted: no deployed app
   read it); `config.DATA_RELEASE` is unchanged (`v1.0.0`), the dataset name in `data.STORE` is `shiny-hiv`.
+
+**D-64 (2026-11-29) Deployed to Posit Connect Cloud from the command line (Seth: "Install rsconnect-python and push it
+to posit by CLI").**
+- **Live:** https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/ (account `seth-meyer`, Free plan,
+  public), deployed with rsconnect-python 1.34.1 (`scripts/deploy_connect_cloud.sh`). Not linked to GitHub: a push does
+  not redeploy; running the script does, to the same content.
+- **Bundle:** code only (about 2 MB): `data/`, `reports/`, `tests/`, `resolved/` and build outputs excluded; variables
+  `DATA_MODE=remote`, `DATA_BASE_URL` (r2.dev for now), `SHINY_HIV_REPORT_ARCHIVE=off`. Python 3.13 from `.python-version`.
+- **Checked hosted:** footer `Shiny-HIV 1.6.0 · data release shiny-hiv v1.0.0`; 51 jurisdictions, California 58 counties;
+  the forecast tab opens on California's EHE counties (the EHE tables load from the release); two sessions at once;
+  republish keeps the URL; framing allowed. Before deploying, the committed code alone (no `data/`) ran in remote mode.

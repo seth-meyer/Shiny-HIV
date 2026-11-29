@@ -9,7 +9,7 @@ share the data-layer interface, not code (each has its own identical `data_acces
 | Piece | What | Where |
 |---|---|---|
 | Source code | this repository (primary, pushed from `~/Workshop/Shiny Projects/Shiny-HIV`) | https://github.com/seth-meyer/Shiny-HIV-Econometrics |
-| App hosting | Posit Connect Cloud, deployed from `main` | `https://<content-id>.share.connect.posit.cloud` (set at first deploy) |
+| App hosting | Posit Connect Cloud (account `seth-meyer`, Free), deployed with rsconnect-python: `scripts/deploy_connect_cloud.sh` | https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/ (content `01a2296c-ee52-0c0f-8c15-771fedda149a`) |
 | Data | immutable release `shiny-hiv/v1.0.0` in R2 bucket `research-data` (public, read-only) | dev URL `https://pub-d10927e51f394326bd9e45b781816306.r2.dev/shiny-hiv/v1.0.0/` |
 | Data layer | `stif/data_access.py`: local `data/` (default) or the remote release through DuckDB `httpfs` | `stif/data.py` (`STORE`) |
 | Website | project page `projects/shiny-hiv.qmd` | https://seth-meyer.github.io/projects/shiny-hiv.html |
@@ -44,6 +44,25 @@ bytes, so a configuration has the same hash locally and on the server. Each reco
 dataset, release, source, manifest SHA-256), listed in `NOT_HASHED`, so no existing hash moves.
 
 ## Posit Connect Cloud settings
+
+**Live since 2026-11-29 (D-64):** https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/, public. Deployed from the command line with rsconnect-python (not
+through the GitHub integration, so pushing to `main` does **not** redeploy). To redeploy after a code change:
+
+```bash
+scripts/deploy_connect_cloud.sh
+```
+
+It runs `rsconnect deploy shiny .` with the entry point, the variables below and the exclusions (no data, reports,
+tests or build outputs go up; the bundle is about 1-2 MB), and updates the same content through the record in
+`rsconnect-python/` (git-ignored). One-time setup on a new machine: `uv tool install rsconnect-python`, then
+`rsconnect add --connect-cloud --account seth-meyer --name connect-cloud` (browser sign-in; the credential is kept
+by rsconnect, never in the repository). Python 3.13 comes from `.python-version`.
+
+Hosted checks (2026-11-29): the page returns 200; the sidebar reads `Shiny-HIV 1.6.0 · data release shiny-hiv v1.0.0`; the forecast tab opens on California's 8 EHE counties; the data note reads 51 jurisdictions, 58 California counties;
+two sessions at once each connect with no output errors; a republish keeps the same URL. The app URL sends no
+`X-Frame-Options` or CSP `frame-ancestors` header, so it can be embedded (the Connect Cloud wrapper page cannot).
+
+The same settings, if you ever switch to the GitHub integration instead (Publish → Shiny in the web UI):
 
 1. Publish → Shiny → repository `seth-meyer/Shiny-HIV-Econometrics`, branch `main`, **primary file `shiny-hiv-app.py`** (the app
    itself; a hyphenated module name imports fine).
@@ -117,12 +136,13 @@ compression, writer and schema, plus sources, access dates and the publication a
 | Report archive on a shared server | done (`SHINY_HIV_REPORT_ARCHIVE=off`) |
 | Custom data domain; r2.dev for development only | **open**: the Cloudflare account has no domain yet |
 | Cache headers for immutable releases | **open**: a Cache Rule on the custom domain |
-| Deploy and test on Connect Cloud (restart, republish, concurrent sessions, outbound HTTPS, iframe headers) | **open**: Seth's step in the Connect Cloud UI |
+| Deploy and test on Connect Cloud (start-up, data, two sessions, republish, iframe headers) | done 2026-11-29: https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/ |
 
 ## Open items
 
 1. **Custom domain** for the data (shared with Shiny-TDA): add a domain to Cloudflare, attach it to `research-data`, add a
    Cache Rule for the versioned paths (one year: they never change), set `DATA_BASE_URL` to it, disable r2.dev.
-2. **Deploy**, then measure start-up and the first STI Index run on Connect Cloud.
+2. **Measure on Connect Cloud** (deployed 2026-11-29): start-up, the first STI Index run and memory, from the
+   content's metrics in the Connect Cloud UI.
 3. **Licence for the data release:** the manifest asserts none beyond the sources' terms. If you want one (as Shiny-TDA's
    CC BY 4.0), it goes in `data_release.json` and the next release.

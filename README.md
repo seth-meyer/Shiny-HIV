@@ -1,5 +1,7 @@
 # Shiny-HIV (`shiny-hiv-app.py`)
 
+**Live app:** https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/ · project page and citation: https://seth-meyer.github.io/projects/shiny-hiv.html
+
 One Shiny for Python app that combines three earlier projects:
 
 | Tab | What it does | Came from |

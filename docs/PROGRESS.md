@@ -324,9 +324,11 @@
 - 2026-11-29 (later): renamed Shiny-HIV (D-63): entry point `shiny-hiv-app.py`, folder `Shiny-HIV/`, data release
   `shiny-hiv/v1.0.0` (the `stif` copy deleted), archive switch `SHINY_HIV_REPORT_ARCHIVE`; package `stif` unchanged.
 
-**Next action:** Seth: deploy on Posit Connect Cloud (Publish → Shiny → `seth-meyer/Shiny-HIV-Econometrics`, `main`,
-primary file `shiny-hiv-app.py`, Python 3.13, variables `DATA_MODE=remote`, `DATA_BASE_URL`, `SHINY_HIV_REPORT_ARCHIVE=off`;
-`docs/DEPLOYMENT.md`) and confirm the sidebar footer reads `Shiny-HIV 1.6.0 · data release shiny-hiv v1.0.0`.
+- 2026-11-29 (later): live on Posit Connect Cloud (D-64): https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/ (CLI deploy,
+  `scripts/deploy_connect_cloud.sh`); linked from the website. Hosted checks passed.
+
+**Next action:** Seth: open the live app from https://seth-meyer.github.io/projects/shiny-hiv.html, run one STI Index
+(CA, paper regions, base 2010) and download its PDF; check the record lists data release shiny-hiv v1.0.0.
 
 ## Open questions for Seth
 

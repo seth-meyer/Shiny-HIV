@@ -27,3 +27,5 @@ To Export/
 dist/
 # cf CLI per-project cache (holds the Cloudflare account ID and name)
 .cloudflare/
+# rsconnect deployment records (server, content id; scripts/deploy notes in docs/DEPLOYMENT.md)
+rsconnect-python/
