@@ -855,3 +855,11 @@ to posit by CLI").**
 - **Checked hosted:** footer `Shiny-HIV 1.6.0 · data release shiny-hiv v1.0.0`; 51 jurisdictions, California 58 counties;
   the forecast tab opens on California's EHE counties (the EHE tables load from the release); two sessions at once;
   republish keeps the URL; framing allowed. Before deploying, the committed code alone (no `data/`) ran in remote mode.
+
+**D-65 (2026-11-29) The GitHub repository is `seth-meyer/Shiny-HIV` (Seth renamed it from Shiny-HIV-Econometrics).**
+- `origin` = https://github.com/seth-meyer/Shiny-HIV.git; GitHub redirects the old URL. Updated: CLAUDE.md,
+  `data_release.json` (repository and attribution, for future releases), DEPLOYMENT.md, the shared files' comments,
+  the website's project page (code link, citation). Supersedes the "repository not renamed" line in D-63.
+- Unchanged on purpose: the published `shiny-hiv/v1.0.0` manifest (immutable; its producer field names the old URL,
+  which redirects), dated records, and the website's prose title "Shiny HIV Econometrics" (the project's name, not a
+  path). The Connect Cloud deployment is not linked to GitHub, so nothing there changes.

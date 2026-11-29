@@ -19,7 +19,7 @@ and requires identical results: pandas.testing.assert_frame_equal(check_exact=Tr
 any column subsets listed in the spec) and identical bytes for everything else; it also checks that exists() and
 glob() agree for every folder.
 
-This file is identical in Shiny-TDA and Shiny-HIV-Econometrics (each reads its own data_release.json).
+This file is identical in Shiny-TDA and Shiny-HIV (each reads its own data_release.json).
 
 # R: no R equivalent is needed; the same release can be read from R with arrow::read_parquet(url) or duckdb.
 """

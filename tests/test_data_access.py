@@ -3,7 +3,7 @@ Shiny session (closed when the session ends, never shared between sessions or th
 
 Remote reads against the real release are checked file by file by `scripts/data_release.py verify`; the last test here
 repeats a small version of that when DATA_TEST_BASE_URL is set. This file is identical in Shiny-TDA and
-Shiny-HIV-Econometrics.
+Shiny-HIV.
 
 # R: testthat::test_that("local reads equal arrow::read_parquet", ...) and friends.
 """

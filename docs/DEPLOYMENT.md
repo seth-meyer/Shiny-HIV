@@ -8,7 +8,7 @@ share the data-layer interface, not code (each has its own identical `data_acces
 
 | Piece | What | Where |
 |---|---|---|
-| Source code | this repository (primary, pushed from `~/Workshop/Shiny Projects/Shiny-HIV`) | https://github.com/seth-meyer/Shiny-HIV-Econometrics |
+| Source code | this repository (primary, pushed from `~/Workshop/Shiny Projects/Shiny-HIV`) | https://github.com/seth-meyer/Shiny-HIV |
 | App hosting | Posit Connect Cloud (account `seth-meyer`, Free), deployed with rsconnect-python: `scripts/deploy_connect_cloud.sh` | https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/ (content `01a2296c-ee52-0c0f-8c15-771fedda149a`) |
 | Data | immutable release `shiny-hiv/v1.0.0` in R2 bucket `research-data` (public, read-only) | dev URL `https://pub-d10927e51f394326bd9e45b781816306.r2.dev/shiny-hiv/v1.0.0/` |
 | Data layer | `stif/data_access.py`: local `data/` (default) or the remote release through DuckDB `httpfs` | `stif/data.py` (`STORE`) |
@@ -64,7 +64,7 @@ two sessions at once each connect with no output errors; a republish keeps the s
 
 The same settings, if you ever switch to the GitHub integration instead (Publish → Shiny in the web UI):
 
-1. Publish → Shiny → repository `seth-meyer/Shiny-HIV-Econometrics`, branch `main`, **primary file `shiny-hiv-app.py`** (the app
+1. Publish → Shiny → repository `seth-meyer/Shiny-HIV`, branch `main`, **primary file `shiny-hiv-app.py`** (the app
    itself; a hyphenated module name imports fine).
 2. **Python 3.13** (`.python-version`; the project requires `>=3.12`; the dropdown's default is 3.11).
 3. Dependencies: `requirements.txt` at the root, exported from `uv.lock` without the dev and build groups:

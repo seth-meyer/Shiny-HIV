@@ -327,6 +327,8 @@
 - 2026-11-29 (later): live on Posit Connect Cloud (D-64): https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/ (CLI deploy,
   `scripts/deploy_connect_cloud.sh`); linked from the website. Hosted checks passed.
 
+- 2026-11-29 (last): GitHub repository renamed `seth-meyer/Shiny-HIV` (D-65); `origin` and every link updated.
+
 **Next action:** Seth: open the live app from https://seth-meyer.github.io/projects/shiny-hiv.html, run one STI Index
 (CA, paper regions, base 2010) and download its PDF; check the record lists data release shiny-hiv v1.0.0.
 

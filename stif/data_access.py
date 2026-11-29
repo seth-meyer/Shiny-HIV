@@ -24,7 +24,7 @@ session ends; reads outside a session (app start-up, scripts, tests) share one p
 runs on its own cursor, so a session's background task never shares a cursor with its reactive code. Local mode never
 imports DuckDB.
 
-This file is identical in Shiny-TDA (app/data_access.py) and Shiny-HIV-Econometrics (stif/data_access.py); keep the
+This file is identical in Shiny-TDA (app/data_access.py) and Shiny-HIV (stif/data_access.py); keep the
 two copies in step (each app only instantiates DataStore with its own folder, dataset name and pinned release).
 
 # R: the same switch in R would be Sys.getenv("DATA_MODE") choosing between arrow::read_parquet(local_path) and
@@ -144,7 +144,7 @@ class DataStore:
         return out
 
     def label(self) -> str:
-        """One line for the screen: 'data release tda-ehe v1.0.0 (remote)' or 'local data folder'."""
+        """One line for the screen: 'data release shiny-tda v1.0.0 (remote)' or 'local data folder'."""
         return f"data release {self.dataset} {self.release}" if self.remote else "local data folder"
 
     # ---- paths ------------------------------------------------------------------------------------------------------

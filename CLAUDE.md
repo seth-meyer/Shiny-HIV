@@ -1,4 +1,4 @@
-# CLAUDE.md: Shiny-HIV (repository Shiny-HIV-Econometrics; Python package `stif`)
+# CLAUDE.md: Shiny-HIV (repository seth-meyer/Shiny-HIV; Python package `stif`)
 
 Shiny for Python app combining the HW5 forecaster, the Paper STI Index (generalised) and the ehe-dashboard population
 features. Seth Meyer, UWM health-economics PhD candidate. README.md is the user guide; docs/DECISIONS.md is binding.
