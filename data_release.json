@@ -1,7 +1,7 @@
 {
- "dataset": "stif",
- "title": "STI Forecasting (stif-app) data: county HIV/STI panel, population, geography and EHE/PS21-2102 extracts",
- "description": "Every data file the Shiny-HIV-Econometrics app (stif-app) reads: the CDC AtlasPlus county panel (HIV diagnoses and prevalence 2008-2024; chlamydia, gonorrhea, primary and secondary syphilis 2000-2023; 50 states + DC) with suppression status, county and state population (AtlasPlus-implied denominators, 2020 Census counts, ACS 5-year), county geography (boundaries, centroids, adjacency), the EHE / PS21-2102 extracts, and the Paper STI Index v2 California regions. Built by scripts/build_*.py; see docs/SOURCES.md and docs/DATA_DICTIONARY.md.",
+ "dataset": "shiny-hiv",
+ "title": "Shiny-HIV data: county HIV/STI panel, population, geography and EHE/PS21-2102 extracts",
+ "description": "Every data file the Shiny-HIV app (repository Shiny-HIV-Econometrics) reads: the CDC AtlasPlus county panel (HIV diagnoses and prevalence 2008-2024; chlamydia, gonorrhea, primary and secondary syphilis 2000-2023; 50 states + DC) with suppression status, county and state population (AtlasPlus-implied denominators, 2020 Census counts, ACS 5-year), county geography (boundaries, centroids, adjacency), the EHE / PS21-2102 extracts, and the Paper STI Index v2 California regions. Built by scripts/build_*.py; see docs/SOURCES.md and docs/DATA_DICTIONARY.md.",
  "repository": "https://github.com/seth-meyer/Shiny-HIV-Econometrics",
  "bucket": "research-data",
  "data_dir": "data",
@@ -26,7 +26,7 @@
  "license": {
   "data": "Public data; no licence asserted beyond the sources' own terms",
   "url": null,
-  "attribution": "Seth Meyer, STI Forecasting data (https://github.com/seth-meyer/Shiny-HIV-Econometrics); CDC NCHHSTP AtlasPlus; U.S. Census Bureau",
+  "attribution": "Seth Meyer, Shiny-HIV data (https://github.com/seth-meyer/Shiny-HIV-Econometrics); CDC NCHHSTP AtlasPlus; U.S. Census Bureau",
   "notes": "County-level public aggregates only (AtlasPlus suppression carried as obs_status); no individual-level or identifiable data. The PS21-2102 extracts are public data assembled by Seth Meyer; publication approved by Seth on 2026-11-29 (DECISIONS D-62, replacing D-19). The code licence (MIT, D-61) does not cover these files."
  },
  "sources": [

@@ -1,4 +1,4 @@
-"""Write parquet_data.zip: copies of every parquet (and GeoJSON) file stif-app runs on, with a manifest README
+"""Write parquet_data.zip: copies of every parquet (and GeoJSON) file Shiny-HIV runs on, with a manifest README
 (bytes and md5 of each file, its source, and which reproduction scripts read it).
 
     uv run python scripts/make_data_zip.py                       # -> parquet_data.zip in the project folder

@@ -268,7 +268,7 @@ class LongTable:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-R_HELPERS = r'''# Formatting helpers for the report tables (written by stif-app; mirrors stif/tables.py exactly).
+R_HELPERS = r'''# Formatting helpers for the report tables (written by Shiny-HIV; mirrors stif/tables.py exactly).
 # Each table's chunk in report.qmd reads its CSV (numbers at full precision) and prints with these rules.
 DASH <- "—"
 

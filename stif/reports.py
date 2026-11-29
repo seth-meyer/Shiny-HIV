@@ -244,8 +244,8 @@ class Builder:
 
         doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=inch, rightMargin=inch, topMargin=inch,
                                 bottomMargin=inch, title=title, author=author,
-                                subject=f"stif-app report; configuration hash {record['config_hash']}",
-                                creator=f"stif-app {APP_VERSION}",
+                                subject=f"Shiny-HIV report; configuration hash {record['config_hash']}",
+                                creator=f"Shiny-HIV {APP_VERSION}",
                                 keywords=json.dumps({k: record.get(k) for k in ("report_type", "state",
                                                                                  "index_base_year",
                                                                                  "config_hash")}))
@@ -312,7 +312,7 @@ def finalize_record(rec: dict) -> dict:
 
 def archive(pdf: bytes, record: dict) -> Path | None:
     """Write the PDF and its JSON record to reports/ and append the record to reports/report_log.jsonl. Nothing is kept
-    when the archive is off (STIF_REPORT_ARCHIVE=off on a shared public server, config.REPORT_ARCHIVE)."""
+    when the archive is off (SHINY_HIV_REPORT_ARCHIVE=off on a shared public server, config.REPORT_ARCHIVE)."""
     if not REPORT_ARCHIVE:
         return None
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)

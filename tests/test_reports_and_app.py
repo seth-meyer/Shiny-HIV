@@ -98,7 +98,7 @@ def test_data_limitations_raise_plain_errors():
 
 @needs_data
 def test_app_object_builds():
-    spec = importlib.util.spec_from_file_location("stif_app", ROOT / "stif-app.py")
+    spec = importlib.util.spec_from_file_location("shiny_hiv_app", ROOT / "shiny-hiv-app.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert mod.app is not None

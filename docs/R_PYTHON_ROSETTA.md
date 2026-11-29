@@ -1,4 +1,4 @@
-# R ↔ Python Rosetta for stif-app
+# R ↔ Python Rosetta for Shiny-HIV
 
 Each row: what the Python in this project does, and the R you would write for the same step.
 

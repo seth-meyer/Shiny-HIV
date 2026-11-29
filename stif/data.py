@@ -21,7 +21,7 @@ from .config import (ADJACENCY, ATLAS_PANEL, COUNTY_INFO, DATA_DIR, DATA_RELEASE
                      STATE_POPULATION)
 
 # Every data file is read through STORE: local data/ or the pinned remote release (stif/data_access.py, D-62).
-STORE = data_access.DataStore(DATA_DIR, "stif", DATA_RELEASE)
+STORE = data_access.DataStore(DATA_DIR, "shiny-hiv", DATA_RELEASE)
 
 
 class DataMissingError(FileNotFoundError):

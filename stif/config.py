@@ -1,4 +1,4 @@
-"""Paths, constants and labels shared by every module of stif-app.py.
+"""Paths, constants and labels shared by every module of shiny-hiv-app.py.
 
 Nothing here reads data. Every other module imports its constants from this file, so a change of path,
 default or label is made once.
@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Paths. APP_DIR is the project root (the folder that holds stif-app.py).
+# Paths. APP_DIR is the project root (the folder that holds shiny-hiv-app.py).
 # ---------------------------------------------------------------------------------------------------------------------
 APP_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = APP_DIR / "data"
@@ -47,10 +47,10 @@ HASH_VERSION = "1.6.0"
 # R: DATA_RELEASE <- Sys.getenv("DATA_RELEASE", "v1.0.0")
 DATA_RELEASE = "v1.0.0"
 # Report archive (reports/ + report_log.jsonl, the Report log tab and restore-by-hash): on for a local app. A shared
-# public server sets STIF_REPORT_ARCHIVE=off (docs/DEPLOYMENT.md): its disk is reset on restart and every visitor would
+# public server sets SHINY_HIV_REPORT_ARCHIVE=off (docs/DEPLOYMENT.md): its disk is reset on restart and every visitor would
 # see every other visitor's runs. Reports are still built and downloaded; they are just not kept on the server.
-# R: REPORT_ARCHIVE <- !tolower(Sys.getenv("STIF_REPORT_ARCHIVE", "on")) %in% c("off", "0", "false", "no")
-REPORT_ARCHIVE = os.environ.get("STIF_REPORT_ARCHIVE", "on").strip().lower() not in ("off", "0", "false", "no")
+# R: REPORT_ARCHIVE <- !tolower(Sys.getenv("SHINY_HIV_REPORT_ARCHIVE", "on")) %in% c("off", "0", "false", "no")
+REPORT_ARCHIVE = os.environ.get("SHINY_HIV_REPORT_ARCHIVE", "on").strip().lower() not in ("off", "0", "false", "no")
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Geography: 50 states + DC (CDC surveillance scope; the HW5 and EHE dashboards use the same set).

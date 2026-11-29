@@ -1,16 +1,16 @@
 # Deployment: GitHub → Posit Connect Cloud, data in Cloudflare R2 (D-62)
 
-How stif-app runs publicly, where its data lives, and how a data release is made. Decision: `docs/DECISIONS.md` D-62
-(2026-11-29). Shiny-TDA uses the same architecture (bucket `research-data`, dataset `tda-ehe`); the two repositories
+How Shiny-HIV runs publicly, where its data lives, and how a data release is made. Decision: `docs/DECISIONS.md` D-62
+(2026-11-29). Shiny-TDA uses the same architecture (bucket `research-data`, dataset `shiny-tda`); the two repositories
 share the data-layer interface, not code (each has its own identical `data_access.py`; ground rule 1).
 
 ## Architecture
 
 | Piece | What | Where |
 |---|---|---|
-| Source code | this repository (primary, pushed from `~/Workshop/Shiny Projects/Shiny HIV Econometrics`) | https://github.com/seth-meyer/Shiny-HIV-Econometrics |
+| Source code | this repository (primary, pushed from `~/Workshop/Shiny Projects/Shiny-HIV`) | https://github.com/seth-meyer/Shiny-HIV-Econometrics |
 | App hosting | Posit Connect Cloud, deployed from `main` | `https://<content-id>.share.connect.posit.cloud` (set at first deploy) |
-| Data | immutable release `stif/v1.0.0` in R2 bucket `research-data` (public, read-only) | dev URL `https://pub-d10927e51f394326bd9e45b781816306.r2.dev/stif/v1.0.0/` |
+| Data | immutable release `shiny-hiv/v1.0.0` in R2 bucket `research-data` (public, read-only) | dev URL `https://pub-d10927e51f394326bd9e45b781816306.r2.dev/shiny-hiv/v1.0.0/` |
 | Data layer | `stif/data_access.py`: local `data/` (default) or the remote release through DuckDB `httpfs` | `stif/data.py` (`STORE`) |
 | Website | project page `projects/shiny-hiv.qmd` | https://seth-meyer.github.io/projects/shiny-hiv.html |
 
@@ -24,7 +24,7 @@ a new release name plus a one-line change of `config.DATA_RELEASE`; a code updat
 | `DATA_MODE` | unset (= `local`): reads `data/` exactly as before | `remote` |
 | `DATA_BASE_URL` | — | the public data origin, e.g. `https://pub-d10927e51f394326bd9e45b781816306.r2.dev` (development only; see "Open items") |
 | `DATA_RELEASE` | — | unset: the release this app version pins (`v1.0.0`) |
-| `STIF_REPORT_ARCHIVE` | unset (= on): reports archived in `reports/`, listed in the Report log | `off`: the server is shared by every visitor and its disk resets on restart |
+| `SHINY_HIV_REPORT_ARCHIVE` | unset (= on): reports archived in `reports/`, listed in the Report log | `off`: the server is shared by every visitor and its disk resets on restart |
 | `DATA_DIR` | optional: another folder with the `data/` layout | — |
 | `DUCKDB_EXTENSION_DIRECTORY` | — | optional, if the home directory is read-only |
 
@@ -45,15 +45,15 @@ dataset, release, source, manifest SHA-256), listed in `NOT_HASHED`, so no exist
 
 ## Posit Connect Cloud settings
 
-1. Publish → Shiny → repository `seth-meyer/Shiny-HIV-Econometrics`, branch `main`, **primary file `app.py`** (a thin
-   loader for `stif-app.py`, whose hyphen makes it unimportable).
+1. Publish → Shiny → repository `seth-meyer/Shiny-HIV-Econometrics`, branch `main`, **primary file `shiny-hiv-app.py`** (the app
+   itself; a hyphenated module name imports fine).
 2. **Python 3.13** (`.python-version`; the project requires `>=3.12`; the dropdown's default is 3.11).
 3. Dependencies: `requirements.txt` at the root, exported from `uv.lock` without the dev and build groups:
    `uv export --no-default-groups --no-hashes --no-emit-project --format requirements-txt -o requirements.txt`.
    Re-export it whenever `uv.lock` changes.
-4. Variables: `DATA_MODE=remote`, `DATA_BASE_URL=<public data origin>`, `STIF_REPORT_ARCHIVE=off`.
+4. Variables: `DATA_MODE=remote`, `DATA_BASE_URL=<public data origin>`, `SHINY_HIV_REPORT_ARCHIVE=off`.
 5. "Automatically publish on push" is on by default: every push to `main` redeploys.
-6. After the first deploy, check: the sidebar footer reads `stif-app 1.6.0 · data release stif v1.0.0`; an STI Index
+6. After the first deploy, check: the sidebar footer reads `Shiny-HIV 1.6.0 · data release shiny-hiv v1.0.0`; an STI Index
    run and its PDF work; the PDF's record lists the data release; two browsers at once work independently.
 7. Resources (content settings): Connect Cloud starts up to 10 worker processes per app by default (20 connections
    each), and every worker loads and memoises its own copy of the data: about 390 MB per worker as measured here.
@@ -67,7 +67,7 @@ cursors.
 ## Making a data release
 
 ```bash
-uv run python scripts/data_release.py build   --release v1.1.0     # manifest -> dist/data-release/stif/v1.1.0/
+uv run python scripts/data_release.py build   --release v1.1.0     # manifest -> dist/data-release/shiny-hiv/v1.1.0/
 uv run python scripts/data_release.py publish --release v1.1.0     # needs `cf auth login`; manifest uploaded last
 uv run python scripts/data_release.py verify  --release v1.1.0 --base-url https://<public data origin>
 uv run python scripts/data_release.py fetch   --release v1.0.0 --base-url https://<public data origin>   # fresh clone
@@ -113,8 +113,8 @@ compression, writer and schema, plus sources, access dates and the publication a
 | Data layer: local default, remote via DuckDB, one connection per session, closed at session end | done |
 | Remote results equal local results | done (every file; the full suite in remote mode) |
 | Release identifier in outputs: app version, data release, timestamp, parameters in every report | done (`data_release` record key; sidebar footer) |
-| `requirements.txt`, entry point, Python version | done (`app.py`, 3.13) |
-| Report archive on a shared server | done (`STIF_REPORT_ARCHIVE=off`) |
+| `requirements.txt`, entry point, Python version | done (`shiny-hiv-app.py`, 3.13) |
+| Report archive on a shared server | done (`SHINY_HIV_REPORT_ARCHIVE=off`) |
 | Custom data domain; r2.dev for development only | **open**: the Cloudflare account has no domain yet |
 | Cache headers for immutable releases | **open**: a Cache Rule on the custom domain |
 | Deploy and test on Connect Cloud (restart, republish, concurrent sessions, outbound HTTPS, iframe headers) | **open**: Seth's step in the Connect Cloud UI |

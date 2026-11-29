@@ -128,7 +128,7 @@ def _common_notes(rec: dict) -> list[str]:
     notes = []
     stamp = rec.get("hash_version", rec.get("app_version"))
     if stamp != HASH_VERSION:
-        notes.append(f"Hashed under stif-app {rec.get('app_version')} (stamp {stamp}). Hashes carry the stamp "
+        notes.append(f"Hashed under Shiny-HIV {rec.get('app_version')} (stamp {stamp}). Hashes carry the stamp "
                      f"{HASH_VERSION} since D-59 (data fingerprinted by content, two-way fixed effects recorded), so a "
                      "run now gets a new hash even with identical settings; the field says when every setting matches.")
     changed = data_changed(rec)

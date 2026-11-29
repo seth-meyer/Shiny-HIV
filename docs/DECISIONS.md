@@ -830,3 +830,17 @@ arranged by me."). Replaces D-19.**
 - **Hosting:** Posit Connect Cloud from GitHub (`app.py` loads `stif-app.py`; Python 3.13; `requirements.txt` exported
   from `uv.lock` without the dev and build groups). Settings and open items: `docs/DEPLOYMENT.md`. Not deployed yet; no
   custom data domain yet (r2.dev is for development only).
+
+**D-63 (2026-11-29) The app is Shiny-HIV; one entry file at the root (Seth: "Rename STIF to Shiny-HIV ... change
+stif-app.py to shiny-hiv-app.py").**
+- **Names:** app title, window title, sidebar footer, PDF metadata, report and code-bundle headers: Shiny-HIV (was STI
+  Forecasting / stif-app); `pyproject.toml` name `shiny-hiv`; the archive switch is `SHINY_HIV_REPORT_ARCHIVE`. Kept on
+  purpose: the Python package `stif` (Seth: names and files, not packages), `STIF_DATA_DIR` in the reproduction scripts
+  (bundles already sent use it), the GitHub repository `Shiny-HIV-Econometrics` (not renamed), and dated records.
+- **No hash moves:** nothing renamed is part of a hashed record (`record_hash`), and the data fingerprints are the same
+  bytes.
+- **Entry point:** `stif-app.py` → `shiny-hiv-app.py`; the separate `app.py` loader is gone. It is Connect Cloud's
+  primary file (a hyphenated module imports fine).
+- **Folder:** `~/Workshop/Shiny Projects/Shiny HIV Econometrics` → `.../Shiny-HIV`.
+- **Data release:** republished as `shiny-hiv/v1.0.0` (same bytes as `stif/v1.0.0`, which was deleted: no deployed app
+  read it); `config.DATA_RELEASE` is unchanged (`v1.0.0`), the dataset name in `data.STORE` is `shiny-hiv`.

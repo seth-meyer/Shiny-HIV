@@ -198,7 +198,7 @@ def test_a_record_from_before_the_hash_stamp_reads_back_with_a_note():
 
 
 def test_the_sidebar_holds_the_field_at_the_bottom():
-    text = (ROOT / "stif-app.py").read_text()
+    text = (ROOT / "shiny-hiv-app.py").read_text()
     side = text[text.index("sidebar = ui.sidebar("):text.index("width=290")]
     assert side.rindex('"restore_hash"') > side.rindex('"data_info"')          # last block of the sidebar
     assert ".stif-restore { margin-top: auto" in text

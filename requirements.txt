@@ -21,7 +21,7 @@ contourpy==1.4.0
 cycler==0.12.1
     # via matplotlib
 duckdb==2.0.1
-    # via stif-app
+    # via shiny-hiv
 fonttools==4.68.0
     # via matplotlib
 h11==0.16.0 ; sys_platform != 'emscripten'
@@ -45,7 +45,7 @@ markdown-it-py==4.3.0
     #   mdit-py-plugins
     #   shiny
 matplotlib==3.11.2
-    # via stif-app
+    # via shiny-hiv
 mdit-py-plugins==0.7.0
     # via shiny
 mdurl==0.1.2
@@ -62,7 +62,7 @@ numpy==2.5.5
     #   pandas
     #   scikit-learn
     #   scipy
-    #   stif-app
+    #   shiny-hiv
 opentelemetry-api==1.45.2
     # via shiny
 orjson==3.13.0
@@ -74,22 +74,22 @@ packaging==26.3
     #   plotly
     #   shiny
 pandas==3.1.1
-    # via stif-app
+    # via shiny-hiv
 pillow==13.0.0
     # via
     #   matplotlib
     #   reportlab
-    #   stif-app
+    #   shiny-hiv
 platformdirs==4.14.7
     # via shiny
 plotly==6.9.0
-    # via stif-app
+    # via shiny-hiv
 prompt-toolkit==3.0.53 ; sys_platform != 'emscripten'
     # via
     #   questionary
     #   shiny
 pyarrow==26.0.1
-    # via stif-app
+    # via shiny-hiv
 pydantic==2.14.3
     # via shinychat
 pydantic-core==2.50.4
@@ -105,19 +105,19 @@ python-multipart==0.0.34 ; sys_platform != 'emscripten'
 questionary==2.1.1 ; sys_platform != 'emscripten'
     # via shiny
 reportlab==5.1.0
-    # via stif-app
+    # via shiny-hiv
 scikit-learn==1.9.1
-    # via stif-app
+    # via shiny-hiv
 scipy==1.18.1
     # via
     #   scikit-learn
-    #   stif-app
+    #   shiny-hiv
 setuptools==84.2.1
     # via shiny
 shiny==1.9.0
     # via
+    #   shiny-hiv
     #   shinychat
-    #   stif-app
 shinychat==0.7.2
     # via shiny
 starlette==1.10.0

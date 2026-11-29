@@ -37,7 +37,7 @@ def test_the_release_is_one_number_everywhere():
     from stif import config
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     lock = tomllib.loads((ROOT / "uv.lock").read_text())
-    locked = next(p["version"] for p in lock["package"] if p["name"] == "stif-app")
+    locked = next(p["version"] for p in lock["package"] if p["name"] == "shiny-hiv")
     headings = re.findall(r"^## v(\d+)\.(\d+)\.(\d+)", (ROOT / "docs" / "PROGRESS.md").read_text(), re.M)
     newest = ".".join(map(str, max(tuple(map(int, h)) for h in headings)))
     assert config.APP_VERSION == pyproject == locked == newest
@@ -99,7 +99,7 @@ def test_data_are_fingerprinted_by_content(tmp_path, monkeypatch):
     f = tmp_path / "x.parquet"
     f.write_bytes(b"abc")
     monkeypatch.setattr(data, "DATA_FILES", (f, tmp_path / "gone.parquet"))
-    monkeypatch.setattr(data, "STORE", data.data_access.DataStore(tmp_path, "stif", "v1", environ={}))  # local files
+    monkeypatch.setattr(data, "STORE", data.data_access.DataStore(tmp_path, "shiny-hiv", "v1", environ={}))  # local files
     a = data.data_versions()
     assert a == {"x.parquet": "sha256:" + hashlib.sha256(b"abc").hexdigest(), "gone.parquet": "missing"}
     os.utime(f, (1, 1))                                                          # touched: new mtime, same bytes

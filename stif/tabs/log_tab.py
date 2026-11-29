@@ -28,7 +28,7 @@ def panel_ui():
                    "configuration: state, counties, regional assignments, index base year, weighting, model "
                    "specification and evaluation period. Select a row to see the full record."
                    if REPORT_ARCHIVE else
-                   "**Reports are not archived on this public server** (`STIF_REPORT_ARCHIVE=off`): it is shared by every "
+                   "**Reports are not archived on this public server** (`SHINY_HIV_REPORT_ARCHIVE=off`): it is shared by every "
                    "visitor and its disk is reset on restart. Each PDF still carries its full configuration record and "
                    "hash, so a downloaded report can be restored from its hash in a local copy of the app."),
         ui.output_data_frame("log"),

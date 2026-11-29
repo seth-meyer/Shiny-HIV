@@ -1,8 +1,8 @@
 """
-stif-app.py -- STI Forecasting: county STI/HIV forecasting, regional STI indexes, population and EHE views, in one
+shiny-hiv-app.py -- Shiny-HIV: county STI/HIV forecasting, regional STI indexes, population and EHE views, in one
 Shiny for Python app.
 
-    uv run shiny run stif-app.py --launch-browser          (http://127.0.0.1:8000)
+    uv run shiny run shiny-hiv-app.py --launch-browser          (http://127.0.0.1:8000)
 
 Brings together three projects (see README.md and docs/DECISIONS.md):
   * HW5 (CompSci 715): the county forecaster, now with STI covariates, STI x HIV interactions and neighbouring-county
@@ -82,8 +82,8 @@ app_ui = ui.page_navbar(
     ui.nav_panel("Data & suppression", data_tab.panel_ui("ds")),
     ui.nav_panel("Methods", methods_tab.panel_ui("mt")),
     ui.nav_panel("Report log", log_tab.panel_ui("rl")),
-    title="STI Forecasting",
-    window_title="STI Forecasting",
+    title="Shiny-HIV",
+    window_title="Shiny-HIV",
     id="tab",
     sidebar=sidebar,
     header=ui.TagList(
@@ -172,7 +172,7 @@ def server(input, output, session):
         nxt += {"sti_index_ols": ", then **Run Index OLS**",
                 "sti_index_pooled_ols": ", then **Run Pooled OLS** under County scatter"}.get(rec["report_type"], "")
         head = (f"**{s['hash']}** filled in: {what}, {STATE_NAMES.get(s['state'], s['state'])}, {when} "
-                f"(stif-app {rec.get('app_version', '?')}). Press {nxt}.")
+                f"(Shiny-HIV {rec.get('app_version', '?')}). Press {nxt}.")
         out = [md_caption(head)]
         if s["notes"]:
             out.append(ui.tags.ul(*[ui.tags.li(n) for n in s["notes"]], class_="stif-help"))
@@ -215,7 +215,7 @@ def server(input, output, session):
             caption(f"CDC AtlasPlus county data, {len(STATES)} jurisdictions (50 states + DC). "
                     f"{STATE_NAMES[input.state()]}: {st['fips'].nunique()} counties; HIV 2008-2024, STIs 2000-2023. "
                     "Rates per 100,000 (HIV: aged 13+). Syphilis = primary and secondary."),
-            md_caption(f"stif-app {APP_VERSION} · {data.STORE.label()}"))
+            md_caption(f"Shiny-HIV {APP_VERSION} · {data.STORE.label()}"))
 
 
 app = App(app_ui, server, static_assets={"/www": WWW_DIR})

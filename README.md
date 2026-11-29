@@ -1,4 +1,4 @@
-# STI Forecasting (`stif-app.py`)
+# Shiny-HIV (`shiny-hiv-app.py`)
 
 One Shiny for Python app that combines three earlier projects:
 
@@ -19,9 +19,9 @@ TDA-EHE is a style guide for this project only. Nothing from it is imported, and
 # once: install uv (https://docs.astral.sh/uv/)
 brew install uv
 
-cd ~/PATH/"STI Index App"
+cd ~/PATH/Shiny-HIV
 uv sync                                           # builds .venv from uv.lock (Python 3.13)
-uv run shiny run stif-app.py --launch-browser     # http://127.0.0.1:8000 # can specify --port
+uv run shiny run shiny-hiv-app.py --launch-browser     # http://127.0.0.1:8000 # can specify --port
 ```
 
 The prebuilt `data/` folder ships with the project, so the app runs without the source folders or the network.
@@ -71,7 +71,7 @@ settings; for a forecast record the target, models, covariates, interactions, ne
 counties, comparison county and data-through year, plus the Index tab's regions and weighting the record carries. It
 then opens the run's tab; nothing is computed until you press **Compute index** (or **Run forecasts**). After the next
 STI Index run the field says whether the run reproduces the hash, and if not, which recorded fields differ. A record
-from before stif-app 1.4.0, data files changed since, or a setting the controls cannot change (the number of
+from before Shiny-HIV 1.4.0, data files changed since, or a setting the controls cannot change (the number of
 imputations, the placebo's bootstrap draws) is listed under the field.
 
 ### Report Assets: rebuild a report by hand in Quarto
@@ -135,8 +135,8 @@ Provenance of each source is in [`docs/SOURCES.md`](docs/SOURCES.md).
 ## Layout
 
 ```
-stif-app.py              the app: global sidebar (state, suppression mode, report author) + six tabs
-app.py                   deployment entry point (Posit Connect Cloud's primary file; loads stif-app.py)
+shiny-hiv-app.py         the app: global sidebar (state, suppression mode, report author) + six tabs; also
+                         the deployment entry point (Posit Connect Cloud's primary file)
 requirements.txt         deployment dependencies, exported from uv.lock (docs/DEPLOYMENT.md)
 data_release.json        what goes into a data release (scripts/data_release.py)
 stif/
@@ -172,7 +172,7 @@ www/                     static assets
 ## Public deployment and the data release
 
 The hosted app (Posit Connect Cloud, from this repository) reads its data from an immutable public release in
-Cloudflare R2, `stif/v1.0.0`, instead of `data/`: `DATA_MODE=remote` and `DATA_BASE_URL` switch it, and every
+Cloudflare R2, `shiny-hiv/v1.0.0`, instead of `data/`: `DATA_MODE=remote` and `DATA_BASE_URL` switch it, and every
 result, fingerprint and configuration hash is the same as with the local folder (D-62). A fresh clone can fetch the
 release into `data/` and work offline:
 

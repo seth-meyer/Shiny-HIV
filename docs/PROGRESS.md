@@ -321,9 +321,12 @@
   archive off on a shared server. Tests: 185 pass locally (1 skipped, the live-release check); all 186 pass with
   `DATA_MODE=remote`. Settings: `docs/DEPLOYMENT.md`.
 
+- 2026-11-29 (later): renamed Shiny-HIV (D-63): entry point `shiny-hiv-app.py`, folder `Shiny-HIV/`, data release
+  `shiny-hiv/v1.0.0` (the `stif` copy deleted), archive switch `SHINY_HIV_REPORT_ARCHIVE`; package `stif` unchanged.
+
 **Next action:** Seth: deploy on Posit Connect Cloud (Publish → Shiny → `seth-meyer/Shiny-HIV-Econometrics`, `main`,
-primary file `app.py`, Python 3.13, variables `DATA_MODE=remote`, `DATA_BASE_URL`, `STIF_REPORT_ARCHIVE=off`;
-`docs/DEPLOYMENT.md`) and confirm the sidebar footer reads `stif-app 1.6.0 · data release stif v1.0.0`.
+primary file `shiny-hiv-app.py`, Python 3.13, variables `DATA_MODE=remote`, `DATA_BASE_URL`, `SHINY_HIV_REPORT_ARCHIVE=off`;
+`docs/DEPLOYMENT.md`) and confirm the sidebar footer reads `Shiny-HIV 1.6.0 · data release shiny-hiv v1.0.0`.
 
 ## Open questions for Seth
 

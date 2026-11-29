@@ -27,7 +27,7 @@ from scipy import optimize, stats
 warnings.filterwarnings("ignore", category=RuntimeWarning)
 
 # ---------------------------------------------------------------------------------------------------------------------
-# 0. Configuration (written by stif-app from the report's configuration record; edit to explore other choices)
+# 0. Configuration (written by Shiny-HIV from the report's configuration record; edit to explore other choices)
 # ---------------------------------------------------------------------------------------------------------------------
 #@@CONFIG@@
 

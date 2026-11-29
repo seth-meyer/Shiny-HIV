@@ -31,7 +31,7 @@ def _free_port() -> int:
 def page_factory():
     sync_api = pytest.importorskip("playwright.sync_api")
     port = _free_port()
-    proc = subprocess.Popen([sys.executable, "-m", "shiny", "run", "stif-app.py", "--port", str(port)], cwd=ROOT,
+    proc = subprocess.Popen([sys.executable, "-m", "shiny", "run", "shiny-hiv-app.py", "--port", str(port)], cwd=ROOT,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{port}/"
     for _ in range(60):

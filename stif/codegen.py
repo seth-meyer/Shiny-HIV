@@ -37,9 +37,9 @@ USES = {"sti_index": ["atlas/atlas_county_panel.parquet", "population/county_pop
                         "geo/county_info.parquet", "geo/adjacency.parquet"]}
 
 HEADER = """{c} =====================================================================================================================
-{c} stif-app reproduction script ({lang}): {title}
+{c} Shiny-HIV reproduction script ({lang}): {title}
 {c} Configuration {hash} - the same hash is printed in the footer of the matching PDF report and in config.json.
-{c} Generated {when} by stif-app {version}.
+{c} Generated {when} by Shiny-HIV {version}.
 {c}
 {c} Data: unzip parquet_data.zip into the folder that holds this script's folder, or into this script's folder (it
 {c}       creates parquet_data/); or set STIF_DATA_DIR to where parquet_data/ is.
@@ -310,7 +310,7 @@ def forecast_bundle(ctx: dict, record: dict, langs: list[str]) -> tuple[bytes, s
 # ---------------------------------------------------------------------------------------------------------------------
 DATA_README = """# parquet_data
 
-Copies of the data files stif-app runs off, built {built} (app {version}). Unzip next to a reproduction script so
+Copies of the data files Shiny-HIV runs off, built {built} (app {version}). Unzip next to a reproduction script so
 that this folder is `parquet_data/` beside it.
 
 | File | Bytes | md5 |

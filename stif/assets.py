@@ -137,7 +137,7 @@ def build(capture: dict, rec: dict, kind: str) -> tuple[bytes, str]:
     subtitle = " · ".join(meta.get("subtitles", []))
     head = "\n".join([
         "---",
-        f"title: {_yaml_str(meta.get('title', 'stif-app report'))}",
+        f"title: {_yaml_str(meta.get('title', 'Shiny-HIV report'))}",
         *([f"subtitle: {_yaml_str(subtitle)}"] if subtitle else []),
         f"author: {_yaml_str(meta.get('author', ''))}",
         f"date: {_yaml_str(str(rec.get('generated', ''))[:10])}",
@@ -160,7 +160,7 @@ def build(capture: dict, rec: dict, kind: str) -> tuple[bytes, str]:
         "  tbl-prefix: Table",
         "---",
         "",
-        f"<!-- Rebuilt from stif-app {APP_VERSION} report {rec['report_type']} {rec['state']}, configuration "
+        f"<!-- Rebuilt from Shiny-HIV {APP_VERSION} report {rec['report_type']} {rec['state']}, configuration "
         f"{rec['config_hash']} ({rec.get('generated', '')}). Every figure and table is a file under figures/ and "
         "tables/; edit freely. Render: quarto render report.qmd (Typst; --to html also works) -->",
         "",

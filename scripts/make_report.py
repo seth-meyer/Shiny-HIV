@@ -1,4 +1,4 @@
-"""Build a stif-app PDF report from the command line (same code path as the app's Report buttons).
+"""Build a Shiny-HIV PDF report from the command line (same code path as the app's Report buttons).
 
     uv run python scripts/make_report.py index --state TX --base-year 2019 --weighted
     uv run python scripts/make_report.py forecast --state WI --target hiv_diagnoses --interactions own_x_cov \
