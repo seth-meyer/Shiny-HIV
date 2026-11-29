@@ -18,8 +18,9 @@ terminal for any error codes" on screen, with the diagnostic in the terminal.
 At the bottom of the sidebar, a configuration hash from any archived report fills in that run's state and settings
 (stif/restore.py, D-58), and after the next STI Index run says whether the run reproduces the hash.
 
-The app reads the prebuilt files in data/ only (scripts/build_*.py make them) and never touches the network.
-LOCAL USE ONLY: data/ehe holds restricted-derived PS21-2102 extracts; do not deploy.
+The app reads the prebuilt files in data/ only (scripts/build_*.py make them): from the local data/ folder by default,
+or, with DATA_MODE=remote, the same files from the pinned public data release (stif/data_access.py, docs/DEPLOYMENT.md).
+Every data file, the PS21-2102 extracts in data/ehe included, is public and may be deployed (Seth, D-62, replacing D-19).
 
 # R: shinyApp(ui = page_navbar(sidebar = ..., nav_panel(...)), server = function(input, output, session) {...})
 """
@@ -214,7 +215,7 @@ def server(input, output, session):
             caption(f"CDC AtlasPlus county data, {len(STATES)} jurisdictions (50 states + DC). "
                     f"{STATE_NAMES[input.state()]}: {st['fips'].nunique()} counties; HIV 2008-2024, STIs 2000-2023. "
                     "Rates per 100,000 (HIV: aged 13+). Syphilis = primary and secondary."),
-            md_caption(f"stif-app {APP_VERSION} · local use only"))
+            md_caption(f"stif-app {APP_VERSION} · {data.STORE.label()}"))
 
 
 app = App(app_ui, server, static_assets={"/www": WWW_DIR})

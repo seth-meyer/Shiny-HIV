@@ -43,7 +43,8 @@ from . import data, methods, watchdog
 from . import pdf_figures as pf
 from .tables import NumTable
 from .tables import clean as tables_clean
-from .config import APP_VERSION, HASH_VERSION, LABEL, REPORT_LOG, REPORTS_DIR, SHORT, STATE_NAMES, STIS, SUPPRESSION_MODES
+from .config import (APP_VERSION, HASH_VERSION, LABEL, REPORT_ARCHIVE, REPORT_LOG, REPORTS_DIR, SHORT, STATE_NAMES, STIS,
+                     SUPPRESSION_MODES)
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Fonts and styles (DejaVu ships with matplotlib, so the glyphs ≥ × ² − render on every machine)
@@ -278,8 +279,9 @@ def _fmt_cell(v) -> str:
 # =====================================================================================================================
 # Presentation, not configuration (D-33, D-46): the appendix toggle and the a-la-carte section choice change what is
 # printed, never a number, so a PDF, its Report Assets and its reproduction code keep one hash whichever is chosen.
-# The release (app_version) is recorded but replaced inside the hash by the frozen stamp hash_version (D-56).
-NOT_HASHED = ("generated", "config_hash", "pdf", "math_appendix", "report_sections", "hash_version")
+# The release (app_version) is recorded but replaced inside the hash by the frozen stamp hash_version (D-56). The data
+# release (D-62) is a label for where the bytes came from; the bytes themselves are hashed through data_versions.
+NOT_HASHED = ("generated", "config_hash", "pdf", "math_appendix", "report_sections", "hash_version", "data_release")
 
 
 def record_hash(rec: dict) -> str:
@@ -296,19 +298,23 @@ def record_hash(rec: dict) -> str:
 
 
 def finalize_record(rec: dict) -> dict:
-    """Add the timestamp, app version (the release, and the frozen stamp the hash uses, D-56), data versions and the
-    hash of the configuration (timestamp excluded)."""
+    """Add the timestamp, app version (the release, and the frozen stamp the hash uses, D-56), data versions, the data
+    release they came from (D-62, not hashed) and the hash of the configuration (timestamp excluded)."""
     rec = dict(rec)
     rec["app_version"] = APP_VERSION
     rec["hash_version"] = HASH_VERSION
     rec["data_versions"] = data.data_versions()
+    rec["data_release"] = data.STORE.describe()          # D-62: local folder or remote release
     rec["config_hash"] = record_hash(rec)
     rec["generated"] = datetime.now().isoformat(timespec="seconds")
     return rec
 
 
-def archive(pdf: bytes, record: dict) -> Path:
-    """Write the PDF and its JSON record to reports/ and append the record to reports/report_log.jsonl."""
+def archive(pdf: bytes, record: dict) -> Path | None:
+    """Write the PDF and its JSON record to reports/ and append the record to reports/report_log.jsonl. Nothing is kept
+    when the archive is off (STIF_REPORT_ARCHIVE=off on a shared public server, config.REPORT_ARCHIVE)."""
+    if not REPORT_ARCHIVE:
+        return None
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     stem = f"{stamp}_{record['report_type']}_{record['state']}_{record['config_hash']}"
@@ -321,8 +327,11 @@ def archive(pdf: bytes, record: dict) -> Path:
     return path
 
 
-def archive_extra(bundle: bytes, record: dict, what: str) -> Path:
-    """Keep a zip that belongs to a report (reproduction code, report assets) in reports/ beside the PDFs."""
+def archive_extra(bundle: bytes, record: dict, what: str) -> Path | None:
+    """Keep a zip that belongs to a report (reproduction code, report assets) in reports/ beside the PDFs (not when the
+    archive is off)."""
+    if not REPORT_ARCHIVE:
+        return None
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     path = REPORTS_DIR / f"{stamp}_{record['report_type']}_{record['state']}_{record['config_hash']}_{what}.zip"
@@ -330,7 +339,7 @@ def archive_extra(bundle: bytes, record: dict, what: str) -> Path:
     return path
 
 
-def archive_code(bundle: bytes, record: dict) -> Path:
+def archive_code(bundle: bytes, record: dict) -> Path | None:
     """Keep a reproduction-code bundle in reports/ beside the PDFs (same configuration hash in the name)."""
     return archive_extra(bundle, record, "code")
 
@@ -389,7 +398,8 @@ def _record_section(b: Builder, rec: dict, full: bool):
                 "Regional assignments", col_widths=[1.2 * inch, 0.6 * inch, 4.7 * inch], font_size=6.6)
     for key, title in (("counties", "Counties"), ("weighting", "Weighting configuration"),
                        ("model_specifications", "Model specifications"), ("evaluation_period", "Evaluation period"),
-                       ("data_versions", "Data files (SHA-256 of contents; before D-59, modification time)")):
+                       ("data_versions", "Data files (SHA-256 of contents; before D-59, modification time)"),
+                       ("data_release", "Data release (local folder or public release, D-62)")):
         val = rec.get(key)
         if not val:
             continue

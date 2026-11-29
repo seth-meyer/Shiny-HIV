@@ -7,7 +7,7 @@
 
 The reproduction scripts read only the AtlasPlus panel, the population table and the geography files. The three
 data/ehe/*.parquet files are extracts of the restricted PS21-2102 workbook: the default includes them (the app runs
-on them) and the README flags them as local-use only; --exclude-restricted leaves them out.
+on them; public data, D-62); --exclude-restricted still leaves them out.
 
 # R: zip::zip("parquet_data.zip", files = list.files("data", pattern = "parquet$|geojson$", recursive = TRUE))
 """

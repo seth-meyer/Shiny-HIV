@@ -10,7 +10,7 @@ import pandas as pd
 from shiny import module, reactive, render, req, ui
 
 from .. import reports
-from ..config import REPORTS_DIR, STATE_NAMES, SUPPRESSION_MODES
+from ..config import REPORT_ARCHIVE, REPORTS_DIR, STATE_NAMES, SUPPRESSION_MODES
 from ..ui_helpers import caption, md_caption
 
 
@@ -26,7 +26,11 @@ def panel_ui():
         ui.h4("Report log", class_="mt-2"),
         md_caption(f"Every PDF built in the app is archived in `{REPORTS_DIR.name}/` with a JSON record of its "
                    "configuration: state, counties, regional assignments, index base year, weighting, model "
-                   "specification and evaluation period. Select a row to see the full record."),
+                   "specification and evaluation period. Select a row to see the full record."
+                   if REPORT_ARCHIVE else
+                   "**Reports are not archived on this public server** (`STIF_REPORT_ARCHIVE=off`): it is shared by every "
+                   "visitor and its disk is reset on restart. Each PDF still carries its full configuration record and "
+                   "hash, so a downloaded report can be restored from its hash in a local copy of the app."),
         ui.output_data_frame("log"),
         ui.output_ui("detail"),
     )

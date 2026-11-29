@@ -212,7 +212,7 @@ def test_data_zip_manifest_and_restricted_files(tmp_path):
         readme = z.read("parquet_data/README.md").decode()
         has_ehe = any(n.startswith("parquet_data/ehe/") for n in names)
         assert has_ehe == include
-        assert ("do not redistribute" in readme) == include
+        assert ("**PS21-2102 extracts:**" in readme) == include     # the note on the ehe/ files (D-62; was D-19)
         for rel in codegen.DATA_FILES:
             if (codegen.DATA / rel).exists() and (include or rel not in codegen.RESTRICTED):
                 body = z.read(f"parquet_data/{rel}")

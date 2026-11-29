@@ -1,0 +1,49 @@
+{
+ "dataset": "stif",
+ "title": "STI Forecasting (stif-app) data: county HIV/STI panel, population, geography and EHE/PS21-2102 extracts",
+ "description": "Every data file the Shiny-HIV-Econometrics app (stif-app) reads: the CDC AtlasPlus county panel (HIV diagnoses and prevalence 2008-2024; chlamydia, gonorrhea, primary and secondary syphilis 2000-2023; 50 states + DC) with suppression status, county and state population (AtlasPlus-implied denominators, 2020 Census counts, ACS 5-year), county geography (boundaries, centroids, adjacency), the EHE / PS21-2102 extracts, and the Paper STI Index v2 California regions. Built by scripts/build_*.py; see docs/SOURCES.md and docs/DATA_DICTIONARY.md.",
+ "repository": "https://github.com/seth-meyer/Shiny-HIV-Econometrics",
+ "bucket": "research-data",
+ "data_dir": "data",
+ "data_access_module": "stif/data_access.py",
+ "extracted": "AtlasPlus exports dated 2026-10-29; Census boundary and adjacency files 2026-11-11; ACS 5-year fetched 2026-11-18; built 2026-11-18 to 2026-11-19 (docs/SOURCES.md).",
+ "include": [
+  "atlas/atlas_county_panel.parquet",
+  "population/county_population.parquet",
+  "population/state_population.parquet",
+  "geo/county_info.parquet",
+  "geo/adjacency.parquet",
+  "geo/counties.geojson",
+  "geo/states.geojson",
+  "ehe/ehe_counties.parquet",
+  "ehe/ehe_cbos.parquet",
+  "ehe/ehe_state_tiers.parquet",
+  "reference/default_regions.json"
+ ],
+ "exclude": [],
+ "never_publish": ["cache/*"],
+ "hold": [],
+ "license": {
+  "data": "Public data; no licence asserted beyond the sources' own terms",
+  "url": null,
+  "attribution": "Seth Meyer, STI Forecasting data (https://github.com/seth-meyer/Shiny-HIV-Econometrics); CDC NCHHSTP AtlasPlus; U.S. Census Bureau",
+  "notes": "County-level public aggregates only (AtlasPlus suppression carried as obs_status); no individual-level or identifiable data. The PS21-2102 extracts are public data assembled by Seth Meyer; publication approved by Seth on 2026-11-29 (DECISIONS D-62, replacing D-19). The code licence (MIT, D-61) does not cover these files."
+ },
+ "sources": [
+  {"name": "CDC NCHHSTP AtlasPlus county exports (HIV diagnoses and prevalence 2008-2024; chlamydia, gonorrhea, primary and secondary syphilis 2000-2023)", "url": "https://www.cdc.gov/nchhstp/atlas/", "accessed": "files dated 2026-10-29 (exported for HW5)", "file": "atlas/atlas_county_panel.parquet"},
+  {"name": "U.S. Census Bureau, Cartographic Boundary Files, counties 1:500,000 (2023; 2021 for the eight legacy Connecticut counties)", "url": "https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html", "file": "geo/counties.geojson, geo/states.geojson, geo/county_info.parquet"},
+  {"name": "U.S. Census Bureau, County Adjacency File, 2025", "url": "https://www.census.gov/geographies/reference-files/time-series/geo/county-adjacency.html", "accessed": "2026-11-11", "file": "geo/adjacency.parquet"},
+  {"name": "U.S. Census Bureau, American Community Survey 5-year estimates, table B01003, 2010-2024", "url": "https://api.census.gov/data/", "accessed": "2026-11-18", "file": "population/*.parquet (source acs5)"},
+  {"name": "2020 Census county counts and EHE state tiers, from the PS21-2102 workbook (ehe-dashboard-shiny)", "file": "population/*.parquet (source census2020; state EHE columns)"},
+  {"name": "PS21-2102 workbook extracts: EHE county typology, CBO directory, state tiers (ehe-dashboard-shiny)", "file": "ehe/*.parquet"},
+  {"name": "Paper STI Index v2 California regions (R/STI_index_v2.r)", "file": "reference/default_regions.json"}
+ ],
+ "groups": [
+  {"name": "atlas", "patterns": ["atlas/*"], "title": "AtlasPlus county panel", "description": "One row per county x measure x year: cases, rate, AtlasPlus flags, obs_status (positive/zero/suppressed/not available), suppression bounds and status transitions."},
+  {"name": "population", "patterns": ["population/*"], "title": "Population", "description": "County (fips x year x source) and state population: AtlasPlus-implied total and 13+ denominators, 2020 Census counts, ACS 5-year; state EHE status columns."},
+  {"name": "geo", "patterns": ["geo/*"], "title": "Geography", "description": "County and state boundaries (GeoJSON), county centroids and areas (both Connecticut vintages), county adjacency with shared-boundary lengths."},
+  {"name": "ehe", "patterns": ["ehe/*"], "title": "EHE / PS21-2102", "description": "EHE Phase 1 county typology (EHE, rural burden, CBO count, high population), the PS21-2102 CBO directory and state EHE tiers."},
+  {"name": "reference", "patterns": ["reference/*"], "title": "Reference", "description": "Default regional assignments (Paper STI Index v2 regions for California)."}
+ ],
+ "verify_column_subsets": {}
+}

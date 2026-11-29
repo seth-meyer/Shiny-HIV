@@ -803,3 +803,30 @@ push.").**
   the licence says), not the source folders, and not `www/topojson/usa_110m.json`, third-party map data under its own
   terms.
 - **Not changed:** no analysis, record, hash or version (still 1.6.0); `uv lock --check` passes.
+
+**D-62 (2026-11-29) Public deployment: the data are published as an immutable release in Cloudflare R2 and read through
+one data layer (Seth: "Include restricted EHE files in the upload. None of that data is private, all of it is public and
+arranged by me."). Replaces D-19.**
+- **Publication:** every data file the app reads may be published, the PS21-2102 extracts (`data/ehe/`, the 2020 counts
+  and the state EHE columns in `data/population/`) included. Data are still never committed to git (rule 7); they are
+  published only as a release: `stif/v1.0.0` in the R2 bucket `research-data` (11 files, 7.2 MB; `data_release.json`,
+  `scripts/data_release.py`), with a manifest of each file's SHA-256, MD5, rows, row groups, compression and schema,
+  plus sources and access dates. A changed file is a new release name, never an overwrite. Wording that said "local use
+  only / never deploy" (CLAUDE.md rule 3, README, SOURCES, the Population tab caption, the parquet_data README note,
+  the code-bundle captions, `build_reference.py`) now states this.
+- **Primary repository:** `~/Workshop/Shiny Projects/Shiny HIV Econometrics` (a clone of
+  `seth-meyer/Shiny-HIV-Econometrics` with the git-ignored `data/` and `reports/` copied in); every push comes from
+  here. `~/Workshop/Shiny Projects/STI Index App` is a frozen copy.
+- **Data layer:** `stif/data_access.py`, used by `stif/data.py` (`STORE`) and `codegen`. `DATA_MODE` unset = the old
+  code path (`pandas.read_parquet`, file reads on `data/`); `DATA_MODE=remote` reads the pinned release
+  (`config.DATA_RELEASE`) through DuckDB `httpfs`, one connection per Shiny session. No analysis, default, record field
+  or hash changed: remote fingerprints come from the manifest's SHA-256 of the same bytes, so a configuration hashes
+  the same locally and on the server. New record key `data_release` (in `NOT_HASHED`), shown in the PDF record tables.
+- **Exactness, checked:** all 11 files read remotely equal the local reads (`assert_frame_equal`, `check_exact=True`).
+  The AtlasPlus panel's categoricals (`obs_status`, `prev_status`) lose their category order through DuckDB, so that
+  file is fetched whole (SHA-256 checked) and decoded by pandas.
+- **Shared server:** `STIF_REPORT_ARCHIVE=off` keeps reports off the server's disk (shared by every visitor, reset on
+  restart); the Report log tab says so. Reports are still built and downloaded with their full records and hashes.
+- **Hosting:** Posit Connect Cloud from GitHub (`app.py` loads `stif-app.py`; Python 3.13; `requirements.txt` exported
+  from `uv.lock` without the dev and build groups). Settings and open items: `docs/DEPLOYMENT.md`. Not deployed yet; no
+  custom data domain yet (r2.dev is for development only).

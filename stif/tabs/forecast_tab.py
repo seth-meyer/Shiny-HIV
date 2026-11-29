@@ -106,8 +106,8 @@ def panel_ui():
                          md_caption("Standalone scripts that rebuild this report's tables, figures and results from "
                                     "the parquet files, outside the app, natively in Python and in R. Each script "
                                     "carries the report's configuration hash. Send them with parquet_data.zip, the "
-                                    "data bundle the scripts read; it also holds the restricted PS21-2102 extracts, "
-                                    "marked local-use only in its README (no script reads them)."),
+                                    "data bundle the scripts read; it also holds the PS21-2102 extracts "
+                                    "(public data; no script reads them)."),
                          ui.input_checkbox_group("code_langs", None, {"python": "Python", "r": "R"},
                                                  selected=["python", "r"], inline=True),
                          ui.div(ui.download_button("code", "Download reproduction code (.zip)"),

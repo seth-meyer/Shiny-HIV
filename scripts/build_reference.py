@@ -12,7 +12,7 @@ Writes (all under data/):
   geo/adjacency.parquet     queen-contiguity edges: Census county adjacency file (2025, CT planning regions) plus
                             polygon contiguity for the legacy CT counties (they are absent from the 2025 file)
   ehe/ehe_counties.parquet, ehe/ehe_cbos.parquet, ehe/ehe_state_tiers.parquet   PS21-2102 workbook extracts
-                            (restricted-derived: local use only, never commit, never deploy)
+                            (public data assembled by Seth; deployable in the data release, never committed; D-62)
   reference/default_regions.json   California's four regions from Paper STI Index v2 (TDA basins 1-10)
 
 # R: sf::st_read() |> sf::st_transform(4326) |> rmapshaper::ms_simplify(); spdep::poly2nb() for the CT contiguity.

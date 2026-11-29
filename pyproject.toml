@@ -18,6 +18,7 @@ dependencies = [
     "matplotlib>=3.9",          # PDF figures and the mathtext equations (also ships the DejaVu fonts)
     "reportlab>=4.2",
     "pillow>=10",
+    "duckdb>=2.0.1",            # remote mode: reads the public data release over HTTPS (stif/data_access.py, D-62)
 ]
 
 [dependency-groups]

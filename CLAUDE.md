@@ -14,7 +14,9 @@ features. Seth Meyer, UWM health-economics PhD candidate. README.md is the user 
 1. Source folders (HW5, Paper STI Index, ehe-dashboard-shiny, TDA-EHE) are read-only. TDA-EHE is a style guide only:
    never import from it or integrate it.
 2. Never fabricate data, crosswalks or results. Cannot find it: stop and ask.
-3. `data/ehe/` is restricted-derived (PS21-2102 workbook): local use only, never deploy, never commit.
+3. `data/ehe/` holds PS21-2102 workbook extracts: public data assembled by Seth (D-62, 2026-11-29, replacing D-19).
+   Every data file may be published, but only through the data release (`scripts/data_release.py` -> Cloudflare R2);
+   never commit data to git.
    `secrets.toml` holds the Census key: never print or write it.
 4. Downloads: name the file, source and size, get Seth's OK; log in docs/SOURCES.md.
 5. No heavy compute at app start; long fits run in ExtendedTasks; shared code lives in stif/pipeline.py.

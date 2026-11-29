@@ -8,6 +8,8 @@ Each row: what the Python in this project does, and the R you would write for th
 |---|---|---|
 | Read a parquet | `pd.read_parquet(path)` | `arrow::read_parquet(path)` |
 | Cache a loader | `@functools.lru_cache` | `memoise::memoise(f)` |
+| Read local or remote data with one switch | `data.STORE.read_parquet(path)` (`stif/data_access.py`; `DATA_MODE=remote` reads the R2 release through DuckDB) | `if (Sys.getenv("DATA_MODE") == "remote") DBI::dbGetQuery(con, "SELECT * FROM read_parquet(?)", params = list(url)) else arrow::read_parquet(path)` |
+| One database connection per Shiny session | `data_access.DataStore._connection()`, closed by `session.on_ended(...)` | `con <- duckdb::dbConnect(duckdb::duckdb()); session$onSessionEnded(function() DBI::dbDisconnect(con))` |
 | Lag within county | `g.groupby("fips")["z"].shift(k)` | `dplyr::group_by(fips) \|> mutate(z_k = dplyr::lag(z, k))` |
 | Complete grid | `pd.MultiIndex.from_product([fips, years])` + `reindex` | `tidyr::complete(fips, year)` |
 | Implied denominator | `1e5 * cases / rate` then `groupby(...).median()` | `mutate(pop = 1e5 * cases / rate) \|> summarise(median(pop))` |

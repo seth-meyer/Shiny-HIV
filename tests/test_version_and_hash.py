@@ -99,6 +99,7 @@ def test_data_are_fingerprinted_by_content(tmp_path, monkeypatch):
     f = tmp_path / "x.parquet"
     f.write_bytes(b"abc")
     monkeypatch.setattr(data, "DATA_FILES", (f, tmp_path / "gone.parquet"))
+    monkeypatch.setattr(data, "STORE", data.data_access.DataStore(tmp_path, "stif", "v1", environ={}))  # local files
     a = data.data_versions()
     assert a == {"x.parquet": "sha256:" + hashlib.sha256(b"abc").hexdigest(), "gone.parquet": "missing"}
     os.utime(f, (1, 1))                                                          # touched: new mtime, same bytes

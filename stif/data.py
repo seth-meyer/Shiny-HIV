@@ -1,21 +1,27 @@
 """Data layer: every file the app reads is opened here, once, and cached for the life of the process.
 
-The app reads only the prebuilt files under data/ (built by scripts/build_*.py); nothing here touches the network or
-the source folders. All loaders are memoised with functools.lru_cache (Shiny keeps one Python process alive).
+The app reads only the prebuilt files under data/ (built by scripts/build_*.py), through `STORE`
+(stif/data_access.py): the local data/ folder by default, or, with DATA_MODE=remote, the same files from the pinned
+public data release (docs/DEPLOYMENT.md); the paths, the bytes and therefore the fingerprints (D-59) are the same.
+All loaders are memoised with functools.lru_cache (Shiny keeps one Python process alive).
 
 # R: the equivalent is a set of memoise::memoise()d readers around arrow::read_parquet() and jsonlite::read_json().
 """
 from __future__ import annotations
 
 import functools
-import json
 
 import numpy as np
 import pandas as pd
 
+from . import data_access
 from . import suppression as sp
-from .config import (ADJACENCY, ATLAS_PANEL, COUNTY_INFO, DEFAULT_REGIONS, EHE_CBOS, EHE_COUNTIES, EHE_TIERS,
-                     FIPS_TO_USPS, GEO_COUNTIES, GEO_STATES, MEASURES, POPULATION, STATE_NAMES, STATE_POPULATION)
+from .config import (ADJACENCY, ATLAS_PANEL, COUNTY_INFO, DATA_DIR, DATA_RELEASE, DEFAULT_REGIONS, EHE_CBOS, EHE_COUNTIES,
+                     EHE_TIERS, FIPS_TO_USPS, GEO_COUNTIES, GEO_STATES, MEASURES, POPULATION, STATE_NAMES,
+                     STATE_POPULATION)
+
+# Every data file is read through STORE: local data/ or the pinned remote release (stif/data_access.py, D-62).
+STORE = data_access.DataStore(DATA_DIR, "stif", DATA_RELEASE)
 
 
 class DataMissingError(FileNotFoundError):
@@ -23,7 +29,10 @@ class DataMissingError(FileNotFoundError):
 
 
 def _need(path, script: str):
-    if not path.exists():
+    if not STORE.exists(path):
+        if STORE.remote:
+            raise DataMissingError(f"{STORE.rel(path)} is not in data release {STORE.dataset} {STORE.release} "
+                                   "(DATA_BASE_URL / DATA_RELEASE; see docs/DEPLOYMENT.md)")
         raise DataMissingError(f"{path} is missing. Build it with: uv run python scripts/{script}  (see README.md)")
 
 
@@ -34,13 +43,13 @@ def _need(path, script: str):
 def population() -> pd.DataFrame:
     """Long county population table: fips, state, year, source, population, method."""
     _need(POPULATION, "build_population.py")
-    return pd.read_parquet(POPULATION)
+    return STORE.read_parquet(POPULATION)
 
 
 @functools.lru_cache(maxsize=1)
 def state_population() -> pd.DataFrame:
     _need(STATE_POPULATION, "build_population.py")
-    return pd.read_parquet(STATE_POPULATION)
+    return STORE.read_parquet(STATE_POPULATION)
 
 
 @functools.lru_cache(maxsize=1)
@@ -60,7 +69,7 @@ def panel() -> pd.DataFrame:
     prev_status, status_changed, run_length, pop_total, pop13, population (the measure's own denominator).
     """
     _need(ATLAS_PANEL, "build_atlas_panel.py")
-    df = pd.read_parquet(ATLAS_PANEL)
+    df = STORE.read_parquet(ATLAS_PANEL)
     for c in ("state", "fips", "county", "disease"):
         df[c] = df[c].astype(str)
     df["year"] = df["year"].astype(int)
@@ -101,13 +110,13 @@ def year_bounds(disease: str) -> tuple[int, int]:
 @functools.lru_cache(maxsize=1)
 def county_info() -> pd.DataFrame:
     _need(COUNTY_INFO, "build_reference.py")
-    return pd.read_parquet(COUNTY_INFO)
+    return STORE.read_parquet(COUNTY_INFO)
 
 
 @functools.lru_cache(maxsize=1)
 def _counties_geojson() -> dict:
     _need(GEO_COUNTIES, "build_reference.py")
-    return json.loads(GEO_COUNTIES.read_text())
+    return STORE.read_json(GEO_COUNTIES)
 
 
 @functools.lru_cache(maxsize=64)
@@ -121,7 +130,7 @@ def counties_geojson(states: tuple[str, ...]) -> dict:
 @functools.lru_cache(maxsize=1)
 def states_geojson() -> dict:
     _need(GEO_STATES, "build_reference.py")
-    return json.loads(GEO_STATES.read_text())
+    return STORE.read_json(GEO_STATES)
 
 
 @functools.lru_cache(maxsize=1)
@@ -143,7 +152,7 @@ def county_rings() -> dict[str, list[tuple[np.ndarray, np.ndarray]]]:
 @functools.lru_cache(maxsize=1)
 def adjacency() -> pd.DataFrame:
     _need(ADJACENCY, "build_reference.py")
-    return pd.read_parquet(ADJACENCY)
+    return STORE.read_parquet(ADJACENCY)
 
 
 def county_names(state: str) -> dict[str, str]:
@@ -173,12 +182,12 @@ def map_fips(state: str, disease: str, year: int) -> list[str]:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# EHE / PS21-2102 (restricted-derived; local use only)
+# EHE / PS21-2102 workbook extracts (public data assembled by Seth; deployable, D-62)
 # ---------------------------------------------------------------------------------------------------------------------
 @functools.lru_cache(maxsize=1)
 def ehe_counties() -> pd.DataFrame:
     _need(EHE_COUNTIES, "build_reference.py")
-    df = pd.read_parquet(EHE_COUNTIES)
+    df = STORE.read_parquet(EHE_COUNTIES)
     df["GEOID"] = df["GEOID"].astype(str).str.zfill(5)
     df["state_abbr"] = df["GEOID"].str[:2].map(FIPS_TO_USPS)
     return df
@@ -187,7 +196,7 @@ def ehe_counties() -> pd.DataFrame:
 @functools.lru_cache(maxsize=1)
 def ehe_cbos() -> pd.DataFrame:
     _need(EHE_CBOS, "build_reference.py")
-    df = pd.read_parquet(EHE_CBOS)
+    df = STORE.read_parquet(EHE_CBOS)
     df["GEOID"] = df["GEOID"].astype(str).str.zfill(5)
     df["state_abbr"] = df["GEOID"].str[:2].map(FIPS_TO_USPS)
     return df
@@ -196,7 +205,7 @@ def ehe_cbos() -> pd.DataFrame:
 @functools.lru_cache(maxsize=1)
 def ehe_tiers() -> pd.DataFrame:
     _need(EHE_TIERS, "build_reference.py")
-    return pd.read_parquet(EHE_TIERS)
+    return STORE.read_parquet(EHE_TIERS)
 
 
 def ehe_fips(state: str) -> list[str]:
@@ -211,9 +220,9 @@ def cbo_fips(state: str) -> list[str]:
 
 @functools.lru_cache(maxsize=1)
 def default_regions() -> dict:
-    if not DEFAULT_REGIONS.exists():
+    if not STORE.exists(DEFAULT_REGIONS):
         return {}
-    return json.loads(DEFAULT_REGIONS.read_text())
+    return STORE.read_json(DEFAULT_REGIONS)
 
 
 DATA_FILES = (ATLAS_PANEL, POPULATION, STATE_POPULATION, COUNTY_INFO, ADJACENCY, GEO_COUNTIES, EHE_COUNTIES,
@@ -221,9 +230,11 @@ DATA_FILES = (ATLAS_PANEL, POPULATION, STATE_POPULATION, COUNTY_INFO, ADJACENCY,
 
 
 def _sha256(path) -> str:
-    """SHA-256 of a file's bytes. Not cached: a cache keyed on size and modification time can miss a rewrite within
+    """SHA-256 of a local file's bytes (or None when it is absent). Not cached: a cache keyed on size and modification time can miss a rewrite within
     the file system's time resolution, and the data files (about 4 MB) hash in milliseconds."""
     import hashlib
+    if not path.exists():
+        return None
     h = hashlib.sha256()
     with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
@@ -238,10 +249,8 @@ def data_versions() -> dict[str, str]:
     # R: paste0("sha256:", digest::digest(file = path, algo = "sha256"))"""
     out = {}
     for p in DATA_FILES:
-        if p.exists():
-            out[p.name] = "sha256:" + _sha256(p)
-        else:
-            out[p.name] = "missing"
+        digest = _sha256(p) if not STORE.remote else STORE.sha256(p)   # remote: the release manifest's
+        out[p.name] = "sha256:" + digest if digest else "missing"
     return out
 
 
@@ -249,5 +258,7 @@ def data_mtimes() -> dict[str, str]:
     """The stamps records carried before D-59 (modification time in the computer's local time zone), kept only to
     compare an old record with the files now (stif/restore.py); never hashed again."""
     from datetime import datetime
+    if STORE.remote:                                       # a release has no modification times
+        return {p.name: f"release {STORE.release}" if STORE.exists(p) else "missing" for p in DATA_FILES}
     return {p.name: datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="seconds") if p.exists()
             else "missing" for p in DATA_FILES}

@@ -22,3 +22,8 @@ parquet_data.zip
 
 # Exported deliverables (generated reports, code zips, data zips)
 To Export/
+
+# data releases built by scripts/data_release.py (published to R2, never committed)
+dist/
+# cf CLI per-project cache (holds the Cloudflare account ID and name)
+.cloudflare/

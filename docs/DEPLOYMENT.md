@@ -1,0 +1,128 @@
+# Deployment: GitHub → Posit Connect Cloud, data in Cloudflare R2 (D-62)
+
+How stif-app runs publicly, where its data lives, and how a data release is made. Decision: `docs/DECISIONS.md` D-62
+(2026-11-29). Shiny-TDA uses the same architecture (bucket `research-data`, dataset `tda-ehe`); the two repositories
+share the data-layer interface, not code (each has its own identical `data_access.py`; ground rule 1).
+
+## Architecture
+
+| Piece | What | Where |
+|---|---|---|
+| Source code | this repository (primary, pushed from `~/Workshop/Shiny Projects/Shiny HIV Econometrics`) | https://github.com/seth-meyer/Shiny-HIV-Econometrics |
+| App hosting | Posit Connect Cloud, deployed from `main` | `https://<content-id>.share.connect.posit.cloud` (set at first deploy) |
+| Data | immutable release `stif/v1.0.0` in R2 bucket `research-data` (public, read-only) | dev URL `https://pub-d10927e51f394326bd9e45b781816306.r2.dev/stif/v1.0.0/` |
+| Data layer | `stif/data_access.py`: local `data/` (default) or the remote release through DuckDB `httpfs` | `stif/data.py` (`STORE`) |
+| Website | project page `projects/shiny-hiv.qmd` | https://seth-meyer.github.io/projects/shiny-hiv.html |
+
+The deployment bundle is the git repository (no `data/`, rule 7); the app reads the release over HTTPS. A data update is
+a new release name plus a one-line change of `config.DATA_RELEASE`; a code update never touches the data.
+
+## Data modes and settings (environment variables)
+
+| Variable | Local development | Posit Connect Cloud |
+|---|---|---|
+| `DATA_MODE` | unset (= `local`): reads `data/` exactly as before | `remote` |
+| `DATA_BASE_URL` | — | the public data origin, e.g. `https://pub-d10927e51f394326bd9e45b781816306.r2.dev` (development only; see "Open items") |
+| `DATA_RELEASE` | — | unset: the release this app version pins (`v1.0.0`) |
+| `STIF_REPORT_ARCHIVE` | unset (= on): reports archived in `reports/`, listed in the Report log | `off`: the server is shared by every visitor and its disk resets on restart |
+| `DATA_DIR` | optional: another folder with the `data/` layout | — |
+| `DUCKDB_EXTENSION_DIRECTORY` | — | optional, if the home directory is read-only |
+
+No credential is involved: the release is public. Uploads use the publisher's own `cf auth login`. `secrets.toml` (the
+Census key) is never part of a release or the repository.
+
+Remote mode: one DuckDB connection per Shiny session (opened on its first read, closed when the session ends; start-up
+reads use one process connection), `httpfs` loaded once per connection, each query on its own cursor; the release
+manifest is the file index. Every loader in `stif/data.py` is still memoised (`lru_cache`), so each file is fetched at
+most once per process and the analysis code receives the same DataFrames as before: Parquet results are cast back to the
+file's stored Arrow schema, and the AtlasPlus panel, whose `obs_status` and `prev_status` are pandas categoricals (category
+order drives codes, sorting and groupby order, and DuckDB cannot carry it), is fetched whole through `httpfs`
+(SHA-256 checked) and decoded by pandas itself.
+
+**Fingerprints and hashes (D-59) are unchanged:** remote `data_versions` come from the manifest's SHA-256 of the same
+bytes, so a configuration has the same hash locally and on the server. Each record also carries `data_release` (mode,
+dataset, release, source, manifest SHA-256), listed in `NOT_HASHED`, so no existing hash moves.
+
+## Posit Connect Cloud settings
+
+1. Publish → Shiny → repository `seth-meyer/Shiny-HIV-Econometrics`, branch `main`, **primary file `app.py`** (a thin
+   loader for `stif-app.py`, whose hyphen makes it unimportable).
+2. **Python 3.13** (`.python-version`; the project requires `>=3.12`; the dropdown's default is 3.11).
+3. Dependencies: `requirements.txt` at the root, exported from `uv.lock` without the dev and build groups:
+   `uv export --no-default-groups --no-hashes --no-emit-project --format requirements-txt -o requirements.txt`.
+   Re-export it whenever `uv.lock` changes.
+4. Variables: `DATA_MODE=remote`, `DATA_BASE_URL=<public data origin>`, `STIF_REPORT_ARCHIVE=off`.
+5. "Automatically publish on push" is on by default: every push to `main` redeploys.
+6. After the first deploy, check: the sidebar footer reads `stif-app 1.6.0 · data release stif v1.0.0`; an STI Index
+   run and its PDF work; the PDF's record lists the data release; two browsers at once work independently.
+7. Resources (content settings): Connect Cloud starts up to 10 worker processes per app by default (20 connections
+   each), and every worker loads and memoises its own copy of the data: about 390 MB per worker as measured here.
+   On a plan with little memory, lower **Max Worker Processes** (1-2 is plenty for light traffic) rather than
+   letting workers run out of memory. The default Startup Timeout (60 s) is ample: start-up takes about 2-4 s.
+   A custom name gives `https://[account-name]-[custom-name].share.connect.posit.cloud`.
+
+Long fits already run in ExtendedTasks (rule 5); their threads use their session's connection through their own
+cursors.
+
+## Making a data release
+
+```bash
+uv run python scripts/data_release.py build   --release v1.1.0     # manifest -> dist/data-release/stif/v1.1.0/
+uv run python scripts/data_release.py publish --release v1.1.0     # needs `cf auth login`; manifest uploaded last
+uv run python scripts/data_release.py verify  --release v1.1.0 --base-url https://<public data origin>
+uv run python scripts/data_release.py fetch   --release v1.0.0 --base-url https://<public data origin>   # fresh clone
+```
+
+Then set `DATA_RELEASE = "v1.1.0"` in `stif/config.py`, run the tests, commit and push. A release name is never reused;
+`publish` refuses to overwrite different content and stops if the manifest already exists; `verify` must report 0
+failures before the app pins the release. Contents: `data_release.json` (the 11 files the app reads; `data/cache/` is
+never published). The manifest records each file's bytes, SHA-256, MD5, group and, for Parquet, rows, row groups,
+compression, writer and schema, plus sources, access dates and the publication approval (D-62).
+
+## Audit (2026-11-29)
+
+- **App data reads:** all in `stif/data.py` (paths in `stif/config.py`), each file loaded whole once and filtered in
+  pandas; plus `codegen.data_zip()` (the parquet_data.zip download) and `codegen.data_md5()` (reproduction bundles).
+  Never read by the app: `atlas/atlas_manifest.csv`, `reference/county_adjacency2025.txt`, `data/cache/acs/`.
+- **Inventory (release v1.0.0):** 11 files, 7.2 MB, 547,874 rows. `atlas/atlas_county_panel` 2.08 MB / 334,434 rows;
+  `population/county_population` 1.40 MB / 182,230; `population/state_population` 2,941; `geo/county_info` 3,152;
+  `geo/adjacency` 18,626; `geo/counties.geojson` 3.05 MB / 3,152 features; `geo/states.geojson` 51 features;
+  `ehe/ehe_counties` 3,143; `ehe/ehe_cbos` 93; `ehe/ehe_state_tiers` 52; `reference/default_regions.json`.
+- **Layout:** one row group per file, Snappy, pyarrow 24-26. The app reads every file in full, so remote reads are
+  whole-file and repartitioning would gain nothing; the files are small enough to keep in memory per process (as now).
+- **Shared data:** no file is shared with Shiny-TDA byte for byte (both start from AtlasPlus, Census geography and the
+  EHE list, built separately); consolidating them would change results and is not proposed.
+- **Licensing and publication:** AtlasPlus and Census data are public U.S. federal data; the PS21-2102 extracts (and the
+  2020 counts and state EHE columns taken from that workbook) are public data assembled by Seth, published on his
+  decision (D-62, replacing D-19). County aggregates only; suppression is carried as `obs_status`.
+- **Verification:** `data_release.py verify`: 11/11 files identical to local reads (`assert_frame_equal`,
+  `check_exact=True`); `exists`/`glob` agree in all 5 folders. Test suite: 185 pass locally (1 skipped: the live-release check, which
+  needs `DATA_TEST_BASE_URL`); all 186 pass with `DATA_MODE=remote` against R2, the live-release check included.
+- **Performance (Seth's Mac → r2.dev, first load, uncached):** start-up (panel + population, `states_with_data`) 1.7 s
+  (local 0.19 s); geography (county info, adjacency, both GeoJSON files, regions) 1.2 s (local 0.03 s); EHE tables and
+  state population 0.7 s; any memoised load 0 s; parquet_data.zip 0.2 s. Peak memory 386 MB (local 323 MB). The data
+  fingerprints, and so every configuration hash, are identical in both modes. Nothing is optimised yet; measure again
+  on Connect Cloud.
+
+## Status against the implementation brief
+
+| Item | Status |
+|---|---|
+| Bucket `research-data`, immutable versioned paths, manifest with SHA-256/schema/rows/sources/licence | done |
+| Representative file first, HTTP range requests, DuckDB partial reads | done (on the TDA release; same bucket) |
+| Data layer: local default, remote via DuckDB, one connection per session, closed at session end | done |
+| Remote results equal local results | done (every file; the full suite in remote mode) |
+| Release identifier in outputs: app version, data release, timestamp, parameters in every report | done (`data_release` record key; sidebar footer) |
+| `requirements.txt`, entry point, Python version | done (`app.py`, 3.13) |
+| Report archive on a shared server | done (`STIF_REPORT_ARCHIVE=off`) |
+| Custom data domain; r2.dev for development only | **open**: the Cloudflare account has no domain yet |
+| Cache headers for immutable releases | **open**: a Cache Rule on the custom domain |
+| Deploy and test on Connect Cloud (restart, republish, concurrent sessions, outbound HTTPS, iframe headers) | **open**: Seth's step in the Connect Cloud UI |
+
+## Open items
+
+1. **Custom domain** for the data (shared with Shiny-TDA): add a domain to Cloudflare, attach it to `research-data`, add a
+   Cache Rule for the versioned paths (one year: they never change), set `DATA_BASE_URL` to it, disable r2.dev.
+2. **Deploy**, then measure start-up and the first STI Index run on Connect Cloud.
+3. **Licence for the data release:** the manifest asserts none beyond the sources' terms. If you want one (as Shiny-TDA's
+   CC BY 4.0), it goes in `data_release.json` and the next release.

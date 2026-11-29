@@ -136,9 +136,13 @@ Provenance of each source is in [`docs/SOURCES.md`](docs/SOURCES.md).
 
 ```
 stif-app.py              the app: global sidebar (state, suppression mode, report author) + six tabs
+app.py                   deployment entry point (Posit Connect Cloud's primary file; loads stif-app.py)
+requirements.txt         deployment dependencies, exported from uv.lock (docs/DEPLOYMENT.md)
+data_release.json        what goes into a data release (scripts/data_release.py)
 stif/
   config.py              paths, labels, colours, model constants
-  data.py                every file read, cached (lru_cache); nothing touches the network
+  data.py                every file read, cached (lru_cache), through data_access.STORE
+  data_access.py         local data/ (default) or the public data release over HTTPS (DATA_MODE=remote; DuckDB)
   suppression.py         obs_status, censoring bounds, the suppression toggle (apply_mode)
   imputation.py          multiple imputation of suppressed HIV counts (NB2, data augmentation) + Rubin's rules
   sti_forecast.py        2024 STI values: Ridge / LASSO / elastic net per region, the back-test winner and its bands
@@ -158,17 +162,31 @@ stif/
   figures.py, plotly_output.py, ui_helpers.py   app charts, maps and widgets
   tabs/                  one Shiny module per tab
 scripts/                 build_atlas_panel, build_reference, build_population, make_report, make_data_zip,
-                         export_methods
+                         export_methods, data_release (build / publish / verify / fetch a data release)
 tests/                   pytest; fixtures/ holds the HW5 and R outputs the reproduction tests compare against
-docs/                    DECISIONS, DATA_DICTIONARY, METHODS, SOURCES, R_PYTHON_ROSETTA, PROGRESS
+docs/                    DECISIONS, DATA_DICTIONARY, METHODS, SOURCES, R_PYTHON_ROSETTA, PROGRESS, DEPLOYMENT
 data/                    built inputs (git-ignored)      reports/   archived PDFs + JSON (git-ignored)
 www/                     static assets
 ```
 
+## Public deployment and the data release
+
+The hosted app (Posit Connect Cloud, from this repository) reads its data from an immutable public release in
+Cloudflare R2, `stif/v1.0.0`, instead of `data/`: `DATA_MODE=remote` and `DATA_BASE_URL` switch it, and every
+result, fingerprint and configuration hash is the same as with the local folder (D-62). A fresh clone can fetch the
+release into `data/` and work offline:
+
+```bash
+uv run python scripts/data_release.py fetch --release v1.0.0 --base-url https://<public data origin>
+```
+
+Settings, the release process and the audit are in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+
 ## Data handling rules
 
-* `data/ehe/` holds extracts of the PS21-2102 workbook used by ehe-dashboard-shiny. They are **restricted-derived:
-  local use only, never deploy, never commit** (`.gitignore` excludes all of `data/` and `reports/`).
+* `data/ehe/` holds extracts of the PS21-2102 workbook used by ehe-dashboard-shiny: public data assembled by Seth,
+  published with every other data file in the app's data release (D-62, replacing D-19). Data never goes into git
+  (`.gitignore` excludes all of `data/` and `reports/`); it is published only through `scripts/data_release.py`.
 * `secrets.toml` (Census API key) is git-ignored and read only by `scripts/build_population.py --fetch-acs`.
 * Raw sources are read, never modified. Every judgment call is dated in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
@@ -182,5 +200,5 @@ No R installation is needed; `docs/R_PYTHON_ROSETTA.md` maps each Python step to
 ## License
 
 The code is released under the [MIT License](LICENSE) (D-61). It covers what is tracked in this repository. It does
-not cover `data/` (git-ignored; `data/ehe/` is restricted-derived and stays local, see *Data handling rules*) or the
+not cover `data/` (git-ignored; published separately as the data release, see *Data handling rules*) or the
 third-party map file `www/topojson/usa_110m.json`, which keeps its own terms (`docs/SOURCES.md`).

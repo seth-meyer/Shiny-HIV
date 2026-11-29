@@ -47,6 +47,7 @@ def test_index_report_records_everything(tmp_path, monkeypatch):
     from stif import pipeline, reports
     monkeypatch.setattr(reports, "REPORTS_DIR", tmp_path)
     monkeypatch.setattr(reports, "REPORT_LOG", tmp_path / "report_log.jsonl")
+    monkeypatch.setattr(reports, "REPORT_ARCHIVE", True)            # this test is about the archive (D-62 switch)
     run = pipeline.run_index(pipeline.default_index_config("DE", weighted=True, wcb_draws=199))
     pdf, rec = pipeline.index_pdf(run, archive=True)
     assert pdf[:5] == b"%PDF-" and rec["config_hash"].encode() in pdf     # hash is in the metadata

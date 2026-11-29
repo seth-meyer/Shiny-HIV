@@ -313,17 +313,22 @@
   (Linux venv /tmp/stif/venv): `uv lock --check` passes; tests/test_version_and_hash.py passes. Full suite not run (no
   code changed).
 
-**Next action:** on the Mac, `uv run pytest` (the R tests now include the two-way table; the browser test), then
-`uv run shiny run stif-app.py --launch-browser`: caption "stif-app 1.6.0"; California, paper regions, base 2010,
-Compute index; Regressions shows "Two-way fixed effects: county and year" under Table 2's note; build the PDF and
-check its Regressions section (two-way subsection) and Figures 11 and 12 (D-57); paste `3a9da21e9bdf` in the sidebar
-field: after Compute index it should say every setting is reproduced, with the new hash (if it lists fields
-instead, those are what moved since 2026-11-25).
+- 2026-11-29: public deployment set up (D-62). This folder (`Shiny HIV Econometrics/`) is now the primary
+  repository (a clone of `seth-meyer/Shiny-HIV-Econometrics` with `data/` and `reports/` copied in; no `.venv` yet:
+  run `uv sync`). Data release `stif/v1.0.0` (11 files, PS21-2102 extracts included on Seth's decision) is in the R2
+  bucket `research-data`; every file read remotely equals the local read. `stif/data_access.py` switches local/remote
+  with `DATA_MODE`; hashes unchanged (fingerprints from the manifest); `data_release` recorded (not hashed); report
+  archive off on a shared server. Tests: 185 pass locally (1 skipped, the live-release check); all 186 pass with
+  `DATA_MODE=remote`. Settings: `docs/DEPLOYMENT.md`.
+
+**Next action:** Seth: deploy on Posit Connect Cloud (Publish → Shiny → `seth-meyer/Shiny-HIV-Econometrics`, `main`,
+primary file `app.py`, Python 3.13, variables `DATA_MODE=remote`, `DATA_BASE_URL`, `STIF_REPORT_ARCHIVE=off`;
+`docs/DEPLOYMENT.md`) and confirm the sidebar footer reads `stif-app 1.6.0 · data release stif v1.0.0`.
 
 ## Open questions for Seth
 
-0. parquet_data.zip includes the three restricted `data/ehe` extracts by default (you asked for every parquet). For
-   Adams that is fine for local use; for anyone else use `scripts/make_data_zip.py --exclude-restricted`.
+0. Which domain should serve the data release in production (r2.dev is development-only)? It needs a domain on
+   Cloudflare, shared with Shiny-TDA. And should the data release carry a licence (Shiny-TDA's is CC BY 4.0)?
 1. D-15: should the forecast report keep recording the STI Index regions "for completeness", or only when the index
    tab has been used in the session? (Seth reviewing.)
 2. (2026-11-20, state-comparison session; no code changed) `data/reference/default_regions.json` has Mono in R3,

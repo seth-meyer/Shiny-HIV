@@ -87,8 +87,8 @@ def panel_ui():
             ui.nav_panel("County table", ui.output_ui("county_table"),
                          ui.download_button("county_csv", "Download CSV", class_="btn-sm btn-outline-secondary")),
             id="pop_tabs"),
-        md_caption("PS21-2102 workbook extracts (EHE typology, CBO directory, 2020 counts) are restricted-derived "
-                   "material: local use only, never deploy. Puerto Rico and the Virgin Islands are excluded, as in the "
+        md_caption("PS21-2102 workbook extracts (EHE typology, CBO directory, 2020 counts): public data assembled for "
+                   "this app. Puerto Rico and the Virgin Islands are excluded, as in the "
                    "EHE dashboard."),
     )
 

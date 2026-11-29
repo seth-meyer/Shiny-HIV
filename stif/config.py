@@ -7,6 +7,7 @@ default or label is made once.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -40,6 +41,16 @@ APP_VERSION = "1.6.0"
 # fingerprinted by content and the index records gain the two-way fixed-effects regressions (D-60).
 # R: HASH_VERSION <- "1.6.0"
 HASH_VERSION = "1.6.0"
+# The data release this version reads in remote mode (DATA_MODE=remote; stif/data_access.py, data_release.json, D-62).
+# A release is immutable: new data gets a new release name, pinned here; DATA_RELEASE overrides it for testing. Recorded
+# in every report record (data_release, not hashed: the hash already fingerprints the bytes through data_versions).
+# R: DATA_RELEASE <- Sys.getenv("DATA_RELEASE", "v1.0.0")
+DATA_RELEASE = "v1.0.0"
+# Report archive (reports/ + report_log.jsonl, the Report log tab and restore-by-hash): on for a local app. A shared
+# public server sets STIF_REPORT_ARCHIVE=off (docs/DEPLOYMENT.md): its disk is reset on restart and every visitor would
+# see every other visitor's runs. Reports are still built and downloaded; they are just not kept on the server.
+# R: REPORT_ARCHIVE <- !tolower(Sys.getenv("STIF_REPORT_ARCHIVE", "on")) %in% c("off", "0", "false", "no")
+REPORT_ARCHIVE = os.environ.get("STIF_REPORT_ARCHIVE", "on").strip().lower() not in ("off", "0", "false", "no")
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Geography: 50 states + DC (CDC surveillance scope; the HW5 and EHE dashboards use the same set).

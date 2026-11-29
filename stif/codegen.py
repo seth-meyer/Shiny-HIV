@@ -9,7 +9,6 @@ listed packages. Every bundle carries the report's configuration hash, so script
 """
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import zipfile
@@ -111,11 +110,13 @@ def r_literal(v, level: int = 0) -> str:
 
 
 def md5(path: Path) -> str:
-    return hashlib.md5(path.read_bytes()).hexdigest()
+    """MD5 of a data file: computed locally, or the release manifest's in remote mode (same bytes, same MD5).
+    # R: digest::digest(file = path, algo = "md5")"""
+    return data.STORE.md5(path)
 
 
 def data_md5(kind: str) -> dict[str, str]:
-    return {rel: md5(DATA / rel) for rel in USES[kind] if (DATA / rel).exists()}
+    return {rel: md5(DATA / rel) for rel in USES[kind] if data.STORE.exists(DATA / rel)}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -323,22 +324,25 @@ Sources: CDC NCHHSTP AtlasPlus county data (HIV 2008-2024, chlamydia, gonorrhea 
 """
 
 RESTRICTED_NOTE = """
-**Restricted:** the `ehe/` files are extracts of the PS21-2102 workbook used for the EHE and CBO features. They are
-for the recipient's local use only: do not redistribute, publish or deploy them. The reproduction scripts do not read
-them.
+**PS21-2102 extracts:** the `ehe/` files are extracts of the PS21-2102 workbook used for the EHE and CBO features
+(public data assembled by Seth Meyer; published in the app's data release, D-62). The reproduction scripts do not
+read them.
 """
 
 
 def data_zip(include_restricted: bool = True) -> bytes:
     """parquet_data.zip: every data file the app runs off (layout as in data/), a manifest with md5 sums, a README."""
-    files = [f for f in DATA_FILES if (DATA / f).exists() and (include_restricted or f not in RESTRICTED)]
+    files = [f for f in DATA_FILES if data.STORE.exists(DATA / f) and (include_restricted or f not in RESTRICTED)]
     buf = io.BytesIO()
     rows = []
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for rel in files:
             p = DATA / rel
-            z.write(p, f"parquet_data/{rel}")
-            rows.append(f"| `{rel}` | {p.stat().st_size:,} | `{md5(p)}` |")
+            if data.STORE.remote:                          # the release's bytes (SHA-256 checked on read)
+                z.writestr(f"parquet_data/{rel}", data.STORE.read_bytes(p))
+            else:
+                z.write(p, f"parquet_data/{rel}")
+            rows.append(f"| `{rel}` | {data.STORE.size(p):,} | `{md5(p)}` |")
         z.writestr("parquet_data/README.md", DATA_README.format(
             built=datetime.now().strftime("%Y-%m-%d"), version=APP_VERSION, rows="\n".join(rows),
             restricted=RESTRICTED_NOTE if any(f in RESTRICTED for f in files) else ""))
