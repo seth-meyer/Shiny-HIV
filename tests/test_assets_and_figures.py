@@ -213,6 +213,23 @@ def test_appendix_is_optional_and_outside_the_hash(vt):
     assert len(without) < len(with_app)
 
 
+def test_reports_have_no_author_unless_one_is_given(vt):
+    """The author defaults to blank (no name under the title, none in the PDF metadata or the assets' report.qmd)."""
+    import inspect
+    from stif import pipeline, reports
+    for f in (pipeline.index_pdf, pipeline.index_assets, pipeline.index_ols_pdf, pipeline.index_ols_assets,
+              pipeline.ml_pdf, pipeline.ml_assets, reports.index_report, reports.index_ols_report, reports.ml_report):
+        assert inspect.signature(f).parameters["author"].default == "", f.__name__
+    pdf, _ = pipeline.index_pdf(vt, archive=False, appendix=False)
+    named, _ = pipeline.index_pdf(vt, author="A. Writer", archive=False, appendix=False)
+    assert b"A. Writer" in named and b"A. Writer" not in pdf
+    zbytes, name = pipeline.index_assets(vt, appendix=False, archive=False)
+    qmd = zipfile.ZipFile(io.BytesIO(zbytes)).read(f"{name.removesuffix('.zip')}/report.qmd").decode()
+    assert not re.search(r"^author:", qmd, re.M)
+    zbytes, name = pipeline.index_assets(vt, author="A. Writer", appendix=False, archive=False)
+    qmd = zipfile.ZipFile(io.BytesIO(zbytes)).read(f"{name.removesuffix('.zip')}/report.qmd").decode()
+    assert re.search(r'^author: "?A\. Writer"?$', qmd, re.M)
+
 def test_report_maps_are_the_base_year_hiv_then_the_stis(vt, monkeypatch):
     """D-57: the map section draws two figures, both in the base year: HIV prevalence and diagnoses, then gonorrhea,
     chlamydia and syphilis. They are the report's last figures (the appendix holds tables only), so no later figure

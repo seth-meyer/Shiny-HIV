@@ -863,3 +863,10 @@ to posit by CLI").**
 - Unchanged on purpose: the published `shiny-hiv/v1.0.0` manifest (immutable; its producer field names the old URL,
   which redirects), dated records, and the website's prose title "Shiny HIV Econometrics" (the project's name, not a
   path). The Connect Cloud deployment is not linked to GitHub, so nothing there changes.
+
+**D-66 (2026-11-29) The report author is blank by default (Seth: the deployed app put "Seth Meyer" on every report).**
+- The sidebar's "Author on reports" starts empty, and the default `author` of every report function
+  (`pipeline.*_pdf`/`*_assets`, `reports.*_report`) and of `scripts/make_report.py --author` is `""`. A blank author
+  leaves out the line under the title, the PDF's Author metadata and the `author:` line of the assets' `report.qmd`;
+  a typed name appears as before.
+- No hash moves: the author is not part of a hashed record, and `APP_VERSION` stays 1.6.0.

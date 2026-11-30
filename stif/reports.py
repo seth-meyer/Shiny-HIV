@@ -130,7 +130,7 @@ class Builder:
     def title_block(self, title: str, subtitles: list[str], author: str):
         self.meta = {"title": title, "subtitles": list(subtitles), "author": author}
         self.story += ([Paragraph(title, self.st["title"])] + [Paragraph(s, self.st["subtitle"]) for s in subtitles]
-                       + [Paragraph(author, self.st["author"])])
+                       + ([Paragraph(author, self.st["author"])] if author else []))   # no author line when blank
 
     def h1(self, t):
         watchdog.beat(f"report: {t}")                    # progress for the hang watchdog (D-48)
@@ -511,7 +511,7 @@ def _fmt(v, d=2):
     return "—" if v is None or (isinstance(v, float) and not np.isfinite(v)) else f"{v:.{d}f}"
 
 
-def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict, author: str = "Seth Meyer",
+def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict, author: str = "",
                  appendix: bool = True, capture: dict | None = None, sections: list[str] | None = None,
                  ols_res: dict | None = None, pooled_res: dict | None = None) -> bytes:
     """The full workup for one state, mirroring Paper STI Index (STI_Index_v2.qmd) section by section.
@@ -1179,7 +1179,7 @@ def pooled_ols_section(b: Builder, pres: dict):
             b.table(nt.display(), title, notes=po.table_notes(pres, kind, h, sti), num=nt, font_size=6.6)
 
 
-def index_ols_report(res: dict, ols_res: dict, rec: dict, author: str = "Seth Meyer", appendix: bool = True,
+def index_ols_report(res: dict, ols_res: dict, rec: dict, author: str = "", appendix: bool = True,
                      capture: dict | None = None) -> bytes:
     """The Index OLS tab's own report: configuration summary, region map, the Index OLS section, the configuration
     record and (optionally) the mathematical appendix."""
@@ -1233,7 +1233,7 @@ def _ml_subtitle(spec) -> str:
     return "Penalized-regression forecasts" + tail
 
 
-def ml_report(ctx: dict, rec: dict, sections: list[str], author: str = "Seth Meyer", appendix: bool = True,
+def ml_report(ctx: dict, rec: dict, sections: list[str], author: str = "", appendix: bool = True,
               capture: dict | None = None) -> bytes:
     """ctx holds the finished run: state, spec, models, pool, basket, names, year_t, bt, actual, table, pick,
     reason, ablation (DataFrame or None), moran (rates, residuals), lisa (DataFrame), county (selected fips)."""

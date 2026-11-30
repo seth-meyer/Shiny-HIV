@@ -329,6 +329,9 @@
 
 - 2026-11-29 (last): GitHub repository renamed `seth-meyer/Shiny-HIV` (D-65); `origin` and every link updated.
 
+- 2026-11-29 (after that): the report author is blank by default (D-66), in the app, the report functions and
+  `make_report.py`; redeployed to Connect Cloud.
+
 **Next action:** Seth: open the live app from https://seth-meyer.github.io/projects/shiny-hiv.html, run one STI Index
 (CA, paper regions, base 2010) and download its PDF; check the record lists data release shiny-hiv v1.0.0.
 

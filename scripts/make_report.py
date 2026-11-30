@@ -70,7 +70,7 @@ def main(argv=None) -> int:
         p = sub.add_parser(name)
         p.add_argument("--state", required=True, help="USPS code, e.g. CA")
         p.add_argument("--mode", default="exclude", choices=list(SUPPRESSION_MODES))
-        p.add_argument("--author", default="Seth Meyer")
+        p.add_argument("--author", default="", help="name under the title (default: none)")
         p.add_argument("--out", type=Path, help="also copy the PDF here")
         p.add_argument("--code", nargs="*", choices=["python", "r"],
                        help="also write the reproduction-code bundle in these languages (no value: both)")

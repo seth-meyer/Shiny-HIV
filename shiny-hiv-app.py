@@ -53,7 +53,7 @@ sidebar = ui.sidebar(
     ui.div("Applies to every tab. Suppressed HIV counts are 1-4 (AtlasPlus publishes 0 or ≥ 5); 'include' enters "
            "them at the chosen bound over the county's 13+ population. STI cells have no bound and stay missing.",
            class_="stif-help"),
-    ui.input_text("author", "Author on reports", "Seth Meyer"),
+    ui.input_text("author", "Author on reports", ""),         # blank by default: no name on a report unless typed
     ui.hr(),
     ui.output_ui("data_info"),
     # Bottom left: restore a previous run from its configuration hash (D-58)
@@ -98,7 +98,7 @@ app_ui = ui.page_navbar(
 
 def server(input, output, session):
     ctx = SimpleNamespace(
-        state=input.state, mode=input.mode, author=lambda: input.author() or "Seth Meyer",
+        state=input.state, mode=input.mode, author=lambda: input.author().strip(),
         mode_label=lambda: SUPPRESSION_MODES[input.mode()].lower(), log_changed=reactive.value(0),
         index_cfg=lambda: None, session_id=session.id,
         last_index=reactive.value(None),               # the last finished STI Index run (Population Dashboard import)

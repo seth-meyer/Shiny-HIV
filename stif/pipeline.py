@@ -79,7 +79,7 @@ def ml_context(run: dict, year_t: int, county: str | None, basket: list[str], ab
             "ablation": ablation, "ablation_model": ablation_model}
 
 
-def ml_pdf(ctx: dict, sections: list[str], index_cfg=None, author: str = "Seth Meyer",
+def ml_pdf(ctx: dict, sections: list[str], index_cfg=None, author: str = "",
            archive: bool = True, appendix: bool = True) -> tuple[bytes, dict]:
     rec = {**records.ml_record(ctx, sections, index_cfg), "math_appendix": bool(appendix)}
     with BUILD_LOCK:
@@ -89,7 +89,7 @@ def ml_pdf(ctx: dict, sections: list[str], index_cfg=None, author: str = "Seth M
     return pdf, rec
 
 
-def ml_assets(ctx: dict, sections: list[str], index_cfg=None, author: str = "Seth Meyer",
+def ml_assets(ctx: dict, sections: list[str], index_cfg=None, author: str = "",
               appendix: bool = True, archive: bool = True) -> tuple[bytes, str]:
     """Report Assets (stif/assets.py): report.qmd + the PDF's figures and tables, same configuration hash."""
     rec = {**records.ml_record(ctx, sections, index_cfg), "math_appendix": bool(appendix)}
@@ -167,7 +167,7 @@ def _pooled_for(run: dict, sections: list[str], pooled) -> tuple:
     return p, po.compute(run["res"], p)
 
 
-def index_pdf(run: dict, author: str = "Seth Meyer", archive: bool = True, appendix: bool = True,
+def index_pdf(run: dict, author: str = "", archive: bool = True, appendix: bool = True,
               sections: list[str] | None = None, ols=None, pooled=None) -> tuple[bytes, dict]:
     """The STI Index PDF; `sections` (keys of reports.INDEX_SECTION_LABELS) builds only those sections, a la carte
     (D-46); None builds the default set (all but the opt-in Index OLS and pooled OLS). `ols` (index_ols.OLSConfig)
@@ -188,7 +188,7 @@ def index_pdf(run: dict, author: str = "Seth Meyer", archive: bool = True, appen
     return pdf, rec
 
 
-def index_assets(run: dict, author: str = "Seth Meyer", appendix: bool = True,
+def index_assets(run: dict, author: str = "", appendix: bool = True,
                  archive: bool = True, sections: list[str] | None = None, ols=None,
                  pooled=None) -> tuple[bytes, str]:
     """Report Assets (stif/assets.py): report.qmd + the PDF's figures and tables, same configuration hash."""
@@ -227,7 +227,7 @@ def run_pooled_ols(run: dict, pooled) -> dict:
     return out
 
 
-def index_ols_pdf(run: dict, ols, author: str = "Seth Meyer", archive: bool = True,
+def index_ols_pdf(run: dict, ols, author: str = "", archive: bool = True,
                   appendix: bool = True) -> tuple[bytes, dict]:
     """The Index OLS report: its own record (report type sti_index_ols, the index configuration plus the Index OLS
     block), so its hash differs from the index report's."""
@@ -242,7 +242,7 @@ def index_ols_pdf(run: dict, ols, author: str = "Seth Meyer", archive: bool = Tr
     return pdf, rec
 
 
-def index_ols_assets(run: dict, ols, author: str = "Seth Meyer", appendix: bool = True,
+def index_ols_assets(run: dict, ols, author: str = "", appendix: bool = True,
                      archive: bool = True) -> tuple[bytes, str]:
     o = ols.normalised()
     ols_res = io.compute(run["res"], o)

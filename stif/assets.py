@@ -139,7 +139,7 @@ def build(capture: dict, rec: dict, kind: str) -> tuple[bytes, str]:
         "---",
         f"title: {_yaml_str(meta.get('title', 'Shiny-HIV report'))}",
         *([f"subtitle: {_yaml_str(subtitle)}"] if subtitle else []),
-        f"author: {_yaml_str(meta.get('author', ''))}",
+        *([f"author: {_yaml_str(meta['author'])}"] if meta.get("author") else []),
         f"date: {_yaml_str(str(rec.get('generated', ''))[:10])}",
         "format:",
         "  typst:",
