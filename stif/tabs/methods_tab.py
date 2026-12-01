@@ -6,31 +6,38 @@ with locally rendered SVG equations (no MathJax, no network).
 from __future__ import annotations
 
 import base64
+import html
+import re
 
 from shiny import module, ui
 
 from .. import methods
 
+# One type size for all mathematics on the page (2026-12-01, D-68): display equations and inline $...$ math are drawn
+# at the same point size and shown at their natural size, so a symbol reads the same in a paragraph as in an equation.
+EQ_PT = 15
+
 
 def _eq(tex: str):
-    svg = methods.render_equation(tex, "svg", 15)
+    svg = methods.render_equation(tex, "svg", EQ_PT)
     uri = "data:image/svg+xml;base64," + base64.b64encode(svg).decode()
     return ui.div(ui.tags.img(src=uri, alt=tex), class_="stif-eq")
 
 
+def _inline(tex: str) -> str:
+    """Inline math as an <img> at the display size, its baseline on the text baseline.
+    # R: katex::katex_html(tex, displayMode = FALSE)"""
+    svg, base = methods.render_inline(tex, EQ_PT)
+    uri = "data:image/svg+xml;base64," + base64.b64encode(svg).decode()
+    return (f'<img class="stif-math" src="{uri}" alt="{html.escape(tex)}" '
+            f'style="vertical-align:-{base:.2f}pt"/>')
+
+
 def _md(text: str):
-    # Inline $...$ math becomes small SVGs too.
-    import re
+    # Inline $...$ math becomes SVGs at the display equations' size.
     parts = re.split(r"(\$[^$]+\$)", text)
-    out = []
-    for p in parts:
-        if p.startswith("$") and p.endswith("$") and len(p) > 2:
-            svg = methods.render_equation(p, "svg", 12)
-            uri = "data:image/svg+xml;base64," + base64.b64encode(svg).decode()
-            out.append(f'<img src="{uri}" alt="{p}" style="height:1.15em;vertical-align:-0.25em"/>')
-        else:
-            out.append(p)
-    return ui.markdown("".join(out))
+    return ui.markdown("".join(_inline(p) if p.startswith("$") and p.endswith("$") and len(p) > 2 else p
+                               for p in parts))
 
 
 def content():

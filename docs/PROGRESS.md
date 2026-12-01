@@ -336,7 +336,10 @@
   Mac) ran 8+ minutes, most likely from numpy's OpenBLAS threads thrashing in a one-CPU container. Fix (D-67): one
   BLAS thread per process, a `[stif] runtime:` line in the server log, labelled imputation progress. Tests: 187 pass
   (1 skipped). Redeployed; the live CA run (paper regions, defaults) now finishes in 181 s with results drawn.
-  Committed on `main` (not pushed).
+  Committed and pushed (d04ff09).
+
+- 2026-12-01 (later): Methods page inline math now the display equations' size and on the text baseline (D-68);
+  checked in the local app and on Connect Cloud; redeployed, committed and pushed.
 
 **Next action:** Seth: on the live app run one STI Index (CA, paper regions) and download its PDF; check the record
 lists data release shiny-hiv v1.0.0.

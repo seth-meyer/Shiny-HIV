@@ -435,6 +435,27 @@ def render_equation(tex: str, fmt: str = "svg", fontsize: int = 13, dpi: int = 3
     return buf.getvalue()
 
 
+@functools.lru_cache(maxsize=512)
+def render_inline(tex: str, fontsize: int = 15, pad_inches: float = 0.02) -> tuple[bytes, float]:
+    """An inline equation as SVG at its natural size, and the distance in points from the image's bottom edge up to
+    the text baseline (the CSS vertical-align offset), so inline math sits on the line of text at the same type size
+    as the display equations. The bounding box is measured first and passed to savefig, so the baseline is known
+    exactly rather than guessed from a tight crop.
+    # R: katex::katex_html(tex, displayMode = FALSE), or MathJax's \\( \\) inline math under withMathJax()"""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib import rcParams
+    rcParams["mathtext.fontset"] = "cm"
+    fig = plt.figure(figsize=(0.01, 0.01), dpi=720)             # high dpi: text metrics to about 0.1 pt
+    fig.text(0, 0, tex, fontsize=fontsize, color="#0b0b0b")      # baseline at y = 0 (inches)
+    bb = fig.get_tightbbox(fig.canvas.get_renderer()).padded(pad_inches)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="svg", bbox_inches=bb, transparent=True)
+    plt.close(fig)
+    return buf.getvalue(), float(-bb.y0 * 72)
+
+
 def equation_size(tex: str, fontsize: int = 13) -> tuple[float, float]:
     """(width, height) in points of the rendered equation, for placing the PNG in a PDF."""
     from PIL import Image

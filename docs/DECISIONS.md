@@ -892,3 +892,16 @@ to posit by CLI").**
 - Result after the redeploy (same run, same settings): forecasts 59 s, imputation model 34 s (was 8+ minutes), 50
   completed panels 73 s, index performance 14 s; the whole run 181 s against 60 s on the Mac. The live run's
   timings support the cause; the `[stif] runtime:` line in the Connect Cloud log would confirm it directly.
+
+**D-68 (2026-12-01) Inline math on the Methods page is the size of the display equations (Seth: "too small to
+comfortably or legibly read").**
+- Before: inline `$...$` was drawn at 12 pt with a 0.04 in crop margin, then squeezed to a fixed `height: 1.15em`, so
+  a plain symbol came out at roughly two thirds of the display size and tall expressions (sums, fractions, hats) much
+  smaller still.
+- Now: `methods.render_inline(tex, 15)` draws it at 15 pt, the display equations' size (`methods_tab.EQ_PT`, shared
+  by both), and the page shows it at its natural size. The bounding box is measured first and passed to `savefig`,
+  so the distance from the image's bottom edge to the baseline is exact; the image is lowered by that distance
+  (`vertical-align`), which puts the math on the text baseline. `.stif-math { max-width: 100% }` keeps a wide
+  formula inside a phone screen.
+- The PDF appendix is unchanged (its inline math is set by `reports.py`), and so is every hash.
+  Test: `test_inline_math_is_display_size_and_on_the_baseline`.

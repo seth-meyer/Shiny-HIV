@@ -36,6 +36,7 @@ STYLE_CSS = """
 .stif-legend span.item { margin-right: 0.9rem; font-size: 0.82rem; white-space: nowrap; }
 .stif-eq { margin: 0.4rem 0 0.8rem; overflow-x: auto; }
 .stif-eq img { max-width: 100%; }
+.stif-math { max-width: 100%; }
 .stif-methods h4 { margin-top: 1.4rem; }
 .stif-methods { max-width: 62rem; }
 html .stif-plotly.recalculating { opacity: 1; animation: stif-slow 0.2s ease 0.45s forwards; }

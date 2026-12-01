@@ -29,6 +29,28 @@ def test_every_methods_equation_renders():
     assert n >= 20
 
 
+def test_inline_math_is_display_size_and_on_the_baseline():
+    """Methods tab (D-68): inline $...$ math is drawn at the display equations' point size, shown at its natural size
+    (no em clamp), and lowered so its baseline sits on the text baseline."""
+    import re
+
+    from stif import methods
+    from stif.tabs import methods_tab
+
+    def pt(svg: bytes, attr: str) -> float:
+        return float(re.search(rf'{attr}="([\d.]+)pt"', svg.decode()).group(1))
+
+    for tex in (r"$M_C$", r"$(\sum \pi\ddot x\ddot y)^2/(\sum\pi\ddot x^2\sum\pi\ddot y^2)$", r"$\hat\beta^{FE}$"):
+        svg, base = methods.render_inline(tex, methods_tab.EQ_PT)
+        h = pt(svg, "height")
+        assert 0 < base < h                                       # the baseline lies inside the image
+        # same type size as the display renderer: equal widths up to the two renderers' different padding
+        assert abs((pt(svg, "width") - 2 * 0.02 * 72)
+                   - (pt(methods.render_equation(tex, "svg", methods_tab.EQ_PT), "width") - 2 * 0.04 * 72)) < 0.5
+    html = str(methods_tab._md(r"so $M_C$ holds"))
+    assert 'class="stif-math"' in html and "vertical-align:-" in html and "1.15em" not in html
+
+
 @needs_data
 def test_interactions_add_centred_product_columns():
     from stif import forecast as fc

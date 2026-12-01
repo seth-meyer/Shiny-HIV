@@ -67,6 +67,7 @@ Each row: what the Python in this project does, and the R you would write for th
 | Map | plotly `choroplethmap` (`white-bg`) | `plotly::plot_ly(type = "choroplethmapbox")` or `leaflet` |
 | PDF | reportlab + matplotlib figures | `rmarkdown::render(output_format = "pdf_document")` |
 | Equation images | matplotlib mathtext | `latex2exp::TeX()` / LaTeX |
+| Inline math on the text baseline, display size (D-68) | `methods.render_inline(tex, 15)` -> SVG + baseline offset; `<img style="vertical-align:-{base}pt">` | `katex::katex_html(tex, displayMode = FALSE)` or `\\( \\)` under `withMathJax()` |
 | Environment | `uv sync` from `uv.lock` | `renv::restore()` from `renv.lock` |
 | Tests | `pytest` | `testthat::test_dir("tests")` |
 
