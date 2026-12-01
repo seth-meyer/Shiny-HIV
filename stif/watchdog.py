@@ -164,6 +164,44 @@ def note_recovered(j: Job) -> None:
 _loop_pulse = {"t": time.monotonic(), "started": False, "reported": False}
 
 
+_runtime_logged = {"done": False}
+
+
+def runtime_summary() -> str:
+    """One line on the compute the process has: visible CPUs, the container's CPU quota (cgroup v2 cpu.max or v1
+    cfs_quota), and each BLAS / OpenMP thread pool with its thread count (D-67).
+    # R: parallel::detectCores(); RhpcBLASctl::blas_get_num_procs()"""
+    import os
+    parts = [f"cpu_count={os.cpu_count()}"]
+    if hasattr(os, "sched_getaffinity"):
+        parts.append(f"affinity={len(os.sched_getaffinity(0))}")
+    quota = None
+    for path in ("/sys/fs/cgroup/cpu.max", "/sys/fs/cgroup/cpu/cpu.cfs_quota_us"):
+        try:
+            with open(path) as fh:
+                quota = fh.read().strip()
+            parts.append(f"cpu_quota[{path.rsplit('/', 1)[-1]}]={quota}")
+            break
+        except OSError:
+            continue
+    try:
+        from threadpoolctl import threadpool_info
+        pools = [f"{p.get('internal_api')}:{p.get('num_threads')}" for p in threadpool_info()]
+        parts.append("threadpools=" + (",".join(pools) or "none loaded"))
+    except Exception as exc:                          # diagnostic only: never stop the app for it
+        parts.append(f"threadpools=unavailable ({type(exc).__name__})")
+    parts.append("OPENBLAS_NUM_THREADS=" + os.environ.get("OPENBLAS_NUM_THREADS", "unset"))
+    return " ".join(parts)
+
+
+def log_runtime() -> None:
+    """Write runtime_summary() to the terminal (the server log on Connect Cloud) once per process."""
+    if _runtime_logged["done"]:
+        return
+    _runtime_logged["done"] = True
+    _log(f"[stif] runtime: {runtime_summary()}")
+
+
 def start_loop_monitor(seconds: float = HANG_SECONDS) -> None:
     """Start (once per process) a pulse on the running asyncio loop and a daemon thread that checks it."""
     if _loop_pulse["started"]:

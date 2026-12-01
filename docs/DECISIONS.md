@@ -870,3 +870,25 @@ to posit by CLI").**
   leaves out the line under the title, the PDF's Author metadata and the `author:` line of the assets' `report.qmd`;
   a typed name appears as before.
 - No hash moves: the author is not part of a hashed record, and `APP_VERSION` stays 1.6.0.
+
+**D-67 (2026-12-01) One BLAS / OpenMP thread per process (Seth: on Connect Cloud, "Compute index" hangs).**
+- Observed on the live app (California, paper regions, default settings): the 2024 STI forecasts finished in about
+  60 s (17 s on the Mac), then the run sat for more than 8 minutes on the stage after them, fitting the negative
+  binomial imputation model (13 s on the Mac). No watchdog message appeared, because the job kept beating; the caption
+  kept showing the last forecast step because the imputation loop beat without a label.
+- Cause (most likely; confirm with the runtime line below after the redeploy): on Linux numpy's OpenBLAS starts one
+  thread per visible core. A hosted container sees the whole machine but is allowed about one CPU, so every small
+  matrix product of the imputation model (thousands of `lstsq` / `pinv` / `eigh` calls on 300 x 40 designs) wakes
+  threads that then fight over that one CPU. The forecasts (sklearn coordinate descent, single-threaded) were slowed
+  only by the slower CPU.
+- Change: `shiny-hiv-app.py` sets `OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS` and `MKL_NUM_THREADS` to 1 before numpy
+  loads (an explicit setting still wins). One thread is also the faster choice for matrices this small. The Mac uses
+  Accelerate, which these variables do not touch: local timings unchanged (58 s and 60 s).
+- Diagnostics: each process writes `[stif] runtime: cpu_count=… affinity=… cpu_quota[…]=… threadpools=…` to the
+  server log once (`watchdog.log_runtime`); the imputation loop beats "multiple imputation: imputation model R1,
+  HIV diagnoses, iteration k of 400", so the caption and a hang report say where the run is.
+- No hash moves: thread count does not enter any record, and no analysis code changed (rule 8 not engaged). On the
+  server, results can differ from the earlier multi-threaded deploy only in the last floating-point digits.
+- Result after the redeploy (same run, same settings): forecasts 59 s, imputation model 34 s (was 8+ minutes), 50
+  completed panels 73 s, index performance 14 s; the whole run 181 s against 60 s on the Mac. The live run's
+  timings support the cause; the `[stif] runtime:` line in the Connect Cloud log would confirm it directly.

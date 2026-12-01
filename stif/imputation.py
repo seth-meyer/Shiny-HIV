@@ -52,7 +52,7 @@ import pandas as pd
 from scipy import optimize, special, stats
 
 from . import watchdog
-from .config import CENSOR_HI, CENSOR_LO, HIV_MEASURES, MI_BURN, MI_REFRESH, MI_THIN, STIS
+from .config import CENSOR_HI, CENSOR_LO, HIV_MEASURES, LABEL, MI_BURN, MI_REFRESH, MI_THIN, STIS
 
 K = np.arange(CENSOR_LO, CENSOR_HI + 1)
 
@@ -179,9 +179,10 @@ def _design(d: pd.DataFrame) -> tuple[np.ndarray, list[str], dict]:
     return np.column_stack(cols), names, info
 
 
-def impute_frame(d: pd.DataFrame, M: int, rng: np.random.Generator, burn: int = MI_BURN, thin: int = MI_THIN):
+def impute_frame(d: pd.DataFrame, M: int, rng: np.random.Generator, burn: int = MI_BURN, thin: int = MI_THIN,
+                 label: str = "imputation model"):
     """Data augmentation for one region x HIV measure. Returns draws (M x n_suppressed, int) in the order of the
-    suppressed rows of d, and a diagnostics dict."""
+    suppressed rows of d, and a diagnostics dict. `label` names the frame in the progress line (watchdog only)."""
     s_all = (d["obs_status"] == "suppressed").to_numpy()
     informative = d.groupby("fips")["obs_status"].transform(lambda v: (v != "zero").any()).to_numpy()
     f = d[informative].reset_index(drop=True)
@@ -194,8 +195,9 @@ def impute_frame(d: pd.DataFrame, M: int, rng: np.random.Generator, burn: int = 
     g_draws = {n: [] for n in names if n.startswith("g_")}
     al = []
     b_hat, alpha_hat, se_la = None, 1.0, 1.0
-    for it in range(burn + M * thin):
-        watchdog.beat()
+    n_it = burn + M * thin
+    for it in range(n_it):
+        watchdog.beat(f"multiple imputation: {label}, iteration {it + 1} of {n_it}")
         if it % MI_REFRESH == 0:
             b_hat, _, _, alpha_hat, se_la = nb_fit(y, Z, off, b_hat)
         a_star = float(np.exp(np.log(alpha_hat) + se_la * rng.standard_normal()))
@@ -236,7 +238,7 @@ def impute_state(cfg, ci: pd.DataFrame, M: int, rng: np.random.Generator):
             if n_sup == 0:
                 diags.append({**base, "rows": len(d), "counties": int(d["fips"].nunique())})
                 continue
-            draws, diag = impute_frame(d, M, rng)
+            draws, diag = impute_frame(d, M, rng, label=f"imputation model {r}, {LABEL[hiv]}")
             diags.append({**base, **diag})
             sup = d[d["obs_status"] == "suppressed"]
             block = pd.DataFrame(draws.T, columns=[f"m{m}" for m in range(M)])

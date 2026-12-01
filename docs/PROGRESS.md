@@ -332,8 +332,14 @@
 - 2026-11-29 (after that): the report author is blank by default (D-66), in the app, the report functions and
   `make_report.py`; redeployed to Connect Cloud.
 
-**Next action:** Seth: open the live app from https://seth-meyer.github.io/projects/shiny-hiv.html, run one STI Index
-(CA, paper regions, base 2010) and download its PDF; check the record lists data release shiny-hiv v1.0.0.
+- 2026-12-01: "Compute index" seemed to hang on Connect Cloud. It was crawling: the imputation-model stage (13 s on the
+  Mac) ran 8+ minutes, most likely from numpy's OpenBLAS threads thrashing in a one-CPU container. Fix (D-67): one
+  BLAS thread per process, a `[stif] runtime:` line in the server log, labelled imputation progress. Tests: 187 pass
+  (1 skipped). Redeployed; the live CA run (paper regions, defaults) now finishes in 181 s with results drawn.
+  Committed on `main` (not pushed).
+
+**Next action:** Seth: on the live app run one STI Index (CA, paper regions) and download its PDF; check the record
+lists data release shiny-hiv v1.0.0.
 
 ## Open questions for Seth
 

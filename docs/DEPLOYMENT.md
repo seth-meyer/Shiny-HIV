@@ -143,6 +143,8 @@ compression, writer and schema, plus sources, access dates and the publication a
 1. **Custom domain** for the data (shared with Shiny-TDA): add a domain to Cloudflare, attach it to `research-data`, add a
    Cache Rule for the versioned paths (one year: they never change), set `DATA_BASE_URL` to it, disable r2.dev.
 2. **Measure on Connect Cloud** (deployed 2026-11-29): start-up, the first STI Index run and memory, from the
-   content's metrics in the Connect Cloud UI.
+   content's metrics in the Connect Cloud UI. Measured 2026-12-01 (D-67): the default CA run takes 181 s live
+   (60 s on the Mac) once BLAS is pinned to one thread; before that it stalled for 8+ minutes in the imputation model.
+   Each process logs `[stif] runtime: cpu_count=… cpu_quota[…]=… threadpools=…` at start-up. Memory not yet read.
 3. **Licence for the data release:** the manifest asserts none beyond the sources' terms. If you want one (as Shiny-TDA's
    CC BY 4.0), it goes in `data_release.json` and the next release.

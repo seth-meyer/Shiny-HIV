@@ -26,8 +26,17 @@ Every data file, the PS21-2102 extracts in data/ehe included, is public and may 
 """
 from __future__ import annotations
 
-import sys
-from pathlib import Path
+import os
+
+# One BLAS / OpenMP thread per process, set before numpy loads (D-67). On Linux, numpy's OpenBLAS starts one thread per
+# visible core; a hosted container sees the whole machine but is allowed about one CPU, so the threads fight over it and
+# the many small matrix products of the imputation model run tens of times slower (the STI Index run stalled on Posit
+# Connect Cloud). One thread is also the faster choice for matrices this small. An explicit setting still wins.
+for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_var, "1")
+
+import sys  # noqa: E402
+from pathlib import Path  # noqa: E402
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))          # `import stif` however the app is started
@@ -192,6 +201,7 @@ def server(input, output, session):
 
     # ---- hang watchdog (stif/watchdog.py) -------------------------------------------------------------------------------
     watchdog.start_loop_monitor()                      # once per process: reports a blocked event loop in the terminal
+    watchdog.log_runtime()                             # once per process: CPUs and BLAS threads, for the server log
 
     @reactive.effect
     def _watchdog():
