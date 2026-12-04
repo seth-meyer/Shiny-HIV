@@ -32,6 +32,8 @@ def ca_index():
     """The California STI Index with the paper's v2 regions (unweighted, base 2019, suppressed county-years
     excluded and the 2024 STI values from the pooled OLS, as in the R analysis it is checked against), computed once
     per session. (The app's defaults are now multiple imputation, D-44, and forecasts by region, D-45.)"""
-    from stif import pipeline
-    cfg = pipeline.default_index_config("CA", wcb_draws=999, mode="exclude", sti_forecast="ols")
+    from stif import data, pipeline
+    r_regions = data.default_regions()["CA"]["assignment"]   # the R script's regions (Mono in R3), not the paper's (D-71)
+    cfg = pipeline.default_index_config("CA", wcb_draws=999, mode="exclude", sti_forecast="ols",
+                                        assignment=tuple(sorted(dict(r_regions).items())))
     return pipeline.run_index(cfg)

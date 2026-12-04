@@ -905,3 +905,21 @@ comfortably or legibly read").**
   formula inside a phone screen.
 - The PDF appendix is unchanged (its inline math is set by `reports.py`), and so is every hash.
   Test: `test_inline_math_is_display_size_and_on_the_baseline`.
+
+**D-71 (2026-12-04) The *Paper regions (v2)* button gives the paper's configuration: Mono County in R4, base year 2010
+(Seth).**
+- Seth: "Change the app's restore paper regions to put Mono county into R4, and base years 2010 to match the manual."
+  Closes open question 2.
+- Regions: `data/reference/default_regions.json` holds the regions of the R script `R/STI_index_v2.r` (Mono County,
+  06051, in R3); the paper (v2.2, Table 5) has it in R4, giving R3 15 / R4 6. The correction is
+  `config.PAPER_REGION_CHANGES`, applied over the JSON in `index_tab.starting_assignment`. It reaches the button, the
+  California starting regions and `pipeline.default_index_config`. The JSON is not edited: it is part of the published
+  data release (a change would need a new release and would change the data fingerprints in every record, D-59), and
+  the R parity tests (`tests/conftest.py` `ca_index`) compare with the R script, so that fixture now passes the JSON's
+  regions explicitly.
+- Base years: the button also sets **Index base year** 2010, **Population source** AtlasPlus-implied 13+ and
+  **Population base year** 2010 (`config.PAPER_BASE`), the way a restore does (D-58). The app's start-up default stays
+  2019 (`DEFAULT_BASE_YEAR`); weighting (off), CR2 and multiple imputation are already the defaults. The button's
+  tooltip names the settings.
+- Records: a run's record holds its assignment, so earlier runs restore with the regions they used; a California run
+  from the button's regions now has a different configuration hash from one before D-71.

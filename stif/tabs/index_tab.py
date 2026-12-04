@@ -21,8 +21,8 @@ from .. import index_ols as io
 from .. import pooled_ols as po
 from .. import sti_forecast as sf
 from .. import sti_index as si
-from ..config import (DEFAULT_BASE_YEAR, DEFAULT_INFERENCE, DEFAULT_STI_FORECAST, LABEL, POP_SOURCES, REGION_COLORS,
-                      REGION_RAMPS, REGIONS, STATE_NAMES, STI_FORECAST_METHODS, UNASSIGNED_COLOR)
+from ..config import (DEFAULT_BASE_YEAR, DEFAULT_INFERENCE, DEFAULT_STI_FORECAST, LABEL, PAPER_BASE,
+                      PAPER_REGION_CHANGES, POP_SOURCES, REGION_COLORS, REGION_RAMPS, REGIONS, STATE_NAMES, STI_FORECAST_METHODS, UNASSIGNED_COLOR)
 from ..plotly_output import CHART_CONFIG, MAP_CONFIG, output_plotly, render_plotly
 from ..ui_helpers import alert, caption, html_table, md_caption, metric, YEAR_PLAY
 
@@ -354,17 +354,33 @@ def panel_server(input, output, session, ctx):
     @render.ui
     def default_btn():
         if state() in data.default_regions():
-            return ui.input_action_button("load_default", "Paper regions (v2)",
+            pb = PAPER_BASE.get(state())
+            tip = "The paper's regions" + (f"; index base year {pb['base_year']}; "
+                                           f"{POP_SOURCES[pb['pop_source']].split(' (')[0]} for {pb['pop_year']}"
+                                           if pb else "")
+            return ui.input_action_button("load_default", "Paper regions (v2)", title=tip,
                                           class_="btn-sm btn-outline-primary me-1 mb-1")
         return None
 
     @reactive.effect
     @reactive.event(input.load_default)
     def _default():
-        a, nm = starting_assignment(state())
+        st = state()
+        a, nm = starting_assignment(st)
         set_assign(a)
         for r in REGIONS:
             ui.update_text(f"name_{r}", value=nm.get(r, ""))
+        pb = PAPER_BASE.get(st)              # and the paper's base years (D-71)
+        if pb:
+            ui.update_numeric("base_year", value=pb["base_year"])
+            with reactive.isolate():
+                cur_src = input.pop_source()
+            ui.update_select("pop_source", selected=pb["pop_source"])
+            yrs = pop_years(st, pb["pop_source"])
+            if pb["pop_year"] in yrs:
+                ui.update_select("pop_year", choices={str(y): str(y) for y in yrs}, selected=str(pb["pop_year"]))
+                # as a restore does (D-58): when the source changes, _pop_years re-runs and must keep this year
+                pending_pop.set((st, pb["pop_source"], pb["pop_year"]) if pb["pop_source"] != cur_src else None)
 
     def pop_years(st: str, src: str) -> list[int]:
         p = data.population()
@@ -1403,9 +1419,14 @@ def panel_server(input, output, session, ctx):
 # Starting assignments
 # =====================================================================================================================
 def starting_assignment(state: str) -> tuple[dict, dict]:
+    """The paper's regions where they exist (the data release's default_regions.json with the paper's corrections,
+    PAPER_REGION_CHANGES: Mono County in R4, D-71), otherwise four k-means clusters ordered north to south.
+
+    # R: a <- default_regions[[state]]$assignment; a[names(paper_changes[[state]])] <- paper_changes[[state]]
+    """
     dr = data.default_regions().get(state)
     if dr:
-        return dict(dr["assignment"]), dict(dr["names"])
+        return dict(dr["assignment"]) | PAPER_REGION_CHANGES.get(state, {}), dict(dr["names"])
     d = data.state_frame(state, "exclude")
     have = set(d.loc[d["rate"].notna(), "fips"])
     fips = [f for f in data.map_fips(state, "hiv_prevalence", 2023) if f in have] or sorted(have)

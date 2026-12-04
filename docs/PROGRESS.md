@@ -341,6 +341,11 @@
 - 2026-12-01 (later): Methods page inline math now the display equations' size and on the text baseline (D-68);
   checked in the local app and on Connect Cloud; redeployed, committed and pushed.
 
+- 2026-12-04: the *Paper regions (v2)* button gives the paper's configuration (D-71, Seth): Mono County in R4
+  (`config.PAPER_REGION_CHANGES` over `default_regions.json`; also California's starting regions), and it sets the
+  paper's base years (index 2010, AtlasPlus 13+ population for 2010; `config.PAPER_BASE`). The app still opens at
+  base year 2019. The R parity fixture keeps the R script's regions. Not redeployed.
+
 **Next action:** Seth: on the live app run one STI Index (CA, paper regions) and download its PDF; check the record
 lists data release shiny-hiv v1.0.0.
 
@@ -350,9 +355,8 @@ lists data release shiny-hiv v1.0.0.
    Cloudflare, shared with Shiny-TDA. And should the data release carry a licence (Shiny-TDA's is CC BY 4.0)?
 1. D-15: should the forecast report keep recording the STI Index regions "for completeness", or only when the index
    tab has been used in the session? (Seth reviewing.)
-2. (2026-11-20, state-comparison session; no code changed) `data/reference/default_regions.json` has Mono in R3,
-   but the v2.2 report (config 6b3303d839c8, Table 5) has it in R4, so "restore paper regions" gives R3 16 / R4 5,
-   not 15 / 6. Update the JSON to the v2.2 assignment?
+2. ~~Mono County R3 or R4 in "restore paper regions"?~~ Closed 2026-12-04 (D-71): R4, applied in code over the
+   JSON, which stays as the R script had it (the data release is unchanged).
 3. (2026-11-20) The app does not start without `data/ehe`: `forecast_tab.default_basket` calls `data.ehe_fips`,
    which raises DataMissingError. A `make_data_zip.py --exclude-restricted` bundle would therefore not run for anyone
    but Seth. Fall back to the largest county when `data/ehe` is absent?
