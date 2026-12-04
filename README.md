@@ -1,6 +1,6 @@
 # Shiny-HIV (`shiny-hiv-app.py`)
 
-**Live app:** https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/ · project page and citation: https://seth-meyer.github.io/projects/shiny-hiv.html
+**Live app:** https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/ · **User manual:** https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/ ([notebook](docs/USER_MANUAL.ipynb)) · project page and citation: https://seth-meyer.github.io/projects/shiny-hiv.html
 
 One Shiny for Python app that combines three earlier projects:
 
@@ -134,6 +134,31 @@ A rebuild from the same sources reproduces every file in `data/` exactly (checke
 Provenance of each source is in [`docs/SOURCES.md`](docs/SOURCES.md).
 --> 
 
+## User manual
+
+[`docs/USER_MANUAL.ipynb`](docs/USER_MANUAL.ipynb) teaches a medical-research reader how to read every panel of the
+app, page by page (17 pages: front matter and 16 chapters), with one worked example: California in the paper's
+configuration (base year 2010, CR2, multiple imputation, unweighted, AtlasPlus 13+ population for 2010, Mono County
+in R4; D-69, D-70). Each panel shows the app's own figure or table, how to read it, what it can and cannot tell you,
+the clicks in the app, a model sentence for a paper and self-checks; "Try it" cells let you change the settings.
+
+Three ways to read it:
+
+* **On the web (figures interactive):** https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/, a
+  static copy with one page per chapter (D-72).
+* **On GitHub:** the notebook opens in GitHub's viewer with its prose, tables and code, but **without its figures**:
+  they are saved as Plotly's notebook format (`application/vnd.plotly.v1+json`), which GitHub does not draw.
+* **Locally, runnable:** open it in VS Code or JupyterLab with the project's environment as the kernel (`uv sync`
+  installs `ipykernel`); the figures draw from their saved output, and the "Try it" cells re-run against `data/`.
+
+Rebuild and republish (the cache of California runs, `docs/manual_cache/`, is git-ignored):
+
+```bash
+uv run python scripts/build_manual.py --refresh   # rerun the California examples headless (a few minutes)
+uv run python scripts/build_manual.py             # write docs/USER_MANUAL.ipynb from the cache (seconds)
+scripts/deploy_manual_connect_cloud.sh            # republish the web copy (docs/DEPLOYMENT.md)
+```
+
 ## Layout
 
 ```
@@ -165,8 +190,11 @@ stif/
   tabs/                  one Shiny module per tab
 scripts/                 build_atlas_panel, build_reference, build_population, make_report, make_data_zip,
                          export_methods, data_release (build / publish / verify / fetch a data release)
+  build_manual.py, manual_pages/   the user manual: builder and one module per page (D-69, D-70)
+  manual_web.py, deploy_manual_connect_cloud.sh   its static web copy on Posit Connect Cloud (D-72)
 tests/                   pytest; fixtures/ holds the HW5 and R outputs the reproduction tests compare against
-docs/                    DECISIONS, DATA_DICTIONARY, METHODS, SOURCES, R_PYTHON_ROSETTA, PROGRESS, DEPLOYMENT
+docs/                    DECISIONS, DATA_DICTIONARY, METHODS, SOURCES, R_PYTHON_ROSETTA, PROGRESS, DEPLOYMENT,
+                         USER_MANUAL.ipynb (manual_cache/ git-ignored)
 data/                    built inputs (git-ignored)      reports/   archived PDFs + JSON (git-ignored)
 www/                     static assets
 ```
@@ -196,7 +224,8 @@ Settings, the release process and the audit are in [`docs/DEPLOYMENT.md`](docs/D
 
 Python ≥ 3.12 (pinned 3.13 in `.python-version`), with versions locked in `uv.lock`: shiny 1.9, plotly 6 (< 7: maps use
 MapLibre `choroplethmap` with the tile-free `white-bg` style), pandas, numpy, scipy, scikit-learn, pyarrow, matplotlib,
-reportlab, pillow. Build group: geopandas, pyogrio, shapely, openpyxl. Dev group: pytest, playwright, pyflakes.
+reportlab, pillow. Build group: geopandas, pyogrio, shapely, openpyxl. Dev group: pytest, playwright, pyflakes,
+ipykernel and nbformat (the user manual).
 No R installation is needed; `docs/R_PYTHON_ROSETTA.md` maps each Python step to its R equivalent.
 
 ## License

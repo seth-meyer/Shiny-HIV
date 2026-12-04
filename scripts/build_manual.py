@@ -15,7 +15,7 @@ teaching figures (dropdowns, sliders) and "Try it" cells let the reader practise
 scripts/manual_pages/ (p00_front ... p90_reference), written with the API in scripts/manual_pages/common.py (D-70).
 
 Step 1 runs the slow parts once, exactly as the app's buttons do (stif/pipeline.py), and caches them in
-docs/manual_cache/ (git-ignored, like the notebook for now): the STI Index run, Index OLS and pooled OLS on that run, a
+docs/manual_cache/ (git-ignored; the notebook itself is tracked since D-73): the STI Index run, Index OLS and pooled OLS on that run, a
 forecast run, the specification comparison and Moran's I. Nothing is written to reports/. Step 2 writes the notebook
 with Python's json module: it runs each code cell once, in order, in one namespace, and saves the cell's result as its
 output (Plotly figures as interactive figures, tables as HTML), so the notebook opens with every figure drawn and can be

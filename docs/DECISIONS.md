@@ -987,3 +987,21 @@ guide (Seth).**
   notebook itself stays one file. Checked on the live site: every page loads, the contents links open their chapter,
   all 48 figures draw.
 
+
+**D-73 (2026-12-04) The user manual notebook goes into git; its cache stays out (Seth). Amends D-69 ("local for
+now").**
+- Seth: "Upload the shiny HIV manual to GitHub and update the documentation."
+- Tracked: `docs/USER_MANUAL.ipynb`, with its saved outputs, so the repository holds the manual its builder writes.
+  Its content is already public (the web copy, D-72) and the repository is public; the PS21-2102 numbers and CBO
+  names it shows may be published (D-62). It holds figures, tables and prose, not data files, so rules 3 and 7 are
+  not engaged.
+- Not tracked: `docs/manual_cache/` (the pickled California runs carry the data panels, and the web copy is rebuilt
+  from the notebook), still git-ignored.
+- On GitHub the notebook shows prose, tables and code but no figures: they are saved only as
+  `application/vnd.plotly.v1+json` (D-69, so VS Code and JupyterLab draw them live), which GitHub's viewer does not
+  draw. Adding a static image beside each figure would show them there but needs kaleido (a new dependency) and
+  makes the file larger; not done. The README points readers to the web copy for the figures.
+- Docs: README (manual section, links, layout), DEPLOYMENT (manual row), `.gitignore`, `build_manual.py` docstring.
+- The notebook itself was not committed in the session that made this change: it is built on the Mac and the cloud
+  session could not reach it, or the data release to rebuild it (download not approved, rule 4). The commit is the
+  next action in PROGRESS.

@@ -387,8 +387,17 @@
   One page per chapter (index + 16). `scripts/manual_web.py` + `scripts/deploy_manual_connect_cloud.sh`. The website links it. D-71 redeployed to the
   live app; `main` and `user-manual` pushed.
 
-**Next action:** Seth: open `docs/USER_MANUAL.ipynb` in VS Code, read it page by page, and say what it should say
-differently (content first; the TDA manual waits for Seth's word).
+- 2026-12-04 (cloud session): "Upload the manual to GitHub" (D-73). Branch `claude/happy-sagan-o7blvn` now holds
+  `main` plus `user-manual` (merged cleanly), and the notebook is no longer git-ignored (the cache still is). README
+  has a User manual section (web copy, GitHub, local; rebuild and republish), the links at the top and the layout;
+  DEPLOYMENT's table names the notebook. The notebook is **not yet committed**: it exists only on the Mac, which
+  does not offer this folder to cloud sessions, and rebuilding it here needs the data release (fetch not approved,
+  rule 4). `uv run pytest` not run for the same reason (no `data/`); only docs, `.gitignore` and a docstring changed.
+  A personal cloud environment "Shiny-HIV" now allows the R2 data host.
+
+**Next action:** Seth, on the Mac: `git fetch origin && git merge origin/claude/happy-sagan-o7blvn`, then
+`du -h docs/USER_MANUAL.ipynb` (GitHub refuses files over 100 MB) and `git add docs/USER_MANUAL.ipynb && git commit -m
+"D-73: the user manual notebook" && git push`.
 
 ## Open questions for Seth
 
@@ -481,3 +490,6 @@ differently (content first; the TDA manual waits for Seth's word).
     IDX-PERF-03 (0 < skill < 0.10 is "slight"), IDX-PERF-05 (fewer than 50 county-years), FC-FCST-03 (fewer than 10
     cases a year), FC-CMP-03 (county interval coverage < 0.90). Keep, change, or drop any?
 33. ~~Manual R4 against the app's R3 for Mono County.~~ Closed 2026-12-04 by D-71.
+34. (2026-12-04, D-73) On GitHub the notebook's figures are blank (Plotly JSON only). Add a static PNG beside each
+    figure (kaleido, a new dependency; a larger file), or leave GitHub as text-only and point to the web copy?
+35. (2026-12-04) The open "read it in VS Code" review of the manual (the earlier Next action) is still to do.
