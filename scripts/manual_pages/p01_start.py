@@ -433,15 +433,12 @@ app's default base year is 2019, so a run with the defaults gives different numb
         "(the default).",
         "Open the **STI Index** tab and its **Regions** sub-tab.",
         f"Press **Paper regions (v2)**. This paints all {F['n_counties']} California counties into the paper's four regions, "
-        f"{F['regions']}. In this assignment Mono County is in R3.",
-        "Set **Click on the map assigns counties to** to **R4**, then click **Mono County** on the map. Mono County is "
-        "on the Nevada border, east of Yosemite and north of Inyo County. Hover to check the name, then click. It turns the colour of R4. (The map is shown "
-        "below.)",
-        f"Set **Index base year** to **{base}**. Do this *before* the population source: the **Population base year** "
-        "follows the **Index base year** only when the population source is changed afterwards.",
-        "Switch **Population-weight the regions** off (unweighted: every county counts equally).",
-        "Set **Population source** to *AtlasPlus-implied population aged 13+ (2008-2024)*.",
-        f"Check that **Population base year** reads **{c['run']['cfg'].pop_year_used}**. If it does not, select it.",
+        f"{F['regions']}, with Mono County in R4 (the map is shown below), and sets the paper's base years: **Index base "
+        f"year** {base}, **Population source** *AtlasPlus-implied population aged 13+ (2008-2024)* and **Population base "
+        f"year** {c['run']['cfg'].pop_year_used} (D-71).",
+        f"Check those three settings in the left panel: **Index base year** {base}, **Population source** *AtlasPlus-implied "
+        f"population aged 13+*, **Population base year** {c['run']['cfg'].pop_year_used}. If one is different, set it by hand.",
+        "Check that **Population-weight the regions** is off (unweighted: every county counts equally; the default).",
         "Switch **Include forecast 2024 STI values** on, and set **2024 STI forecast** to *Ridge, LASSO or elastic net, "
         "chosen per region by back-test*.",
         "Set **Inference** to *CR2, Satterthwaite df*.",
@@ -457,7 +454,7 @@ If it does not, a setting is wrong; compare with the table below. The map you sh
 Mono County outlined in R4:
 """)
     M.code("""
-# The paper's four regions on the Regions map, with Mono County (FIPS 06051) outlined; it is in R4, not the app's R3.
+# The paper's four regions on the Regions map, with Mono County (FIPS 06051) outlined in R4.
 # R: leaflet::leaflet(counties) |> leaflet::addPolygons(fillColor = ~region_colour, weight = ~ifelse(fips == "06051", 3, 0.5))
 region_map(cfg, highlight=["06051"])
 """)
@@ -467,12 +464,10 @@ region_map(cfg, highlight=["06051"])
 from stif import pipeline
 from stif.config import STI_FORECAST_METHODS
 from stif.tabs.index_tab import INFERENCE
-dflt = pipeline.default_index_config("CA")                       # the app's defaults for California (Mono in R3)
+dflt = pipeline.default_index_config("CA")                       # the app's defaults for California, before the button
 onoff = lambda v: "on" if v else "off"                           # noqa: E731
-mono = lambda c_: dict(c_.assignment)["06051"]                   # noqa: E731
 pd.DataFrame([
     ("Suppressed HIV county-years", SUPPRESSION_MODES[cfg.mode], SUPPRESSION_MODES[dflt.mode]),
-    ("Region of Mono County", mono(cfg), mono(dflt)),
     ("Index base year", cfg.base_year, dflt.base_year),
     ("Population-weight the regions", onoff(cfg.weighted), onoff(dflt.weighted)),
     ("Population source", POP_SOURCES[cfg.pop_source], POP_SOURCES[dflt.pop_source]),
@@ -481,7 +476,7 @@ pd.DataFrame([
     ("2024 STI forecast", STI_FORECAST_METHODS[cfg.sti_forecast], STI_FORECAST_METHODS[dflt.sti_forecast]),
     ("Inference", INFERENCE[cfg.inference], INFERENCE[dflt.inference]),
     ("Index-performance forecast years", "-".join(map(str, cfg.eval_years)), "-".join(map(str, dflt.eval_years))),
-], columns=["Setting in the app", "This manual's run", "App default"]).astype(str)
+], columns=["Setting in the app", "This manual's run", "App default (at start)"]).astype(str)
 """)
     M.md(f"""
 **Why each setting matters for what you read.**
@@ -503,9 +498,10 @@ pd.DataFrame([
 - **Population source and base year.** With weighting off, the AtlasPlus-implied population aged 13+ in {c['run']['cfg'].pop_year_used}
   changes only the population-weighted variant of the **Index performance** check and the sizes of the dots in the
   **Index OLS** figures. It does not enter the regressions.
-- **Mono County in R4.** The paper's regions put Mono County in R4 (the South); the app's *Paper regions (v2)* button places it in
-  R3. It is one county of {F['n_counties']}, but with only {min(len(v) for v in c['run']['cfg'].regions.values())} counties in
-  R4, the region's average moves with each.
+- **Mono County in R4.** The paper's regions put Mono County in R4 (the South), and so does the app's *Paper regions (v2)*
+  button. (The paper's R script had it in R3; app versions before D-71 followed the script.) It is one county of
+  {F['n_counties']}, but with only {min(len(v) for v in c['run']['cfg'].regions.values())} counties in R4, the region's
+  average moves with each.
 """)
     M.md(f"""
 **Restoring this run by its hash.** Every report ends with the run's 12-character **configuration hash**: this manual's

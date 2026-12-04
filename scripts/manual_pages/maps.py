@@ -54,7 +54,7 @@ def lock_zoom(fig, state="CA"):
 
 def region_map(cfg, highlight: list[str] | None = None):
     """STI Index > Regions (stif/tabs/index_tab.py, region_map): each county in its region's colour. `highlight`
-    outlines counties (e.g. Mono County, the one county the paper moves).
+    outlines counties (e.g. Mono County, the one county the paper moves from its R script's region).
     # R: leaflet::addPolygons(fillColor = region_colours[region])"""
     a = dict(cfg.assignment)
     fips = data.map_fips("CA", "hiv_prevalence", 2023)

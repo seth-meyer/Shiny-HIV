@@ -50,10 +50,9 @@ FORECAST_COUNTY = "06037"                                        # Los Angeles: 
 FORECAST_MODELS = ("Ridge", "LASSO", "Elastic net")
 # The STI Index example is the paper's configuration (Seth, 2026-12-03): the archived run 3a9da21e9bdf that
 # STI_Index_v3.1 cites. Base year 2010, CR2, multiple imputation, unweighted, AtlasPlus 13+ population for 2010, and
-# Mono County in R4 as in the paper (v2.2, Table 5); data/reference/default_regions.json has Mono in R3 (open question 2).
+# Mono County in R4 as in the paper (v2.2, Table 5): the app's paper regions since D-71 (config.PAPER_REGION_CHANGES).
 PAPER_RUN = "3a9da21e9bdf"
 PAPER = dict(base_year=2010, weighted=False, pop_source="atlas_13plus", pop_year=2010, inference="CR2")
-PAPER_MOVES = {"06051": "R4"}                          # Mono County
 
 
 # =====================================================================================================================
@@ -64,7 +63,7 @@ def refresh() -> dict:
 
     # R: run <- run_index(cfg); saveRDS(run, "docs/manual_cache/index_run.rds")
     """
-    from stif import data, pipeline, records
+    from stif import config, data, pipeline, records
     from stif import forecast as fc
     from stif import index_ols as io
     from stif import moran as mo
@@ -78,8 +77,9 @@ def refresh() -> dict:
         print(f"[{time.time() - t0:6.1f} s] {msg}", flush=True)
 
     # ---- STI Index: the app's defaults for California (paper v2 regions, D-14) ---------------------------------------
-    start = dict(pipeline.default_index_config(STATE).assignment) | PAPER_MOVES      # paper regions, Mono in R4
-    cfg = pipeline.default_index_config(STATE, assignment=tuple(sorted(start.items())), **PAPER)
+    cfg = pipeline.default_index_config(STATE, **PAPER)                 # paper regions (Mono in R4, D-71)
+    assert dict(cfg.assignment)["06051"] == "R4" and {k: getattr(cfg, k) for k in ("base_year", "pop_source")} == \
+        {k: config.PAPER_BASE[STATE][k] for k in ("base_year", "pop_source")}, "the app's paper settings changed"
     log(f"STI Index run: {STATE}, base {cfg.base_year}, {cfg.mode}, {cfg.inference}, 2024 STIs '{cfg.sti_forecast}'")
     run = pipeline.run_index(cfg)
     rec = records.index_record(run["res"], run["pc"])

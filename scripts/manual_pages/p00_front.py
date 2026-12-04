@@ -118,8 +118,8 @@ the base year is stated.
 - **Weighting: unweighted**: every county counts equally within its region.
 - **Population source: AtlasPlus-implied population aged 13+, base year {F['base']}.** (With weighting off this only
   changes the population-weighted variant of the Index-performance check and the point sizes in the Index OLS figures.)
-- **Regions:** {F['regions']}, the paper's four regions with **Mono County moved to R4** (the app's *Paper regions (v2)*
-  button puts it in R3).
+- **Regions:** {F['regions']}, the paper's four regions with **Mono County in R4** (the app's *Paper regions (v2)* button
+  gives these regions and the base years above, D-71).
 - **Configuration hashes** (12 characters; each report footer and the **Report log** show them): STI Index
   **{F['h_ix']}**, Index OLS **{F['h_ols']}**, pooled OLS **{F['h_pool']}**, forecasts **{F['h_fc']}**.
 - The paper cites the archived run **3a9da21e9bdf**. Re-running the same settings today gives **{F['h_ix']}**, because

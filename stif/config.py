@@ -150,6 +150,13 @@ WEIGHT_TYPES = {"queen": "Contiguity (Census county adjacency)",
 # ---------------------------------------------------------------------------------------------------------------------
 REGIONS = ("R1", "R2", "R3", "R4")
 DEFAULT_BASE_YEAR = 2019
+# The paper's configuration (DECISIONS D-71), applied by the "Paper regions (v2)" button and the starting assignment.
+# data/reference/default_regions.json holds the regions of the R script R/STI_index_v2.r, which put Mono County
+# (06051) in R3; the paper (v2.2, Table 5) puts it in R4. The JSON is part of the published data release and stays as
+# it is (the R parity tests use it); this correction is applied on top of it.
+PAPER_REGION_CHANGES = {"CA": {"06051": "R4"}}
+# The paper's base years: the index base year, and the population source and year that weight the regions.
+PAPER_BASE = {"CA": {"base_year": 2010, "pop_source": "atlas_13plus", "pop_year": 2010}}
 HIV_YEARS = (2008, 2024)
 STI_YEARS = (2000, 2023)
 STI_FORECAST_FIT_START = 2015

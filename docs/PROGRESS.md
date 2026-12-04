@@ -367,6 +367,13 @@
   Not checked: VS Code itself; keyboard +/- zoom past 2x and a drag released outside the map. Committed on branch
   `user-manual`, not pushed.
 
+- 2026-12-04: the *Paper regions (v2)* button now gives the paper's configuration (D-71, Seth): Mono County in R4
+  (`config.PAPER_REGION_CHANGES`, applied over `default_regions.json` by `index_tab.starting_assignment`, so also the
+  California starting regions and `pipeline.default_index_config`), and the base years from `config.PAPER_BASE`
+  (index base year 2010, AtlasPlus 13+ population for 2010). The R parity fixture keeps the R script's regions.
+  Manual pages 0, 4 and 5 updated (no more "click Mono into R4"). Open questions 2 and 33 closed. Shiny-TDA:
+  `docs/USER_MANUAL_INSTRUCTIONS.md` written for its manual, with a note in its CLAUDE.md (not started).
+
 **Next action:** Seth: open `docs/USER_MANUAL.ipynb` in VS Code, read it page by page, and say what it should say
 differently (content first; the TDA manual waits for Seth's word).
 
@@ -376,9 +383,8 @@ differently (content first; the TDA manual waits for Seth's word).
    Cloudflare, shared with Shiny-TDA. And should the data release carry a licence (Shiny-TDA's is CC BY 4.0)?
 1. D-15: should the forecast report keep recording the STI Index regions "for completeness", or only when the index
    tab has been used in the session? (Seth reviewing.)
-2. (2026-11-20, state-comparison session; no code changed) `data/reference/default_regions.json` has Mono in R3,
-   but the v2.2 report (config 6b3303d839c8, Table 5) has it in R4, so "restore paper regions" gives R3 16 / R4 5,
-   not 15 / 6. Update the JSON to the v2.2 assignment?
+2. ~~Mono County R3 or R4 in "restore paper regions"?~~ Closed 2026-12-04 (D-71): R4, applied in code over the
+   JSON, which stays as the R script had it (the data release is unchanged).
 3. (2026-11-20) The app does not start without `data/ehe`: `forecast_tab.default_basket` calls `data.ehe_fips`,
    which raises DataMissingError. A `make_data_zip.py --exclude-restricted` bundle would therefore not run for anyone
    but Seth. Fall back to the largest county when `data/ehe` is absent?
@@ -461,5 +467,4 @@ differently (content first; the TDA manual waits for Seth's word).
     here" in the rule tables: IDX-REG-05 (imputation share of a slope's variance > 0.5), IDX-OLS-02 (|DW - 2| > 1),
     IDX-PERF-03 (0 < skill < 0.10 is "slight"), IDX-PERF-05 (fewer than 50 county-years), FC-FCST-03 (fewer than 10
     cases a year), FC-CMP-03 (county interval coverage < 0.90). Keep, change, or drop any?
-33. (2026-12-04) The manual shows Mono County in R4 (the paper's assignment) and says so on page 5 (Q-IDX-66), while
-    the app's "restore paper regions" still puts it in R3 (open question 2). Settling question 2 removes that note.
+33. ~~Manual R4 against the app's R3 for Mono County.~~ Closed 2026-12-04 by D-71.

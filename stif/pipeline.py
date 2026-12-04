@@ -258,7 +258,12 @@ def index_ols_assets(run: dict, ols, author: str = "", appendix: bool = True,
 
 
 def default_index_config(state: str, **overrides) -> si.IndexConfig:
-    """Paper regions where they exist (California v2), otherwise four k-means clusters ordered north to south."""
+    """Paper regions where they exist (California: the paper's v2.2 regions, Mono County in R4, D-71), otherwise four
+    k-means clusters ordered north to south. The other settings are the app's defaults (base year 2019); the paper's
+    base years are config.PAPER_BASE, which the "Paper regions (v2)" button also sets.
+
+    # R: cfg <- index_config(state, assignment = starting_assignment(state), ...)
+    """
     from .tabs.index_tab import starting_assignment          # pure function; no Shiny session needed
     a, nm = starting_assignment(state)
     kw = dict(state=state, assignment=tuple(sorted(a.items())),
