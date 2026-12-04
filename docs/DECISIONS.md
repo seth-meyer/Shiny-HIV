@@ -970,3 +970,15 @@ guide (Seth).**
 - Records: a run's record holds its assignment, so earlier runs restore with the regions they used; a California run
   from the button's regions now has a different configuration hash from one before D-71.
 
+**D-72 (2026-12-04) The user manual is hosted on Posit Connect Cloud as a static web copy (Seth).**
+- Seth: "Push this notebook to Posit Cloud so it's hosted there and update the link on my website."
+- Form: a static HTML page, not a running notebook. Connect Cloud can run a notebook only by re-executing it on the
+  server, which would need the app's data and the cached California runs there; the static page needs neither. Every
+  figure stays interactive (hover, dropdowns, sliders, the two-level map zoom of D-70); the "Try it" cells show their
+  code and saved output, and a note at the top says how to run them locally.
+- Rendering: nbconvert does not draw Plotly's notebook format, so `scripts/manual_web.py` writes a web copy with each
+  figure also as HTML (plotly.js 3.7.0 from the Plotly CDN, loaded once with the page's require.js set aside),
+  rendered by nbconvert run through `uvx` (no new project dependency). Checked: 48 of 48 figures draw on the live page,
+  every in-page link resolves.
+- URL: https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/ (content 01a2413a-a7b3-ea15-1ba2-c448fbbb2f87); linked from the website's Shiny HIV page.
+

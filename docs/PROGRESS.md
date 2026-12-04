@@ -383,6 +383,10 @@
   cell, so re-run cells wrap too; VS Code does not wrap text output), and "Check your reading" is now "Check your
   understanding" (Seth).
 
+- 2026-12-04: the manual is live on Posit Connect Cloud as a static web copy (D-72): https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/.
+  `scripts/manual_web.py` + `scripts/deploy_manual_connect_cloud.sh`. The website links it. D-71 redeployed to the
+  live app; `main` and `user-manual` pushed.
+
 **Next action:** Seth: open `docs/USER_MANUAL.ipynb` in VS Code, read it page by page, and say what it should say
 differently (content first; the TDA manual waits for Seth's word).
 
