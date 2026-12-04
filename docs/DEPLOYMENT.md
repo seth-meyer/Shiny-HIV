@@ -10,6 +10,7 @@ share the data-layer interface, not code (each has its own identical `data_acces
 |---|---|---|
 | Source code | this repository (primary, pushed from `~/Workshop/Shiny Projects/Shiny-HIV`) | https://github.com/seth-meyer/Shiny-HIV |
 | App hosting | Posit Connect Cloud (account `seth-meyer`, Free), deployed with rsconnect-python: `scripts/deploy_connect_cloud.sh` | https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/ (content `01a2296c-ee52-0c0f-8c15-771fedda149a`) |
+| User manual | static web copy of `docs/USER_MANUAL.ipynb` on Posit Connect Cloud (D-72): `scripts/deploy_manual_connect_cloud.sh` | https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/ (content `01a2413a-a7b3-ea15-1ba2-c448fbbb2f87`) |
 | Data | immutable release `shiny-hiv/v1.0.0` in R2 bucket `research-data` (public, read-only) | dev URL `https://pub-d10927e51f394326bd9e45b781816306.r2.dev/shiny-hiv/v1.0.0/` |
 | Data layer | `stif/data_access.py`: local `data/` (default) or the remote release through DuckDB `httpfs` | `stif/data.py` (`STORE`) |
 | Website | project page `projects/shiny-hiv.qmd` | https://seth-meyer.github.io/projects/shiny-hiv.html |
@@ -44,6 +45,12 @@ bytes, so a configuration has the same hash locally and on the server. Each reco
 dataset, release, source, manifest SHA-256), listed in `NOT_HASHED`, so no existing hash moves.
 
 ## Posit Connect Cloud settings
+
+**User manual (D-72, 2026-12-04):** https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/, public. A static page: the notebook's saved outputs, with every
+figure live (Plotly from its CDN) and the "Try it" cells shown, not runnable. After rebuilding the notebook
+(`uv run python scripts/build_manual.py`), republish with `scripts/deploy_manual_connect_cloud.sh`: it writes the web
+copy (`scripts/manual_web.py`), renders it with nbconvert through `uvx` (not a project dependency) and replaces the same
+content by id.
 
 **Live since 2026-11-29 (D-64):** https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/, public. Deployed from the command line with rsconnect-python (not
 through the GitHub integration, so pushing to `main` does **not** redeploy). To redeploy after a code change:
