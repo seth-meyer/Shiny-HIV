@@ -29,3 +29,6 @@ dist/
 .cloudflare/
 # rsconnect deployment records (server, content id; scripts/deploy notes in docs/DEPLOYMENT.md)
 rsconnect-python/
+# User manual (docs/USER_MANUAL.ipynb) and its cache of California runs: local for now (D-69); scripts/build_manual.py is tracked
+docs/USER_MANUAL.ipynb
+docs/manual_cache/

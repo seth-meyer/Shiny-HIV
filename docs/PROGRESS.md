@@ -341,8 +341,20 @@
 - 2026-12-01 (later): Methods page inline math now the display equations' size and on the text baseline (D-68);
   checked in the local app and on Connect Cloud; redeployed, committed and pushed.
 
-**Next action:** Seth: on the live app run one STI Index (CA, paper regions) and download its PDF; check the record
-lists data release shiny-hiv v1.0.0.
+- 2026-12-03: user manual, v1 draft (D-69). `scripts/build_manual.py` writes `docs/USER_MANUAL.ipynb` (json module
+  only): sections 0-11 of the brief (`~/Desktop/USER_MANUAL_BRIEF-stif.md`), California only, 29 panels each with
+  the app's own interactive figure or table, "How to read it", "What this means for California" (numbers computed
+  from the cached runs at build time, each tagged with its configuration hash), controls, 59 interpretation rules, 25
+  questions, and a technical-note pointer to METHODS. `--refresh` reruns the four California examples (STI Index
+  95459c17e394, Index OLS d8f29c5c3de9, pooled OLS 80a5cfc5093b, forecasts 0d997cd4c5ba) into
+  `docs/manual_cache/california.pkl`; a plain build takes a few seconds. Notebook and cache are git-ignored.
+  Checked: every code cell runs; three saved maps drawn with plotly.js in the browser pane (region map, index map,
+  status map with a working year slider); control labels found verbatim in `stif/` and the app; decision IDs exist;
+  no orphan rule IDs; causal words appear only in negations. Not checked: opening the notebook in VS Code itself.
+  Shiny-TDA's manual not started (Seth: wait for his word). No app code changed, nothing committed.
+
+**Next action:** Seth: open `docs/USER_MANUAL.ipynb` in VS Code and say what the manual should say differently
+(content first; Posit deployment later).
 
 ## Open questions for Seth
 
@@ -413,3 +425,21 @@ lists data release shiny-hiv v1.0.0.
     `www/topojson/usa_110m.json` "us-atlas 110m", but its layers (coastlines, countries, lakes, land, ocean, rivers,
     subunits) are those of Plotly's sane-topojson (MIT; built from public-domain Natural Earth data), not us-atlas
     (ISC). Correct the SOURCES row and credit it in the README?
+27. (2026-12-03, D-69) The manual's rules use four thresholds the code does not have: imputation share mi_lambda > 0.5,
+    Durbin-Watson |DW - 2| > 1, interval coverage < 0.90, VIF > 10 (k = 5 is yours). Keep, change, or move into
+    `stif/config.py`?
+28. (2026-12-03, D-69) Rules marked **needs new field**: IDX-RGN-04 (regions differ from `default_regions.json`),
+    IDX-TRD-03 (which counties enter or leave a region's index, not just how many), IDX-REG-07 (the exclude-mode slope
+    kept beside the imputed one), IDX-REG-08 (the other weighting's slope). Add any of these to the run?
+29. (2026-12-03) Docs that disagree with the code (code wins; none fixed): (a) the Data & suppression header says the
+    toggle chooses exclude or a bound "in every tab" and omits the imputation default (D-44); (b) `config.POP_SOURCES`
+    labels atlas_total "(2000-2023)", but the data run to 2024 (2024 carried from 2023); (c) README says about 45
+    tests and a minute or two; there are 188 (about 5 minutes); (d) DATA_DICTIONARY's heading "ehe/ (restricted-derived:
+    local use only)" and the .gitignore comment "never commit or deploy" predate D-62; (e) `config.py` comments cite
+    METHODS "section F / section I", which are now M3 / M5; (f) `index_tab.region_info` warns only for one-county
+    regions, but two-county regions also get no interval (D-31). Fix which?
+30. [Done 2026-12-03: Seth approved both; `requirements.txt` unchanged.] `ipykernel` and `nbformat` are dev
+    dependencies. Through a real kernel all 44 cells run without error and draw their 22 figures (about 5 s);
+    `build_manual.py` now validates every notebook it writes with nbformat.
+31. (2026-12-03) The California imputation run prints numpy RuntimeWarnings (`stif/imputation.py:114` divide by zero
+    in log1p, `:116` invalid value in subtract). Results look unaffected; look into it?

@@ -905,3 +905,49 @@ comfortably or legibly read").**
   formula inside a phone screen.
 - The PDF appendix is unchanged (its inline math is set by `reports.py`), and so is every hash.
   Test: `test_inline_math_is_display_size_and_on_the_baseline`.
+
+**D-69 (2026-12-03) User manual: an interactive California walkthrough, built by a script, kept local for now (Seth).**
+- What: `docs/USER_MANUAL.ipynb`, written by `scripts/build_manual.py` with the json module (no nbformat or
+  jupytext). Sections 0-11 follow `USER_MANUAL_BRIEF-stif.md`; each panel gives what you get (the California output,
+  drawn by the app's own figure and table functions, Plotly maps interactive), how to read it, what it means for
+  California, the controls, interpretation rules and questions in the brief's fixed table layouts, and a pointer to
+  `docs/METHODS.md`.
+- California only, nuance trimmed for v1 (Seth: the notebook "will pull ONLY from California as the primary example.
+  Maps should be interactable"). Audience: live-app users. Small-region threshold k = 5 (rule IDX-RGN-03).
+- Numbers: one headless run of the app's defaults per tab through `stif/pipeline.py`, cached in
+  `docs/manual_cache/california.pkl` (`--refresh` reruns it). The build computes every number in the prose from the
+  cache and runs every code cell once, saving its output, so a refresh rewrites the text. Hashes: STI Index
+  95459c17e394, Index OLS d8f29c5c3de9, pooled OLS 80a5cfc5093b, forecasts 0d997cd4c5ba (base year 2019; superseded
+  the same day by D-70's paper configuration).
+- PS21-2102 data (CBO names and counts, EHE tiers) appear in the manual (Seth, 2026-12-03, overriding the brief; in
+  line with D-62). They may be edited out later.
+- Location: local for now. The notebook and its cache are git-ignored; the build script is tracked.
+- Wording: the brief's seed rule IDX-REG-01 read "years with higher {sti} index values also had higher HIV ...", but
+  the year-effects slope compares counties within the same year (M6). The rule now reads "counties with a higher {sti}
+  index than the region's other counties in the same year".
+
+**D-70 (2026-12-03) User manual v2: the paper's configuration, two-level map zoom, and a page-by-page interpretation
+guide (Seth).**
+- Example: the STI Index example is the paper's configuration (Seth: "Base year example: 2010, CR2, 13+ pop for 2010,
+  Mono County CA assigned to R4, all to match the paper that I have written"): base year 2010, CR2, multiple
+  imputation, unweighted, AtlasPlus-implied population aged 13+ for 2010, the paper regions with Mono County (06051)
+  moved to R4. The paper's archived run 3a9da21e9bdf (app 1.4.0) re-runs as 3787eaceeb78 because the hash covers the
+  data fingerprints (D-59). Index OLS 2f6d9dbf51f7, pooled OLS 644b91f07d90, forecasts 1482a1fa8a0e. The base year is
+  named wherever an index appears (Seth: "Explicitly identify the base year").
+- Maps (notebook only; the app's limits stay D-39): two zoom levels, the base view and 2x (Seth: "You can zoom in 2x,
+  and you can zoom back out to base. That's it."). Figure-only settings in `scripts/manual_pages/maps.py` lock_zoom:
+  scroll zoom off in the renderer config, pan bounds at the base view, fixed size, Base view / Zoom in 2x buttons, the
+  modebar zoom buttons removed. Known limits: keyboard +/- can still zoom past 2x (never below base); after a drag
+  released outside the map, Base view works again once a drag ends inside it.
+- Purpose (Seth, 2026-12-03): "an interactable MANUAL explaining HOW TO INTERPRET everything to a general (medical
+  researcher) user ... page by page ..., table of contents, and interactable panes to illustrate and practice
+  dynamically"; the rule and question tables come second. Each panel now adds what it can and cannot tell you, the
+  clicks in the app, a model sentence for a paper and self-checks (answers behind a click); the rules, questions and
+  technical note sit in a collapsed reference block. Teaching figures use Plotly dropdowns and sliders only (no
+  ipywidgets: no new dependency), and "Try it" cells have editable settings at the top.
+- Structure: pages are modules in `scripts/manual_pages/` (p00_front ... p90_reference) written with one API
+  (`common.py`); `build_manual.py` keeps the cache, the facts and the notebook machinery, and `--pages` builds one
+  page for checking. The first drafts of the pages were written in parallel by subagents and then reviewed and
+  rewritten one by one.
+- Correction: v1 said the index "sets every county's rate to 1 in a base year". It sets the region's average county
+  index to 1 in the base year (M5); a county's index is its rate over its region's base-year mean.
