@@ -46,10 +46,10 @@ dataset, release, source, manifest SHA-256), listed in `NOT_HASHED`, so no exist
 
 ## Posit Connect Cloud settings
 
-**User manual (D-72, 2026-12-04):** https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/, public. A static page: the notebook's saved outputs, with every
+**User manual (D-72, 2026-12-04):** https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/, public. Static pages, one per chapter (index + 16): the notebook's saved outputs, with every
 figure live (Plotly from its CDN) and the "Try it" cells shown, not runnable. After rebuilding the notebook
 (`uv run python scripts/build_manual.py`), republish with `scripts/deploy_manual_connect_cloud.sh`: it writes the web
-copy (`scripts/manual_web.py`), renders it with nbconvert through `uvx` (not a project dependency) and replaces the same
+copy (`scripts/manual_web.py`, one notebook per chapter), renders the pages with nbconvert through `uvx` (not a project dependency) and replaces the same
 content by id.
 
 **Live since 2026-11-29 (D-64):** https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/, public. Deployed from the command line with rsconnect-python (not

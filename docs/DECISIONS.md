@@ -981,4 +981,9 @@ guide (Seth).**
   rendered by nbconvert run through `uvx` (no new project dependency). Checked: 48 of 48 figures draw on the live page,
   every in-page link resolves.
 - URL: https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/ (content 01a2413a-a7b3-ea15-1ba2-c448fbbb2f87); linked from the website's Shiny HIV page.
+- Pages (Seth: "launches on several pages, one page for each chapter, instead of one huge page"): the web copy is
+  17 pages, `index.html` (title, how to use, contents) and one per chapter (`NN-<chapter>.html`), each with
+  previous / contents / next links at the top and bottom; links to anchors on another page point to that page. The
+  notebook itself stays one file. Checked on the live site: every page loads, the contents links open their chapter,
+  all 48 figures draw.
 

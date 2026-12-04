@@ -384,7 +384,7 @@
   understanding" (Seth).
 
 - 2026-12-04: the manual is live on Posit Connect Cloud as a static web copy (D-72): https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/.
-  `scripts/manual_web.py` + `scripts/deploy_manual_connect_cloud.sh`. The website links it. D-71 redeployed to the
+  One page per chapter (index + 16). `scripts/manual_web.py` + `scripts/deploy_manual_connect_cloud.sh`. The website links it. D-71 redeployed to the
   live app; `main` and `user-manual` pushed.
 
 **Next action:** Seth: open `docs/USER_MANUAL.ipynb` in VS Code, read it page by page, and say what it should say
