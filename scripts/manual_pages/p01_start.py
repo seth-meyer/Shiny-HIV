@@ -78,8 +78,9 @@ researcher would ask.
   quickly cases were reported, as well as on how many people were newly infected.
 - **County data say nothing certain about individuals.** A county-level association does not mean that the people with
   the STI are the people with HIV. This mistake has a name, the **ecological fallacy** (page 3).
-- **It does not hide small numbers.** When CDC hides a county's HIV count because it is 1 to 4 cases, the app shows it as
-  suppressed and offers several ways of handling it (page 2 and the **Data & suppression** tab).
+- **It does not pretend hidden counts are known.** When CDC hides a county's HIV count because it is 1 to 4 cases, the
+  app marks it as suppressed and lets you choose how to handle it (page 2 and the **Data & suppression** tab); the
+  default carries the uncertainty about the hidden count into every interval.
 """, source="Data facts, not a run: no configuration hash.")
     M.check([
         ("A colleague says the STI Index tab shows that raising chlamydia screening lowered HIV rates in California. What is "
@@ -109,8 +110,8 @@ uv run shiny run shiny-hiv-app.py --launch-browser
 ```
 
 `uv sync` builds the project's environment once. The second command starts the app and opens it in your browser (at an
-address like http://127.0.0.1:8000). A local copy reads the data folder shipped with the project; it needs no
-network. A local copy is also the only place that can restore an old run from its configuration hash, because the
+address like http://127.0.0.1:8000). A local copy reads the project's `data/` folder by default (no network needed
+for the data). A local copy is also the only place that can restore an old run from its configuration hash, because the
 archive of past reports (`reports/`) lives on that computer.
 """, source="Data facts, not a run: no configuration hash.")
     M.sub("The left panel", f"""
@@ -250,7 +251,8 @@ ones that happened to have 0 or 5 or more cases).
 
 **In {yr}** (the pooled rate was {ff['rate0']:.1f} per 100,000): {ff['n_out']} of {ff['n']} counties lie outside the
 limits ({ff['n_above']} above, {ff['n_below']} below). If all counties had the same underlying rate, about 1 in 20
-would. With the limits as drawn, a county of {ff['small']:,} people could show a rate as high as {ff['hi_small']:.1f} per
+would ({0.05 * ff['n']:.1f} counties). More counties than that lie outside, so California's counties differ by more than
+chance alone; the funnel cannot say why. With the limits as drawn, a county of {ff['small']:,} people could show a rate as high as {ff['hi_small']:.1f} per
 100,000 with nothing unusual going on, while a county of {ff['big']:,} people could not go above {ff['hi_big']:.1f}.
 
 **What this means.** A rate from a small county is imprecise: its place in a ranking or on a map says as much about
@@ -430,7 +432,7 @@ app's default base year is 2019, so a run with the defaults gives different numb
         "In the left panel, set **Suppressed HIV county-years** to *Multiply impute (negative binomial, Rubin's rules)* "
         "(the default).",
         "Open the **STI Index** tab and its **Regions** sub-tab.",
-        "Press **Paper regions (v2)**. This paints all 58 California counties into the paper's four regions, "
+        f"Press **Paper regions (v2)**. This paints all {F['n_counties']} California counties into the paper's four regions, "
         f"{F['regions']}. In this assignment Mono County is in R3.",
         "Set **Click on the map assigns counties to** to **R4**, then click **Mono County** on the map. Mono County is "
         "on the Nevada border, east of Yosemite and north of Inyo County. Hover to check the name, then click. It turns the colour of R4. (The map is shown "
@@ -515,9 +517,10 @@ left panel) and press **Fill in settings**: the state and every setting are fill
    it works on a local copy, not on the live server, and only for runs built on that computer.
 2. The paper cites the archived run **3a9da21e9bdf**; that record is in the author's local archive and restores
    there. Re-running the same settings today gives **{H}**.
-3. The hash covers the settings *and* a fingerprint of every data file (SHA-256 of its contents). A new data release,
-   or a change of the model code, gives a new hash even for identical settings (D-58, D-59), which is how a hash
-   tells you the data changed.
+3. The hash covers the settings *and* a fingerprint of every data file (SHA-256 of its contents). A new data release
+   gives a new hash even for identical settings, and so does a new app version whose record describes more (the
+   two-way model added in D-60). The paper's run predates both changes (D-59, D-60), which is why its settings give a
+   new hash today.
 """)
     M.check([
         (f"Why does the manual say 'relative to {base}' whenever an index appears?",
@@ -527,8 +530,8 @@ left panel) and press **Fill in settings**: the state and every setting are fill
          f"The **Index base year** was left at the default 2019 instead of {base}. Set it to {base}, check "
          "**Population base year**, and press **Compute index** again."),
         ("The paper's hash is 3a9da21e9bdf but this manual's run is " + H + ". Do they differ in settings?",
-         "No. The hash includes a fingerprint of the data files (D-59), so the same settings on the data as they are today "
-         f"give {H}. The paper's hash identifies the archived run."),
+         "No. The record behind the hash changed after the paper's run (data fingerprints by content, D-59; the two-way "
+         f"model recorded, D-60), so the same settings give {H} today. The paper's hash identifies the archived run."),
         ("Why can't you restore a hash on the live app?",
          "Restoring reads the `reports/` archive on the computer running the app. The live server has no copy of "
          "your archive."),

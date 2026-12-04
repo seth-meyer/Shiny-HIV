@@ -128,25 +128,25 @@ index_explorer(res, NAMES)''')
          f"{la0['region']}.")
     M.practice("Edit the three settings (a county name as in the Data tab, a measure key, a year 2008-2024) and run the "
                "cell. It repeats by hand what the app does and prints the app's own numbers next to it; they should agree.",
-               f'''# Practice: compute one county's index by hand and compare it with the app's w and w_state
+               '''# Practice: compute one county's index by hand and compare it with the app's w and w_state
 # R: base <- mean(ci$rate[ci$region == r & ci$year == b & ci$disease == m]); rate / base
 P5_COUNTY = "Los Angeles County"
 P5_MEASURE = "hiv_prevalence"      # hiv_diagnoses, hiv_prevalence, chlamydia, gonorrhea or syphilis
 P5_YEAR = 2023
 from manual_pages.fig_index_basics import hand_index
-p5_fips = {{v: k for k, v in NAMES.items()}}[P5_COUNTY]
+p5_fips = {v: k for k, v in NAMES.items()}[P5_COUNTY]
 p5 = hand_index(res["county_index"], p5_fips, P5_MEASURE, P5_YEAR, cfg.base_year)
 if not p5:
-    print(f"{{P5_COUNTY}} has no index for {{P5_MEASURE}} in {{P5_YEAR}} (no rate, or its region's base is 0).")
+    print(f"{P5_COUNTY} has no index for {P5_MEASURE} in {P5_YEAR} (no rate, or its region's base is 0).")
 else:
     bb = cfg.base_year
-    print(f"{{P5_COUNTY}} is in region {{p5['region']}}. Its {{LABEL[P5_MEASURE]}} rate in {{P5_YEAR}} was {{p5['rate']:,.1f}} per 100,000"
+    print(f"{P5_COUNTY} is in region {p5['region']}. Its {LABEL[P5_MEASURE]} rate in {P5_YEAR} was {p5['rate']:,.1f} per 100,000"
           + (" (a forecast)." if p5["is_estimate"] else "."))
-    print(f"Region {{p5['region']}}'s {{bb}} average ({{p5['n_base']}} counties): {{p5['base']:,.1f}}; the state's: {{p5['base_state']:,.1f}}.")
-    print(f"By hand:  own-region {{p5['by_hand']:.3f}}   statewide {{p5['by_hand_state']:.3f}}")
-    print(f"The app:  own-region {{p5['w']:.3f}}   statewide {{p5['w_state']:.3f}}")
-    print(f"So {{P5_COUNTY}}'s rate in {{P5_YEAR}} was {{p5['w']:.2f}} times its region's {{bb}} average, and {{p5['w_state']:.2f}} "
-          f"times the state's {{bb}} average.")''')
+    print(f"Region {p5['region']}'s {bb} average ({p5['n_base']} counties): {p5['base']:,.1f}; the state's: {p5['base_state']:,.1f}.")
+    print(f"By hand:  own-region {p5['by_hand']:.3f}   statewide {p5['by_hand_state']:.3f}")
+    print(f"The app:  own-region {p5['w']:.3f}   statewide {p5['w_state']:.3f}")
+    print(f"So {P5_COUNTY}'s rate in {P5_YEAR} was {p5['w']:.2f} times its region's {bb} average, and {p5['w_state']:.2f} "
+          f"times the state's {bb} average.")''')
 
     # ---- Regions ---------------------------------------------------------------------------------------------------
     M.panel(
@@ -194,7 +194,7 @@ pd.DataFrame([{"Region": cfg.region_label(r), "Counties": len(f), "Population (l
          ("Q-IDX-02", "Can I trust results for a small region?", "{region} has only {counties} counties, so its "
           "intervals rest on very few clusters and can change a lot if one county is added or removed.",
           "IDX-RGN-03"),
-         ("Q-IDX-15", "Why does the manual's map show Mono County in R4 when the app's paper button puts it in R3?",
+         ("Q-IDX-66", "Why does the manual's map show Mono County in R4 when the app's paper button puts it in R3?",
           "The paper (v2.2, Table 5) places Mono County in R4. The app's *Paper regions (v2)* button reads "
           "data/reference/default_regions.json, which has Mono in R3 (open question 2 in docs/PROGRESS.md). The "
           "manual's run moves Mono to R4 to match the paper; click Mono and assign it to R4 to reproduce it.",
@@ -400,7 +400,7 @@ for p5_m in MEASURES:
 for p5_k, p5_v in p5_gap.items():
     print(f"Largest difference from the app's regional index at base year {{cfg.base_year}}, {{p5_k}}: {{p5_v:.1e}}")
 base_year_whatif(res)''')
-    M.md(f"""**Reading the what-if figure.** Move the slider and watch two things. The vertical line moves to the chosen
+    M.md("""**Reading the what-if figure.** Move the slider and watch two things. The vertical line moves to the chosen
 year and every region's line passes through 1 exactly there: that year's regional average is the new 1. The lines
 also shift up or down as wholes: a base year in which a region's average was low makes all its other years' indexes
 large, and a high base year makes them small. Try *P&S syphilis* with a base year in the 2010s and then 2023 to see

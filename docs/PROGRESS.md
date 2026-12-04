@@ -353,8 +353,22 @@
   no orphan rule IDs; causal words appear only in negations. Not checked: opening the notebook in VS Code itself.
   Shiny-TDA's manual not started (Seth: wait for his word). No app code changed, nothing committed.
 
-**Next action:** Seth: open `docs/USER_MANUAL.ipynb` in VS Code and say what the manual should say differently
-(content first; Posit deployment later).
+- 2026-12-03/04: user manual v2, an interpretation guide (D-70). Paper configuration: base year 2010, CR2, 13+
+  population for 2010, Mono County in R4 (configuration 3787eaceeb78; the paper's 3a9da21e9bdf differs only because
+  the record changed, D-59/D-60). Maps zoom only between the base view and 2x. The builder is now page modules
+  (`scripts/manual_pages/pNN_*.py` plus `fig_*.py` helpers): pages 0-16 (front matter, getting started, STI Index
+  I-III, forecasts, population, data & suppression, Methods map, reports & reproducibility, a checklist with a worked
+  write-up, and the collected rules, questions and glossary). Sonnet subagents drafted pages 1-13; each was then
+  reviewed and rewritten (typed numbers replaced by computed ones, page cross-references, overclaims softened, a
+  sign-flip rule that read a near-zero two-way slope as a reversal, duplicate question ids). Result: 350 cells, 84
+  code cells, 48 interactive figures (10 maps, 25 dropdowns, 8 sliders), 126 rules, 88 questions; every TOC link
+  resolves; no duplicate ids; pyflakes clean. Checked: every cell runs in a real kernel (no errors); every figure
+  draws with plotly.js 3.8.2 in the browser pane; the 2x/base buttons work and the scroll wheel cannot zoom out.
+  Not checked: VS Code itself; keyboard +/- zoom past 2x and a drag released outside the map. Committed on branch
+  `user-manual`, not pushed.
+
+**Next action:** Seth: open `docs/USER_MANUAL.ipynb` in VS Code, read it page by page, and say what it should say
+differently (content first; the TDA manual waits for Seth's word).
 
 ## Open questions for Seth
 
@@ -443,3 +457,9 @@
     `build_manual.py` now validates every notebook it writes with nbformat.
 31. (2026-12-03) The California imputation run prints numpy RuntimeWarnings (`stif/imputation.py:114` divide by zero
     in log1p, `:116` invalid value in subtract). Results look unaffected; look into it?
+32. (2026-12-04, D-70) The manual's interpretation rules use six thresholds that are mine, marked "threshold proposed
+    here" in the rule tables: IDX-REG-05 (imputation share of a slope's variance > 0.5), IDX-OLS-02 (|DW - 2| > 1),
+    IDX-PERF-03 (0 < skill < 0.10 is "slight"), IDX-PERF-05 (fewer than 50 county-years), FC-FCST-03 (fewer than 10
+    cases a year), FC-CMP-03 (county interval coverage < 0.90). Keep, change, or drop any?
+33. (2026-12-04) The manual shows Mono County in R4 (the paper's assignment) and says so on page 5 (Q-IDX-66), while
+    the app's "restore paper regions" still puts it in R3 (open question 2). Settling question 2 removes that note.

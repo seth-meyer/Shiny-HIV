@@ -79,7 +79,7 @@ def _page11(M, F, c, W):
          "and weighting?", "5 (Regions, Trends, Levels & map)"),
         ("M6", "Regressions of the HIV index on the STI index", "How is the slope estimated, how is its interval "
          "computed with few counties, and does it survive county fixed effects and dropping a county?",
-         "6 and 7 (Regressions, Two-way fixed effects, Robustness)"),
+         "6 (Regressions, Pooled OLS, Two-way fixed effects, Robustness)"),
         ("M7", "Index performance: the predictive check", "Does last year's STI index improve next year's HIV "
          "prediction over carrying last year forward?", "7 (Index performance)"),
         ("M8", "Assumptions and limitations", "What does the app assume, and what can it never say?",
@@ -87,7 +87,7 @@ def _page11(M, F, c, W):
         ("M9", "Index OLS: regional time-series regressions", "How does a region's yearly HIV index move with its "
          "yearly STI indexes?", "7 (Index OLS)"),
         ("M10", "Pooled OLS by region: county-years, one STI index at a time", "What is the slope with no year "
-         "effects, one STI at a time?", "6 and 7 (Pooled OLS by region)"),
+         "effects, one STI at a time?", "6 (Pooled OLS by region)"),
     ]
     M.md("**Section by section.**\n\n| Section | Title (as in the Methods tab) | The question it answers | Pages that use it |\n"
          "|---|---|---|---|\n" + "\n".join(f"| {a} | {b} | {q} | {p} |" for a, b, q, p in rows))
@@ -174,7 +174,8 @@ def _page12(M, F, c, W):
     M.sub("What you can take away from a run",
           bullets(["**Build PDF report**: the report, with a configuration summary and the full record always included. "
                    "The report areas let you tick sections (*a la carte*, D-46): a section left out is neither computed "
-                   "nor drawn, and the hash is the same whichever sections are ticked.",
+                   "nor drawn, and the hash is the same whichever sections are ticked, except **Index OLS** and **Pooled OLS**, "
+                   "whose own settings enter the record when they are ticked (D-50, D-54).",
                    "**Report Assets (.zip)**: the same report as Quarto source (`report.qmd`), every figure as a PNG "
                    "and the numbers behind every table as CSV (D-32, D-37). Use it to rebuild or restyle the report "
                    "by hand, or to take a table into your own paper; the CSVs hold numbers at full precision, not "
@@ -199,15 +200,15 @@ def _page12(M, F, c, W):
               "the run used: {files}; results may differ from the cited run.", "stif/restore.py; D-59"),
              ("RPT-ARC-01", "config.REPORT_ARCHIVE is False", "This copy does not archive reports: the PDF carries "
               "its record and hash, but the run cannot be restored from the hash here.", "stif/reports.py archive; D-58")]
-    qa = [("Q-RPT-02", "How do I cite a run?", "Give the configuration hash and the app version. The hash covers "
+    qa = [("Q-RPT-07", "How do I cite a run?", "Give the configuration hash and the app version. The hash covers "
            "the settings and the data files.", "RPT-HASH-01"),
-          ("Q-RPT-03", "Why does my re-run not have the hash in the paper?", "Every setting of {cited_hash} is "
+          ("Q-RPT-08", "Why does my re-run not have the hash in the paper?", "Every setting of {cited_hash} is "
            "reproduced; the new hash {config_hash} differs because data files are fingerprinted by content (D-59) "
            "and the two-way model is now recorded (D-60).", "RPT-HASH-01"),
-          ("Q-RPT-04", "Can I restore a run from its hash on the public server?", "This copy does not archive "
+          ("Q-RPT-09", "Can I restore a run from its hash on the public server?", "This copy does not archive "
            "reports: the PDF carries its record and hash, but the run cannot be restored from the hash here.",
            "RPT-ARC-01"),
-          ("Q-RPT-05", "What do I send a collaborator so they can reproduce my numbers?", "The PDF, the "
+          ("Q-RPT-10", "What do I send a collaborator so they can reproduce my numbers?", "The PDF, the "
            "reproduction code and parquet_data.zip; they carry the same hash.", "RPT-HASH-01")]
     _add(M, rules, qa)
     M.check([("The paper cites `3a9da21e9bdf` and you re-run its settings today. What hash do you get, and is something "
@@ -240,13 +241,13 @@ def _page13(M, F, c, W):
            "Page 5, *Trends* and *Regions*; the header line of the app"),
           ("Which regions, and how many counties in each?", f"{F['regions']}; {F['n_assigned']} of {F['n_counties']} "
            f"counties assigned. The smallest region is {F['smallest'][0]} with {F['smallest'][1]} counties"
-           + (f", below the fragility threshold of {K_SMALL}." if F["smallest"][1] < K_SMALL else
-              f", not below the fragility threshold of {K_SMALL} counties."),
+           + (f", below the manual's small-region line of {K_SMALL} counties." if F["smallest"][1] < K_SMALL else
+              f", not below the manual's small-region line of {K_SMALL} counties."),
            "Page 5, *Regions*; rule IDX-RGN-03"),
           ("Which suppression setting, and how much rests on imputation?",
-           f"{W['mode_label']} ({F['M']} imputations, {F['n_imputed']} county-years imputed). The most "
-           f"imputation-dependent slope: {F['max_lambda']} of its uncertainty.",
-           "Page 10, *What the suppression toggle changes*; page 6, rule IDX-REG-05"),
+           f"{W['mode_label']} ({F['M']} imputations, {F['n_imputed']} county-years imputed). The largest share "
+           f"of a slope's uncertainty that comes from the imputation: {F['max_lambda']}.",
+           "Page 10, *What the suppression toggle changes for this measure*; page 6, rule IDX-REG-05"),
           ("Does the 95% interval exclude zero?", f"For {F['n_sig']} of {nd} designs.",
            "Page 6, *Regressions: Slopes and intervals*"),
           ("How many designs were tested?", f"{nd} (4 regions x 2 HIV measures x 3 STIs). At 5% about "
@@ -254,11 +255,11 @@ def _page13(M, F, c, W):
            "Page 6; the multiple-testing pane below"),
           ("Does it survive county fixed effects?", f"Intervals that exclude zero: {F['n_sig']} with year effects, "
            f"{F['tw_sig']} with county and year effects; {F['tw_same']} of {F['tw_n']} slopes keep their sign.",
-           "Page 7, *Two-way fixed effects: county and year*"),
+           "Page 6, *Two-way fixed effects: county and year*"),
           ("Does one county carry the result?", f"Dropping one county moves slopes most often for {F['infl']}. "
            + ("One design changes sign when a single county is dropped." if F["ex_loo"] else
               "No design changes sign when one county is dropped."),
-           "Page 7, *Robustness*; rule IDX-ROB-01"),
+           "Page 6, *Robustness*; rule IDX-ROB-01"),
           ("Is it association, or a claim of effect?", "Association only. The app never estimates causal effects; "
            "diagnoses are not incidence.", "Page 13 misreadings below; Methods M8"),
           ("Does it hold in the population-weighted check?", f"Median skill {F['perf']['unw']:+.3f} unweighted, "
@@ -428,13 +429,18 @@ def _page13(M, F, c, W):
            "                      yaxis=dict(tickformat='.0%', range=[0, 1]), title=dict(text='Reporting only the clearest result', x=0),\n"
            "                      sliders=[dict(active=p13_nd - 1, currentvalue=dict(prefix='designs tested: '),\n"
            "                                    steps=[dict(label=str(n), method='relayout',\n"
-           "                                                args=[{'shapes[0].x0': int(n), 'shapes[0].x1': int(n)}]) for n in p13_n])])\n"
+           "                                                args=[{'shapes[0].x0': int(n), 'shapes[0].x1': int(n),\n"
+           "                                                       'annotations[0].x': int(n),\n"
+           "                                                       'annotations[0].text': f'{n} designs: {1 - 0.95 ** n:.0%}'}])\n"
+           "                                           for n in p13_n])])\n"
            "p13_fig")
-    M.md(f"**How to read it.** The dotted line marks the {nd} designs of this run; the slider moves it. With one design "
-         f"the chance is 5%; with {nd} designs, if they were independent, it would be {1 - 0.95 ** nd:.0%}. The "
-         f"{F['n_sig']} designs that excluded zero here are far more than the {W['expected']:.1f} expected by "
-         "chance, which is why the interval counts are worth reporting; the other checks above ask what they are "
-         f"worth. *(Configuration {H}.)*")
+    M.md(f"**How to read it.** The dotted line starts at the {nd} designs of this run; the slider moves it and its label "
+         f"gives the chance for that many designs. With one design the chance is 5%; with {nd} designs, if they were "
+         f"independent, it would be {1 - 0.95 ** nd:.0%}. The {F['n_sig']} designs that excluded zero here compare with "
+         f"the {W['expected']:.1f} expected by chance alone "
+         + ("(many more, so the count itself carries information" if F["n_sig"] >= 3 * W["expected"] else
+            "(not many more, so the count alone says little")
+         + f"); the checks grid above asks what each of them is worth. *(Configuration {H}.)*")
 
     rules = [("CHK-01", "si.summary_facts: n_sig > 0 and n_designs > 1", "{n_sig} of {n_designs} designs excluded zero; "
               "at 5% about {expected} would do so by chance alone if there were no association, although the designs "

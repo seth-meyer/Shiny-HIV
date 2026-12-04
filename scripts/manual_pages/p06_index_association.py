@@ -335,9 +335,11 @@ si.table2(res, "results_twfe")''',
         + f" For the clearest design ({nm}) the slope goes from {r['slope']:.2f} to {r['slope_tw']:.2f}. "
         f"Indexes are relative to {b}.",
         ["None of its own: it follows **Inference** and the weighting of the run."],
-        [("IDX-TWFE-01", "sign(results_twfe.slope) != sign(results.slope)", "In {region}, adding county fixed effects "
-          "flips the sign of the {sti} slope for HIV {measure}: the association comes from lasting differences "
-          "between counties, not from counties changing over time.", "stif/sti_index.py twfe_regressions; D-60"),
+        [("IDX-TWFE-01", "sign(results_twfe.slope) != sign(results.slope)", "In {region}, the {sti} slope for HIV "
+          "{measure} changes sign when county fixed effects are added ({slope} to {slope_twfe}, 95% interval "
+          "{twfe_ci_l} to {twfe_ci_u}). If that interval includes zero, this is not a reversal: there is no clear "
+          "association within counties over time, and the year-effects slope reflects lasting differences between "
+          "counties.", "stif/sti_index.py twfe_regressions; D-60"),
          ("IDX-TWFE-02", "results interval excludes 0 and results_twfe interval includes 0", "In {region}, the {sti} "
           "association with HIV {measure} holds between counties in the same year but not within counties over "
           "time.", "si.twfe_facts; D-60"),

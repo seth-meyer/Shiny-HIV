@@ -123,13 +123,14 @@ the base year is stated.
 - **Configuration hashes** (12 characters; each report footer and the **Report log** show them): STI Index
   **{F['h_ix']}**, Index OLS **{F['h_ols']}**, pooled OLS **{F['h_pool']}**, forecasts **{F['h_fc']}**.
 - The paper cites the archived run **3a9da21e9bdf**. Re-running the same settings today gives **{F['h_ix']}**, because
-  the hash also covers a fingerprint of every data file (D-59). Both are the same analysis of the same settings; the
-  hash is a label for settings plus data, not a result.
+  the record behind the hash changed after the paper's run: data files are now fingerprinted by content (D-59) and the
+  two-way model is recorded (D-60). The settings are the same; the hash labels settings plus data plus what the record
+  describes, not a result.
 """)
     M.md(details("Where the numbers in this manual come from", f"""
 Every number in the text is read from saved California runs (built {F['built']}, data: {c['data_release']}), never
 typed in. The saved runs are in `docs/manual_cache/`; `uv run python scripts/build_manual.py --refresh` re-runs them,
-and a new data release or a change to the model code changes the numbers and the hashes together. Each page says which
+and a new data release changes the numbers and the hashes together. Each page says which
 configuration hash its numbers belong to, or that it shows data facts that no run produced.
 
 Cite a run by its configuration hash. The app can restore a run's settings from its hash (**Restore a run from its

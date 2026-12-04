@@ -139,7 +139,7 @@ def design_row(df, region, hiv, sti):
 
 def sentences(res, cfg, region, hiv, sti) -> list[tuple[str, str]]:
     """(rule id, sentence) for every interpretation rule that fires for one design: IDX-REG-01/02/03/05, IDX-RGN-02/03,
-    IDX-TWFE-01/02/03 and IDX-ROB-01, with the values filled in. The templates are the ones on pages 6-7 and page 14.
+    IDX-TWFE-01/02/03 and IDX-ROB-01, with the values filled in. The templates are the ones on pages 5-6 and page 14.
     # R: purrr::keep(rules, \\(r) r$condition(design)) |> purrr::map_chr(\\(r) glue::glue(r$template))"""
     reg, meas, st = cfg.region_label(region), hiv.replace("hiv_", ""), low(LABEL[sti])
     m = res["results"]
@@ -172,11 +172,14 @@ def sentences(res, cfg, region, hiv, sti) -> list[tuple[str, str]]:
         out.append(("IDX-REG-05", f"More than half of the uncertainty in this slope comes from the suppressed counts "
                     f"that were imputed ({a.mi_lambda:.0%})."))
     if t is not None and np.isfinite(t.slope) and np.isfinite(t.ci_l):
-        if np.sign(t.slope) != np.sign(a.slope):
-            out.append(("IDX-TWFE-01", f"In {reg}, adding county fixed effects flips the sign of the {st} slope for HIV "
-                        f"{meas}: the association comes from lasting differences between counties, not from counties "
-                        "changing over time."))
         ex_a, ex_t = bool(a.ci_l > 0 or a.ci_u < 0), bool(t.ci_l > 0 or t.ci_u < 0)
+        if np.sign(t.slope) != np.sign(a.slope):
+            out.append(("IDX-TWFE-01", f"In {reg}, the {st} slope for HIV {meas} changes sign when county fixed effects "
+                        f"are added ({a.slope:.2f} to {t.slope:.2f}, 95% interval {t.ci_l:.2f} to {t.ci_u:.2f}). "
+                        + ("That interval excludes zero: within counties over time the association runs the other way."
+                           if ex_t else "That interval includes zero, so this is not a reversal: there is no clear "
+                           "association within counties over time, and the year-effects slope reflects lasting "
+                           "differences between counties.")))
         if ex_a and not ex_t:
             out.append(("IDX-TWFE-02", f"In {reg}, the {st} association with HIV {meas} holds between counties in the "
                         "same year but not within counties over time."))

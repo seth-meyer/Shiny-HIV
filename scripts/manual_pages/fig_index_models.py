@@ -226,8 +226,8 @@ def ols_summary(cache, region: str, hiv: str) -> str:
         lines.append("The F-test is significant but no single coefficient is: the three indexes move together, so "
                      "together they track the HIV index but none can be singled out.")
     elif f["p_F"] < 0.05:
-        lines.append(f"The F-test is significant and {sig} of 3 coefficients are individually: read them with the "
-                     "overlap in mind.")
+        lines.append(f"The F-test is significant and {sig} of the 3 coefficients {'is' if sig == 1 else 'are'} "
+                     "individually significant: read them with the overlap in mind.")
     else:
         lines.append("The F-test is not significant: with this few yearly values, the three indexes do not clearly "
                      "track this HIV index.")

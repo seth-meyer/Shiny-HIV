@@ -931,8 +931,8 @@ guide (Seth).**
 - Example: the STI Index example is the paper's configuration (Seth: "Base year example: 2010, CR2, 13+ pop for 2010,
   Mono County CA assigned to R4, all to match the paper that I have written"): base year 2010, CR2, multiple
   imputation, unweighted, AtlasPlus-implied population aged 13+ for 2010, the paper regions with Mono County (06051)
-  moved to R4. The paper's archived run 3a9da21e9bdf (app 1.4.0) re-runs as 3787eaceeb78 because the hash covers the
-  data fingerprints (D-59). Index OLS 2f6d9dbf51f7, pooled OLS 644b91f07d90, forecasts 1482a1fa8a0e. The base year is
+  moved to R4. The paper's archived run 3a9da21e9bdf (app 1.4.0) re-runs as 3787eaceeb78: the record behind the hash
+  changed after that run (data fingerprints by content, D-59; the two-way model recorded, D-60). Index OLS 2f6d9dbf51f7, pooled OLS 644b91f07d90, forecasts 1482a1fa8a0e. The base year is
   named wherever an index appears (Seth: "Explicitly identify the base year").
 - Maps (notebook only; the app's limits stay D-39): two zoom levels, the base view and 2x (Seth: "You can zoom in 2x,
   and you can zoom back out to base. That's it."). Figure-only settings in `scripts/manual_pages/maps.py` lock_zoom:

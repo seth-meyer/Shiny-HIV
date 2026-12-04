@@ -133,8 +133,9 @@ diagnosis year.
 | *Include at the midpoint (2.5 cases)* | 2.5 cases | A single middle guess, not a measurement. |
 | *Include at the upper bound (4 cases)* | 4 cases | The highest rate the hidden count allows. |
 
-The three bound settings bracket the answer: if a conclusion survives both the 1-case and the 4-case setting, the
-hidden counts cannot overturn it. Published values are never changed in any mode.
+The bound settings show how far the hidden counts can push a result: if a conclusion holds at both the 1-case and
+the 4-case setting, the hidden counts are unlikely to overturn it (every hidden count at one extreme is the worst
+case for most summaries, though not a proof for every one). Published values are never changed in any mode.
 
 **Multiple imputation in plain words.** Instead of one guess for each hidden count, the app draws a plausible count
 (1, 2, 3 or 4) from a statistical model that knows each county's usual level, the year, and the region's chlamydia,
@@ -337,7 +338,7 @@ pd.DataFrame(rows)''',
         f"suppressed counts at 1 case and {dd['mean_upper']:.1f} at 4: the most the hidden counts can move it. The "
         "STI Index's default, multiple imputation, draws each count within 1-4, so its rates lie inside that range, "
         "and it carries the uncertainty into the standard errors. A rate of the same size in both bound rows means the "
-        "hidden counts could not change the conclusion you are drawing from it.",
+        "hidden counts are unlikely to change the conclusion you are drawing from it.",
         ["**Suppressed HIV county-years** (left panel) → *Multiply impute* (D-44)."],
         [("DATA-TOG-01", "mode == impute", "Suppressed HIV counts are drawn {M} times from a model, within 1-4 cases, "
           "and every result is pooled by Rubin's rules.", "stif/imputation.py; D-44"),
@@ -372,7 +373,8 @@ pd.DataFrame(rows)''',
                 "*Include at the upper bound (4 cases)*. It is not a forecast or an estimate: it is the ceiling the "
                 "publication rule allows."),
                ("If the lower and upper rows give the same conclusion, what do you know?",
-                "That the hidden counts cannot change it: whatever the 1-4 counts were, the conclusion holds.")])
+                "That the hidden counts are unlikely to change it: setting every hidden count to either extreme leaves the "
+                "conclusion standing. (It is a strong check, not a proof for every mix of 1-4 counts.)")])
 
     # ---- the manual's own teaching panes ----------------------------------------------------------------------------
     M.panel(
@@ -401,7 +403,7 @@ bounds_explorer(res, "hiv_diagnoses")''',
         [("DATA-BND-01", "state_frame(lower), state_frame(upper), county_index.is_imputed", "{county}'s {year} HIV "
           "rate is between {lo:.1f} and {hi:.1f} per 100,000 if the hidden count is 1 to 4 cases; the STI Index uses "
           "{imp:.1f}.", "stif/suppression.py (apply_mode); stif/sti_index.py (compute_mi); D-44"),
-         ("DATA-BND-02", "any suppressed HIV county-year (rate at 4 cases / rate at 1 case = 4 always)",
+         ("DATA-BND-02", "obs_status == suppressed (HIV): the band from the lower-bound rate (1 case) to the upper-bound rate (4 cases); always a factor of 4",
           "{county}'s hidden count could make its {year} rate anywhere from {lo:.1f} to {hi:.1f}: a factor of 4. "
           "Do not interpret a year-to-year change that is smaller than the band.", "stif/suppression.py; D-03")],
         [("Q-DATA-08", "What does the pink band mean?", "The range of rates the county's hidden count allows: 1 case "
