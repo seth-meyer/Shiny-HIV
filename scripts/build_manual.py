@@ -437,6 +437,9 @@ from stif.tabs.population_tab import COMBOS, LISA_COLORS, LISA_LABEL, OTHER_COLO
 from manual_pages.maps import NAMES, category_map, index_map, lock_zoom, region_map, status_map_years, value_map
 
 pd.set_option("display.float_format", "{:,.3f}".format)
+# Printed text wraps at 100 characters (VS Code does not wrap a cell's text output); otherwise print() as usual.
+# R: options(width = 100); cat(strwrap(x, 100), sep = "\\n")
+from manual_pages.common import wrapped_print as print
 # Figures go to Jupyter as Plotly JSON; the mouse wheel scrolls the page, not the maps (map zoom: the buttons, D-70).
 pio.renderers.default = "plotly_mimetype"
 pio.renderers["plotly_mimetype"].config = {"scrollZoom": False, "displaylogo": False}

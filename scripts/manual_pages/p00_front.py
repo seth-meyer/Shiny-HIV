@@ -64,7 +64,7 @@ Page 4 shows exactly how to set that run up in the app, click by click.
 6. **Step by step in the app**: the clicks that produce this panel in the live app, with the control names in bold.
 7. **Controls that change it**: which settings alter the panel, and how.
 8. **How to write it up**: a model sentence for a paper, filled with California's numbers, descriptive only.
-9. **Check your reading**: two to four questions; click a question to open its answer.
+9. **Check your understanding**: two to four questions; click a question to open its answer.
 10. A closed block, **Reference: interpretation rules, common questions and the technical note**. Click it to open it.
     It lists the rules the manual uses to turn numbers into sentences (each with an id and the field it tests), the
     questions users ask, and the matching section of `docs/METHODS.md`. The block exists because a planned
@@ -95,7 +95,7 @@ sentences that say what you are seeing for your choice. Two requirements:
   code cell. It loads the app's own functions and the saved California runs. If a cell says a name is not defined,
   run the setup cell again.
 
-**Check your reading.** The questions at the end of a panel hide their answers. Click a question to open its answer.
+**Check your understanding.** The questions at the end of a panel hide their answers. Click a question to open its answer.
 Try to answer in your head first.
 
 **Navigating.** The **Contents** list below links to every page and panel: click a title to jump to it. In VS Code you

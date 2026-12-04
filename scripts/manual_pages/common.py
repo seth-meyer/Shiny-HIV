@@ -7,7 +7,7 @@ A page module (scripts/manual_pages/p_*.py) has one function, build(M, F, c), th
   M.callout(label, text)         a highlighted note, e.g. M.callout("Base year: 2010", "...")
   M.panel(...)                   one app panel in the manual's fixed layout (see Manual.panel)
   M.practice(intro, code)        a "Try it" cell: a code cell whose first lines are settings the reader edits
-  M.check(items)                 "Check your reading": questions with answers hidden behind a click
+  M.check(items)                 "Check your understanding": questions with answers hidden behind a click
 F is the dict of facts build_manual.facts() computes from the cached California runs; c is the cache itself.
 Every number in prose comes from F or c, never typed in.
 
@@ -68,6 +68,30 @@ def bullets(items) -> str:
 
 def numbered(items) -> str:
     return "\n".join(f"{i}. {x}" for i, x in enumerate(items, 1))
+
+
+WRAP = 100             # characters per line of printed output (VS Code and JupyterLab do not wrap text output)
+
+
+def wrap_line(line: str, width: int = WRAP) -> str:
+    """One line of printed output wrapped at `width`. Continuation lines line up under the text, after a label such as
+    '  reading            : ' or '[IDX-REG-01] ', or under the line's own indentation.
+    # R: strwrap(line, width = width, exdent = nchar(label))"""
+    import textwrap
+    if len(line) <= width:
+        return line
+    m = re.match(r"(\s*)(\[[^\]]{1,20}\] |\S[^:]{0,24}\s: )?", line)    # a padded label ('reading    : ') or a rule id
+    hang = " " * (m.end() if m.group(2) and m.end() <= 30 else len(m.group(1)))
+    return textwrap.fill(line, width=width, subsequent_indent=hang, break_long_words=False,
+                         break_on_hyphens=False)
+
+
+def wrapped_print(*args, sep=" ", end="\n", **kw):
+    """print(), with every line longer than WRAP characters wrapped (wrap_line); the notebook's setup cell makes it the
+    notebook's print, so text output wraps however the cells are re-run.
+    # R: cat(strwrap(paste(...), width = 100), sep = "\\n")"""
+    text = sep.join(map(str, args))
+    print("\n".join(wrap_line(ln) for ln in text.split("\n")), end=end, **kw)
 
 
 def menu_header(fig):
@@ -166,7 +190,7 @@ class Manual:
         self.md(f"**Try it.** {intro.strip()}")
         self.code(code)
 
-    def check(self, items: list[tuple[str, str]], title: str = "Check your reading"):
+    def check(self, items: list[tuple[str, str]], title: str = "Check your understanding"):
         """Questions whose answers open with a click. Answers use F's numbers, never typed-in ones."""
         self.md(f"**{title}.**\n\n" + "\n\n".join(details(f"{i}. {q}", a) for i, (q, a) in enumerate(items, 1)))
 
@@ -180,7 +204,7 @@ class Manual:
           **What it can tell you** / **What it cannot tell you** (can, cannot),
           **Step by step in the app** (steps, numbered), **Controls that change it** (controls),
           **How to write it up** (report: a model sentence for a paper, descriptive, never causal),
-          **Check your reading** (check), and, behind a click, the interpretation rules and questions (rules, qa)
+          **Check your understanding** (check), and, behind a click, the interpretation rules and questions (rules, qa)
           and the technical note (tech).
         """
         a = self.anchor(title)

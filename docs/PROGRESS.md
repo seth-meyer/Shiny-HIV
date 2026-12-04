@@ -379,6 +379,9 @@
   (design 0 was drawn under the selected design), the region-mean label moved off the tall bars. Checked: valid,
   80 links resolve, 84 cells run in a fresh kernel without errors, no menu overlaps a title. The website's Shiny HIV
   page has a draft "Read the user manual" link with a placeholder URL (seth-meyer.github.io, not committed).
+  Then: printed output wraps at 100 characters (`common.wrapped_print`, made the notebook's `print` in the setup
+  cell, so re-run cells wrap too; VS Code does not wrap text output), and "Check your reading" is now "Check your
+  understanding" (Seth).
 
 **Next action:** Seth: open `docs/USER_MANUAL.ipynb` in VS Code, read it page by page, and say what it should say
 differently (content first; the TDA manual waits for Seth's word).
