@@ -165,8 +165,9 @@ pd.DataFrame([{"Region": cfg.region_label(r), "Counties": len(f), "Population (l
         "Each colour is a region; grey counties are not assigned and are left out of every regional number. Click a "
         "county in the app to move it to the region chosen above the map. The outline marks Mono County, the one "
         "county the paper places differently from its own R script (R4, not R3).",
-        f"California starts from the paper's regions: {reg_rows}. All {F['n_assigned']} of the state's "
-        f"{F['n_counties']} counties are assigned. The smallest region, {F['smallest'][0]}, has {F['smallest'][1]} "
+        f"California starts from the paper's regions: {reg_rows}. " + (f"All {F['n_counties']} counties are assigned. "
+        if F['n_assigned'] == F['n_counties'] else f"{F['n_assigned']} of the state's {F['n_counties']} counties are "
+        "assigned. ") + f"The smallest region, {F['smallest'][0]}, has {F['smallest'][1]} "
         "counties" + (f", fewer than the manual's small-region line (k = {F['k']}), so rule IDX-RGN-03 applies."
                       if F["smallest"][1] < F["k"] else
                       f": not below the manual's small-region line (k = {F['k']}), but its intervals rest on few "
@@ -211,8 +212,9 @@ pd.DataFrame([{"Region": cfg.region_label(r), "Counties": len(f), "Population (l
         cannot=["Say anything about disease from the colours: they only show group membership.",
                 "Treat the regions as natural units. They are drawn by hand (here, the paper's), and a different "
                 "drawing can change every regional result."],
-        report=f"Counties were grouped into four regions ({F['regions']}); all {F['n_assigned']} of California's "
-               f"{F['n_counties']} counties were assigned, with Mono County placed in R4 as in the paper.",
+        report=f"Counties were grouped into four regions ({F['regions']}); " + (f"all {F['n_counties']} California "
+               "counties were assigned" if F['n_assigned'] == F['n_counties'] else f"{F['n_assigned']} of California's "
+               f"{F['n_counties']} counties were assigned") + ", with Mono County placed in R4 as in the paper.",
         check=[("Mono County: R3 or R4 in the manual's run, and why?",
                 f"{P['mono_region']}, as in the paper and the app's *Paper regions (v2)* button (the paper's R "
                 "script had R3). Moving one county changes the region's base and every index in it."),
@@ -370,14 +372,16 @@ si.table1(res)'''],
           f"{sy['zero_base']} of its {sy['n']} counties had a rate of 0 in {by}. In 2023 the average rate was "
           f"{sy['mean23']:.2f} per 100,000: {sy['mean23'] / sy['base']:.1f} times the {by} average, which is the "
           f"regional index (the two would differ only if different counties had values in the two years). "
-          f"A tiny base makes any ratio large: the region's syphilis rate rose from a very low starting value, but "
+          f"\n\nA tiny base makes any ratio large: the region's syphilis rate rose from a very low starting value, but "
           f"{sy['mean23']:.1f} per 100,000 is still a small number in absolute terms, and one county, "
           f"{sy['top_county']}, has an index of {sy['top_w']:.0f} (a rate of {sy['top_rate']:.1f}). This is the "
           "**low-base effect**: a large index says 'many times a very small starting value', not 'a high rate'. "
-          "The practical rule (IDX-TRD-07, a threshold proposed here): when an index is 10 or more, or the base is "
+          "\n\nThe practical rule (IDX-TRD-07, a threshold proposed here): when an index is 10 or more, or the base is "
           "below 1 per 100,000, quote the rates beside it.")
     M.md(f"""**What if the base year were different?** The next figure recomputes each region's index for any base year
-2008-2023. Pick a measure in the dropdown and drag the slider. What **changes**: the *level* of every line, and
+2008-2023. Pick a measure in the dropdown and drag the slider. 
+
+What **changes**: the *level* of every line, and
 *which year equals 1* (the vertical line moves). What does **not** change: each county's rate, and the *ratios
 between years within a region*: the index in 2023 divided by the index in 2015 is the same for every base year, so on
 the log axis moving the slider only shifts each region's line up or down as a whole. At base year {by} the lines are
@@ -403,7 +407,9 @@ base_year_whatif(res)''')
     M.md("""**Reading the what-if figure.** Move the slider and watch two things. The vertical line moves to the chosen
 year and every region's line passes through 1 exactly there: that year's regional average is the new 1. The lines
 also shift up or down as wholes: a base year in which a region's average was low makes all its other years' indexes
-large, and a high base year makes them small. Try *P&S syphilis* with a base year in the 2010s and then 2023 to see
+large, and a high base year makes them small. 
+
+Try *P&S syphilis* with a base year in the 2010s and then 2023 to see
 the low-base effect above in action. A base year that is itself unusual (2020, with disrupted testing) rescales
 everything by an unusual divisor; that is why the base year is reported with every result (rule IDX-TRD-06).""")
 

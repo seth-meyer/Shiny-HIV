@@ -8,6 +8,7 @@ California's published county rates (stif.data.state_frame("CA", "exclude")), so
 """
 from __future__ import annotations
 
+from .common import menu_header
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -146,4 +147,4 @@ def small_number_figure(measure: str = "hiv_diagnoses", year: int | None = None)
                                         args=[{"y": abs_y}, {"yaxis.title.text": "Rate per 100,000"}]),
                                    dict(label="Percent change in the rate", method="update",
                                         args=[{"y": pct_y}, {"yaxis.title.text": "Change in the rate (%)"}])])])
-    return fig
+    return menu_header(fig)

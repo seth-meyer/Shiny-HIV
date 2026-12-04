@@ -7,6 +7,7 @@ interactive figures use only Plotly menus and sliders.
 """
 from __future__ import annotations
 
+from .common import menu_header
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -80,7 +81,7 @@ def fit_and_trends_fig(cache) -> go.Figure:
                       paper_bgcolor="rgba(0,0,0,0)",
                       updatemenus=[dict(buttons=buttons, direction="down", x=0, xanchor="left", y=1.22,
                                         yanchor="top", showactive=True)])
-    return fig
+    return menu_header(fig)
 
 
 def levels_vs_changes(cache) -> pd.DataFrame:
@@ -200,7 +201,7 @@ def performance_bars_fig(cache) -> go.Figure:
                       legend=dict(orientation="h", y=-0.28), paper_bgcolor="rgba(0,0,0,0)",
                       updatemenus=[dict(buttons=buttons, direction="down", x=0, xanchor="left", y=1.18,
                                         yanchor="top", showactive=True)])
-    return fig
+    return menu_header(fig)
 
 
 def ols_summary(cache, region: str, hiv: str) -> str:

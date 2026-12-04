@@ -132,8 +132,8 @@ reader:
    county's weight, and the matching choice for HIV is the 13+ source.
 
 **Worked example, Los Angeles County.** In 2023 the sources give {la['acs']:,.0f} (ACS), {la['tot']:,.0f} (AtlasPlus total)
-and {la['p13']:,.0f} (AtlasPlus 13+); the 2020 Census counted {la['census']:,.0f} against {la['tot20']:,.0f} implied for
-2020. Across all of California's counties the ACS-to-AtlasPlus ratio has a median of {q['r_acs_med']:.3f}, but it runs from
+and {la['p13']:,.0f} (AtlasPlus 13+); the 2020 Census counted {la['census']:,.0f} against {la['tot20']:,.0f}
+implied for 2020. Across all of California's counties the ACS-to-AtlasPlus ratio has a median of {q['r_acs_med']:.3f}, but it runs from
 {q['r_acs_range'][0]:.2f} to {q['r_acs_range'][1]:.2f}; the widest gap is {q['r_acs_far'][0]} (ratio {q['r_acs_far'][1]:.2f}, about
 {q['r_acs_far'][2]:,.0f} people), a small county where a survey estimate is noisy. In the two figures below, pick a county and
 slide the year to see where the sources agree and where they do not.
@@ -148,6 +148,8 @@ source_compare_fig(p9_pop, NAMES, "Los Angeles County")''')
     M.md("""
 **How to read it.** The lines are close together for large counties and drift apart for small ones. A line that is
 flat at its right-hand end is not new information: it is the *carried* value (hover to see). The 2020 Census is a single dot.
+
+
 **What a researcher may conclude:** for a county of tens of thousands or more, the source choice moves a rate's denominator by a
 few per cent at most; for the smallest counties it can move it by tens of per cent, and the rate moves the opposite way.
 **What not to conclude:** that one source is "right". The AtlasPlus-implied series are the app's rates' own denominators; the
@@ -282,7 +284,9 @@ map: a county's own value (across) against the average of its neighbours (up); t
 
 **Two traps.** (1) *Many tests.* The cluster map tests every county. With {q['tested']} counties tested, about
 {q['expected']:.1f} would reach p < 0.05 even if nothing were clustered, so a handful of coloured counties are leads to
-check, not findings. (2) *Whole state versus within regions.* The state-wide I is large because the state has high-rate and low-rate parts. The STI Index
+check, not findings. 
+
+(2) *Whole state versus within regions.* The state-wide I is large because the state has high-rate and low-rate parts. The STI Index
 regions group neighbouring counties, so much of that clustering can be *between* regions. The regression design is
 within regions, so the relevant check is **Within each region (imported STI Index run)**: it keeps only pairs of counties inside the
 same region and asks whether counties are still alike *after* the regions are taken into account (D-47, Methods M4).

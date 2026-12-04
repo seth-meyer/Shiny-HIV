@@ -323,7 +323,9 @@ of the {F['n_designs']}.  The STI Index pages and the **Methods** tab describe t
 **Fixed effects, in plain words.** A "fixed effect" is a way of comparing like with like. **Year effects** remove anything that
 shifted every county in the same way in a given year (a statewide testing campaign, a reporting change), so counties are
 compared only with other counties in the same year. **County effects** remove each county's own typical level, so a
-county is compared only with itself at other times. The app shows both: the first answers "where STI indexes were
+county is compared only with itself at other times. 
+
+The app shows both: the first answers "where STI indexes were
 higher, were HIV indexes higher too, in the same year?"; the second answers "when a county's STI index was higher than
 usual for that county, was its HIV index higher than usual?" These are different questions and can give different answers
 (D-60).

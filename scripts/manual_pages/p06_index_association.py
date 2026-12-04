@@ -87,6 +87,7 @@ more {sl} cases per 100,000 goes with an HIV {hl[4:]} rate **{r['rate_diff']:.1f
 rose.
 
 **Reading the interval, partial R² and the many comparisons.**
+
 - A 95% interval that **excludes zero** means chance alone is an unlikely explanation for a slope this far from zero
   (D-55). It does not say the slope is large or important.
 - **Partial R²** is the share of the HIV index's differences between counties (within a year) that the STI index
@@ -125,9 +126,9 @@ si.table2(res)'''],
         f"All {F['n_positive']} of {F['n_designs']} slopes are positive, and {F['n_sig']} intervals exclude zero: "
         f"{F['n_sig_hiv_diagnoses']} of {F['n_hiv_diagnoses']} for HIV diagnoses, {F['n_sig_hiv_prevalence']} of "
         f"{F['n_hiv_prevalence']} for prevalence. The clearest is {F['ex_sig']}; in rates, {PER} more {sl} cases per "
-        f"100,000 goes with an {hl} rate {r['rate_diff']:.1f} per 100,000 higher. A large slope can still be "
+        f"100,000 goes with an {hl} rate {r['rate_diff']:.1f} per 100,000 higher. \n\nA large slope can still be "
         f"uncertain: {F['ex_null']}. About {chance:.1f} of {F['n_designs']} intervals would exclude zero by chance alone, so "
-        f"{F['n_sig']} is more than chance explains. Imputation: {F['M']} completed datasets stand in for the "
+        f"{F['n_sig']} is more than chance explains. \n\nImputation: {F['M']} completed datasets stand in for the "
         f"{F['n_imputed']} suppressed county-years. The share of a slope's uncertainty that comes from imputing "
         f"(*mi_lambda*) is at most {F['max_lambda']}; where it is large, the suppressed counts matter to the answer. "
         f"Relative to {b}, all of this is about differences between counties within a year.",

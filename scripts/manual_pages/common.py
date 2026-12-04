@@ -70,9 +70,45 @@ def numbered(items) -> str:
     return "\n".join(f"{i}. {x}" for i, x in enumerate(items, 1))
 
 
+def menu_header(fig):
+    """A figure's dropdown or buttons above its title, not on top of it: the title sits just above the plot, the menu
+    above the title, and the figure grows by the extra top margin so the plot keeps its size. For figures whose menu
+    is at the top left (y > 1); others are returned unchanged.
+    # R: plotly::layout(p, title = list(y = 1, yref = "paper", yanchor = "bottom"), updatemenus = list(list(y = ...)),
+    #    margin = list(t = ...))"""
+    title = fig.layout.title.text or ""
+    menus = [m for m in fig.layout.updatemenus if (m.y or 0) > 1 and (m.x or 0) <= 0.05]
+    if not title or not menus:
+        return fig
+    lines = title.count("<br>") + 1
+    title_px = 22 * lines + 6                       # title lines plus the gap above the plot
+    menu_px = 34                                    # one dropdown or one row of buttons
+    old_t = fig.layout.margin.t if fig.layout.margin.t is not None else 80
+    b = fig.layout.margin.b if fig.layout.margin.b is not None else 80
+    new_t = title_px + menu_px + 14
+    height = (fig.layout.height or 450) + max(0, new_t - old_t)
+    plot_h = height - new_t - b
+    fig.update_layout(height=height, margin=dict(t=new_t),
+                      title=dict(y=1, yref="paper", yanchor="bottom", pad=dict(b=6)))
+    for m in menus:
+        m.update(y=1 + (title_px + 4) / plot_h, yanchor="bottom", pad=dict(t=0, b=0))
+    return fig
+
+
+def html_inline(s: str) -> str:
+    """Bold, italics and code spans as HTML tags, for text inside an HTML tag (a <summary> line), where Jupyter and
+    VS Code do not render Markdown: '**State**' -> '<b>State</b>'.
+    # R: gsub("\\*\\*(.+?)\\*\\*", "<b>\\1</b>", s, perl = TRUE)"""
+    s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+    s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
+    return re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)", r"<i>\1</i>", s)
+
+
 def details(summary: str, body: str) -> str:
-    """A block the reader opens with a click (HTML <details>; Markdown inside it needs the blank lines)."""
-    return f"<details>\n<summary>{summary}</summary>\n\n{body}\n\n</details>"
+    """A block the reader opens with a click (HTML <details>; Markdown inside it needs the blank lines; the summary
+    line is HTML, so its Markdown is converted).
+    # R: sprintf("<details>\\n<summary>%s</summary>\\n\\n%s\\n\\n</details>", summary, body)"""
+    return f"<details>\n<summary>{html_inline(summary)}</summary>\n\n{body}\n\n</details>"
 
 
 class Manual:

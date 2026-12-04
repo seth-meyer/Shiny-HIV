@@ -122,6 +122,8 @@ diagnosed in a year, whenever they were infected).
 **A one-year-ahead forecast.** Standing at the end of a year (say {yt}), the model is asked: *what will each county's
 rate be next year ({nx})?* It may use only what was known at that time: the county's own rates in the previous five
 years, and (in the default set-up) the other infections' rates in the last year. Nothing from {nx} or later goes in.
+
+
 The models work on the **log(1 + rate)** scale. That scale squeezes large rates together, so that an error of 0.1 means
 roughly "10% off" whether the county has 3 or 30 cases per 100,000 (it is only approximate for rates close to 0). The
 forecast is turned back into a rate per 100,000 before it is shown.
@@ -130,9 +132,11 @@ forecast is turned back into a rate per 100,000 before it is shown.
 looks better than it is. So the app plays the past forward. For each past year *T* (the *forecast year*) it fits the
 models on years **before *T* only**, forecasts *T*, and then compares the forecast with the rate that was published
 for *T*. Then it moves *T* one year later, refits, and repeats. This is called a **rolling origin** because the
-"origin" (the last year of data used) rolls forward. In the example the first forecast year is {fx['first']}: the
-data start in {fx['y0']}, a forecast needs five earlier years as inputs (so the first usable target year is
-{fx['first_target']}) and the model needs {MIN_TRAIN_YEARS} target years to learn from ({fx['first_target']}-{fx['first'] - 1}).
+"origin" (the last year of data used) rolls forward. 
+
+In the example the first forecast year is {fx['first']}: the
+data start in {fx['y0']}, a forecast needs five earlier years as inputs (so the first usable target
+year is {fx['first_target']}) and the model needs {MIN_TRAIN_YEARS} target years to learn from ({fx['first_target']}-{fx['first'] - 1}).
 Every county in the training pool is fitted **together** in one model; the chart below follows a single county only
 to keep the picture readable.
 """)
@@ -175,13 +179,17 @@ makes each model forecast the county-years it was trained on while holding out w
 cross-validation by year). The resulting errors, called **out-of-fold residuals**, were never seen by the model
 that produced them, so they are honest. The 2.5th and 97.5th percentiles of these errors, taken **within four groups of
 counties by population size**, are added to the forecast on the log scale and the result is converted back to a rate
-(never below 0). So an interval is not "the true rate is in here with 95% probability"; it is "in the past, the
+(never below 0). 
+
+So an interval is not "the true rate is in here with 95% probability"; it is "in the past, the
 published value fell inside intervals built this way about 95 times in 100". In this back-test the published value fell
 inside the {pick} interval in {fx['cover_pool']:.0%} of the {fx['n_scored']} scored county-years of the pool, and in
 {fx['la_cover']:.0%} of {cty}'s {fx['n_years']} years.
 
 **Why forecasts of small counties are poor.** A county with few cases has a rate that jumps with chance alone: one more
 person diagnosed can change the rate a lot, and last year's value is mostly noise. No model can predict that noise.
+
+
 The chart below puts every county of the pool on one picture: the counties with fewer cases (left) have larger errors
 (higher). Among the {fx['small']['n']} counties with the fewest cases (up to {fx['small']['cases_max']:.1f} diagnoses
 a year on average) the median {pick} RMSE is {fx['small']['rmse']:.3f}; among the {fx['large']['n']} with the most
@@ -661,7 +669,9 @@ category_map(cache["fctx"]["lisa"].set_index("fips")["cluster"], LISA_COLORS, LI
 concentrated geographically? In {yt}, yes (I = {fm['I']:.2f}, p = {fm['p']:.3f}): counties with high HIV diagnosis rates
 tend to have neighbours with high rates. *Forecast errors*: does the model miss in the same direction in neighbouring
 counties? Here, no in {yt} (I = {fm['rI']:.2f}, p = {fm['rp']:.2f}), and in {fm['n_resid_sig']} of {fm['n_resid']} years
-overall. If errors were clustered, a county's miss would tell you something about its neighbours' misses, and the
+overall. 
+
+If errors were clustered, a county's miss would tell you something about its neighbours' misses, and the
 neighbour-lag covariates (**Neighbouring-county covariates**) would be worth adding. Here the model's own-history inputs
 seem already to have absorbed the geographic pattern in the rates.
 
@@ -669,7 +679,9 @@ seem already to have absorbed the geographic pattern in the rates.
 county, high neighbours; **LL**: low, low; **LH**: a low county among high ones; **HL**: a high county among low ones.
 A county gets a label only if the permutation p-value is below 0.05; otherwise it is *n.s.* (not significantly
 different from a random arrangement), and a county with no neighbours in the set is shown as such. With {ff['pool']} counties and
-a local test for each, a few labels will be chance. Hot spots here: {F['fc_hh']}. Counties are *not* graded:
+a local test for each, a few labels will be chance. 
+
+Hot spots here: {F['fc_hh']}. Counties are *not* graded:
 a hot spot says only that high values sit together.
 """,
         steps=["Run the forecasts, then open the **Spatial diagnostics** sub-tab.",

@@ -13,6 +13,7 @@ Four interactive Plotly panes (a dropdown each) and the text of the practice cel
 """
 from __future__ import annotations
 
+from .common import menu_header
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -106,7 +107,7 @@ def bounds_explorer(res: dict, measure: str = "hiv_diagnoses", n: int = 12):
         legend=dict(orientation="h", y=-0.2, x=0),
         updatemenus=[dict(type="dropdown", buttons=buttons, x=0, y=1.2, xanchor="left", yanchor="top",
                           pad=dict(t=0, b=6))])
-    return fig
+    return menu_header(fig)
 
 
 def draws_explorer(res: dict, measure: str = "hiv_diagnoses", n: int = 12):
@@ -142,7 +143,7 @@ def draws_explorer(res: dict, measure: str = "hiv_diagnoses", n: int = 12):
         legend=dict(orientation="h", y=-0.22, x=0, title=dict(text="Imputed count: ")),
         updatemenus=[dict(type="dropdown", buttons=buttons, x=0, y=1.2, xanchor="left", yanchor="top",
                           pad=dict(t=0, b=6))])
-    return fig
+    return menu_header(fig)
 
 
 def status_explorer(mode: str = "impute", measures=None):
@@ -169,7 +170,7 @@ def status_explorer(mode: str = "impute", measures=None):
         yaxis=dict(title="Share of counties", tickformat=".0%", range=[0, 1]), legend=dict(orientation="h", y=-0.2),
         updatemenus=[dict(type="dropdown", buttons=buttons, x=0, y=1.2, xanchor="left", yanchor="top",
                           pad=dict(t=0, b=6))])
-    return fig
+    return menu_header(fig)
 
 
 def imputed_shares(res: dict) -> pd.DataFrame:
@@ -209,7 +210,7 @@ def imputed_explorer(res: dict):
         yaxis=dict(title="Share imputed", tickformat=".0%", rangemode="tozero"), legend=dict(orientation="h", y=-0.2),
         updatemenus=[dict(type="dropdown", buttons=buttons, x=0, y=1.2, xanchor="left", yanchor="top",
                           pad=dict(t=0, b=6))])
-    return fig
+    return menu_header(fig)
 
 
 def find_county(name: str) -> str:

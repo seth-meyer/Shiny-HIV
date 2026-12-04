@@ -174,7 +174,7 @@ def build(M, F, c):
           f"each in many years. **Index OLS** works at a much coarser level. For one region it takes the *regional "
           f"index* (the average of the region's county indexes, {base} = 1) and uses a single value per year: the "
           f"HIV index for that year, and the gonorrhea, chlamydia and syphilis indexes for that year. Over "
-          f"{a}-{b} that is **{X['n']} yearly values per region**. Each model fits a straight-line recipe (an "
+          f"{a}-{b} that is **{X['n']} yearly values per region**. \n\nEach model fits a straight-line recipe (an "
           f"ordinary least squares regression, OLS): *HIV index in a year = a constant + a × gonorrhea index + b × "
           f"chlamydia index + c × syphilis index + what is left over*. It has 4 numbers to estimate from "
           f"{X['n']} points, which leaves **{X['df']} residual degrees of freedom** (points minus numbers "
@@ -253,12 +253,12 @@ io.table_num(cache['ols_res'], 'own', 'hiv_prevalence').display()'''],
         f"**Diagnoses fit less well**: R² {_lo_hi(X['diag_r2'])}, F-test p {X['diag_pF'][0]:.3f} to "
         f"{X['diag_pF'][1]:.3f}. The close prevalence fit is expected, not a finding about STIs: prevalence changes "
         f"slowly and trends, and so do the STI indexes (see the trend correlations above); the year-to-year pane "
-        f"below shows how much of the fit survives once the trend is removed. The three STI indexes overlap strongly "
+        f"below shows how much of the fit survives once the trend is removed. \n\nThe three STI indexes overlap strongly "
         f"(largest VIF {_lo_hi(X['vif'], 1)}; {X['n_vif10']} of {X['n_fits']} models have a VIF above 10), so "
         f"single coefficients are imprecise even when F is large"
         + (f": in {ex['region']}, {ex['hiv']}, the F-test gives p {pfmt(ex['pF'])} while the smallest "
            f"coefficient p-value is {ex['pmin']:.2f}" if ex else "")
-        + (f". Durbin-Watson is far from 2 in {and_list(o['dw_low'])}, so the classical standard errors there are "
+        + (f".\n\nDurbin-Watson is far from 2 in {and_list(o['dw_low'])}, so the classical standard errors there are "
            "too small" if o["dw_low"] else "") + ". The 2024 STI values are the app's forecasts, not data"
  + ".",
         [f"**Years** → {oy} → the window (changing it changes R² and everything else).",
@@ -543,7 +543,7 @@ pd.DataFrame({"Part of the record": list(cache["rec"]),
         f"(D-46). It describes {F['n_assigned']} counties in {F['n_regions']} regions ({F['regions']}), base year "
         f"{base}, unweighted, suppressed HIV counts {('multiply imputed (' + str(F['M']) + ' imputations)') if F['M'] else 'handled as set'}. "
         f"The same run with the **Index OLS** section ticked adds that section's settings to the record and so has "
-        f"a different hash ({F['h_ols']} is the Index OLS record of this run). The paper cites the archived run "
+        f"a different hash ({F['h_ols']} is the Index OLS record of this run).\n\nThe paper cites the archived run "
         f"3a9da21e9bdf; re-run today the same settings give {H} because the record changed after that run (data "
         f"fingerprints by content, D-59; the two-way model recorded, D-60), and *Restore a run from its configuration hash* finds only runs archived in the local `reports/` "
         f"folder, so 3a9da21e9bdf restores only where that archive exists.",

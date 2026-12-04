@@ -15,7 +15,7 @@ import plotly.graph_objects as go
 from stif import sti_index as si
 from stif.config import LABEL, REGION_COLORS
 
-from .common import low
+from .common import low, menu_header
 
 HIVS = ("hiv_diagnoses", "hiv_prevalence")
 STI_ORDER = ("chlamydia", "gonorrhea", "syphilis")
@@ -119,6 +119,10 @@ def design_explorer(res: dict, start: pd.Series | None = None) -> go.Figure:
                       f"{r['ci_u']:.2f}], {int(r['counties'])} counties, partial R² {r['r2_partial']:.2f}<br>{tw}")
         labels.append(f"{cfg.region_label(r['region'])} | {LABEL[r['hiv']]} on {low(LABEL[r['sti']])}")
     n = len(labels)
+    # `first` is known only after the loop (it can be set after design 0 was added), so set what shows here: the
+    # three traces of the starting design. Hidden traces stay out of the legend, so every design keeps its legend.
+    for j, tr in enumerate(fig.data):
+        tr.visible, tr.showlegend = j // 3 == first, True
     buttons = []
     for k in range(n):
         vis = [j // 3 == k for j in range(3 * n)]
@@ -131,7 +135,7 @@ def design_explorer(res: dict, start: pd.Series | None = None) -> go.Figure:
                    zeroline=True, zerolinewidth=1.4),
         yaxis=dict(title="HIV index minus the region's mean that year", zeroline=True, zerolinewidth=1.4),
         width=900, height=600, margin=dict(t=170, b=60), legend=dict(orientation="h", y=-0.14))
-    return fig
+    return menu_header(fig)
 
 
 def dumbbell(res: dict) -> go.Figure:
@@ -176,7 +180,7 @@ def dumbbell(res: dict) -> go.Figure:
                    zeroline=True, zerolinecolor="black", zerolinewidth=1.4),
         yaxis=dict(tickvals=ticks[HIVS[0]][0], ticktext=ticks[HIVS[0]][1], automargin=True),
         width=900, height=560, margin=dict(t=120, b=60), legend=dict(orientation="h", y=-0.14))
-    return fig
+    return menu_header(fig)
 
 
 def describe(res: dict, region: str, hiv: str, sti: str) -> list[str]:

@@ -164,7 +164,7 @@ def _page12(M, F, c, W):
           "**Restore a run from its configuration hash** (bottom of the left panel): paste a hash (or a PDF footer "
           "line or file name) and press **Fill in settings**; the app fills in every setting of that run, state "
           "included, so you can press **Compute index** and get it back (D-58). It reads the **local `reports/` "
-          "archive only**: the record must have been saved by a copy of the app on *your* computer. A hash from a "
+          "archive only**: the record must have been saved by a copy of the app on *your* computer.\n\nA hash from a "
           "paper or a colleague cannot be restored unless you have their JSON record; the paper's `3a9da21e9bdf` "
           "restores only on the computer that archived it. The live public server keeps no archive "
           "(`SHINY_HIV_REPORT_ARCHIVE=off`), but each PDF it builds still carries its record and hash. After a "

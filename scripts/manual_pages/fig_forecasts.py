@@ -14,6 +14,7 @@ back-test (c["fctx"], the run behind configuration F["h_fc"]) with dropdowns and
 """
 from __future__ import annotations
 
+from .common import menu_header
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -175,7 +176,7 @@ def backtest_explorer(ctx: dict) -> go.Figure:
         xaxis=dict(title="Year", dtick=1), yaxis=dict(title="Rate per 100,000", rangemode="tozero"),
         height=540, width=900, margin=dict(l=60, r=20, t=110, b=40), plot_bgcolor="white",
         legend=dict(orientation="h", y=-0.12))
-    return fig
+    return menu_header(fig)
 
 
 def small_county_figure(ctx: dict, model: str | None = None) -> go.Figure:
@@ -232,4 +233,4 @@ def coef_explorer(ctx: dict) -> go.Figure:
         xaxis=dict(title="Standardized coefficient (shrunk), per 1 SD of the input", zeroline=True),
         height=30 * len(order) + 150, width=900, margin=dict(l=190, r=20, t=100, b=50), plot_bgcolor="white",
         legend=dict(orientation="h", y=-0.1))
-    return fig
+    return menu_header(fig)

@@ -13,6 +13,7 @@ and two helpers for the practice cell (global_i_year, hot_spot_sentence).
 """
 from __future__ import annotations
 
+from .common import menu_header
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -56,7 +57,7 @@ def source_compare_fig(p: pd.DataFrame, names: dict, first: str = "Los Angeles C
                       height=380, yaxis=dict(title="People", rangemode="tozero"), xaxis=dict(dtick=2),
                       margin=dict(l=10, r=10, t=70, b=10), legend=dict(orientation="h", y=-0.15),
                       updatemenus=[dict(type="dropdown", buttons=buttons, x=0, y=1.18, xanchor="left", active=fips.index(start))])
-    return fig
+    return menu_header(fig)
 
 
 def source_ratio_fig(p: pd.DataFrame, names: dict, years: list[int]) -> go.Figure:

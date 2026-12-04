@@ -140,7 +140,9 @@ case for most summaries, though not a proof for every one). Published values are
 **Multiple imputation in plain words.** Instead of one guess for each hidden count, the app draws a plausible count
 (1, 2, 3 or 4) from a statistical model that knows each county's usual level, the year, and the region's chlamydia,
 gonorrhea and syphilis indexes. It does this {F['M']} times, giving {F['M']} completed datasets that agree on every
-published number and differ only in the hidden counts. The whole analysis is run on each completed dataset, and
+published number and differ only in the hidden counts. 
+
+The whole analysis is run on each completed dataset, and
 **Rubin's rules** combine the {F['M']} answers: the estimate is their average, and the standard error adds the
 disagreement between the datasets to the usual sampling error. So when the hidden counts matter, the interval widens;
 when they do not, it barely changes. The share of a result's uncertainty that comes from the hidden counts is its

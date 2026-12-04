@@ -8,6 +8,7 @@ the app's Trends and Levels & map panels read.
 """
 from __future__ import annotations
 
+from .common import menu_header
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -64,7 +65,8 @@ def index_explorer(res: dict, names: dict) -> go.Figure:
             fig.add_trace(go.Scatter(
                 x=nm, y=[base] * len(nm), mode="lines+text", visible=first, line=dict(color="#222", dash="solid",
                                                                                       width=2),
-                text=[""] * (len(nm) - 1) + [f"region mean {base:,.1f} = 1 in the index"], textposition="top left",
+                # label at the left end, over the smallest bars (they are sorted), so it does not sit on tall ones
+                text=[f"region mean {base:,.1f} = 1 in the index"] + [""] * (len(nm) - 1), textposition="top right",
                 name=f"Region's {by} mean", hovertemplate=f"Region's {by} mean: {base:,.2f} per 100,000 = 1 in the "
                                                           "index<extra></extra>"))
     n = len(fig.data)
@@ -79,7 +81,7 @@ def index_explorer(res: dict, names: dict) -> go.Figure:
                       margin=dict(l=10, r=10, t=90, b=10), xaxis=dict(tickangle=-45),
                       updatemenus=[dict(buttons=buttons, direction="down", x=0, y=1.18, xanchor="left",
                                         yanchor="top", showactive=True)])
-    return fig
+    return menu_header(fig)
 
 
 def regional_by_base(ci: pd.DataFrame, regions: list[str], measure: str, years: list[int], base_year: int) -> dict:
@@ -138,7 +140,7 @@ def base_year_whatif(res: dict, years=range(2008, 2024)) -> go.Figure:
                                         args=[{"visible": vis(k)}, {"title.text": f"{LABEL[m]}: regional index for "
                                                                                   "any base year"}])
                                    for k, m in enumerate(MEASURES)])])
-    return fig
+    return menu_header(fig)
 
 
 def trends_with_base(res: dict, trends_fig, bands) -> go.Figure:

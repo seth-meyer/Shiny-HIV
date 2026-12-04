@@ -373,6 +373,12 @@
   (index base year 2010, AtlasPlus 13+ population for 2010). The R parity fixture keeps the R script's regions.
   Manual pages 0, 4 and 5 updated (no more "click Mono into R4"). Open questions 2 and 33 closed. Shiny-TDA:
   `docs/USER_MANUAL_INSTRUCTIONS.md` written for its manual, with a note in its CLAUDE.md (not started).
+- 2026-12-04: D-71 also on `main` (28428d3, the live app's branch; not pushed or redeployed), merged back here.
+  Notebook polish: dropdowns sit above figure titles (`common.menu_header`, 14 figures; 7 overlapped), Markdown in
+  the click-to-open questions renders (`common.html_inline`), 20 long paragraphs split, a design-explorer bug fixed
+  (design 0 was drawn under the selected design), the region-mean label moved off the tall bars. Checked: valid,
+  80 links resolve, 84 cells run in a fresh kernel without errors, no menu overlaps a title. The website's Shiny HIV
+  page has a draft "Read the user manual" link with a placeholder URL (seth-meyer.github.io, not committed).
 
 **Next action:** Seth: open `docs/USER_MANUAL.ipynb` in VS Code, read it page by page, and say what it should say
 differently (content first; the TDA manual waits for Seth's word).
