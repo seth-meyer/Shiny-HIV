@@ -410,8 +410,18 @@
   (D-62); Requirements say what needs R or a headless browser (tests only) and list the dev group as it is. Still
   worded "restricted" in code, not changed: `make_data_zip.py --exclude-restricted` and its messages, `codegen.RESTRICTED`.
 
-**Next action:** Seth: read `Data Reconstruction Kit/README.md` and `LLM_ATLASPLUS_EXPORT.md` and say what an outside
-user or LLM would still miss.
+- 2026-12-12 (later): README rewritten as a showcase of Shiny-HIV as a project in its own right (D-74, Seth): what
+  it answers, a tour of each tab with 15 screenshots in `docs/images/` (taken with Playwright from the app on release
+  v1.0.0, California and Georgia; the Desktop screenshots could not be reached from the cloud), a gallery of six
+  maps, the formulas, data sources, then the run / test / report / layout sections. No reference to earlier projects
+  remains in the README; the maintainer rebuild block moved to docs/SOURCES.md; `docs/images/` left out of the deploy
+  bundle; `shiny-hiv-app.py` docstring lists the tabs. App code untouched. `uv run pytest` at session start: 177
+  passed, 11 skipped (no R; remote-mode and archived-report records). Committed and pushed on
+  `claude/brave-carson-hvgujm`; `main` not changed (GitHub shows `main`, so the showcase appears there only once it
+  is merged). Still pending: Seth's read of the Data Reconstruction Kit (the previous Next action) and of the manual.
+
+**Next action:** Seth: look at the README on `claude/brave-carson-hvgujm` and say whether to fast-forward `main` to it
+(and answer open question 35).
 
 ## Open questions for Seth
 
@@ -509,3 +519,11 @@ user or LLM would still miss.
     self-contained; it would then need its own copy of LICENSE)? Its fallback URL for the EHE extracts is the r2.dev
     address, so open question 0 (production domain) applies to it too.~~ Closed 2026-12-12: a folder of
     this repository (Seth). Open question 0 still applies to its fallback URL.
+35. (2026-12-12, D-74) The README no longer names earlier projects, but the app still does in places a user sees:
+    the "Paper regions (v2)" button and its tooltip, "Starting assignment: Paper STI Index v2 regions." and "The
+    paper's pooled OLS ..." (stif/tabs/index_tab.py), the setting "Pooled OLS on the prior year (paper v2)"
+    (`config.STI_FORECAST_METHODS`), "9,999 (paper)" in the bootstrap choices, "as in the EHE dashboard" (Population
+    tab), and in Methods "as in TDA-EHE", "as in HW5 and the STI Index paper", "Paper v2 alternative" (stif/methods.py,
+    hence every PDF appendix and docs/METHODS.md). Rename them to describe what they are (e.g. "Preset regions (CA)",
+    "Pooled OLS on the prior year")? Not checked yet: whether the configuration hash, the reproduction templates or
+    the tests quote any of these strings; the methods text is in every report's appendix.

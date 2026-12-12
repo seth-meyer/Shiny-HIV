@@ -1009,3 +1009,22 @@ guide (Seth).**
   (`STI_YEARS = (2000, 2023)`); the LLM instructions export STIs for 2000-2023 only. Using 2024 or later data needs
   further changes to the build and the app, made with care (a high-capability model if an LLM is used) and checked
   against the tests and the published release. The kit is excluded from the app's deploy bundle.
+
+**D-74 (2026-12-12) The README presents Shiny-HIV as a project in its own right, illustrated with screenshots of the
+app (Seth).**
+- Seth: "I want the repository to showcase Shiny HIV not as a combination of three earlier projects, but as a
+  standalone project of its own. The README must contain no reference to old projects (TDA-EHE, Paper STI Index v2,
+  etc.). Showcase some of the maps and graphs ..., particularly maps, as illustrations of the app."
+- README rewritten: what the app answers, a tour of each tab with screenshots (Forecasts, STI Index, a gallery of six
+  maps, Data & suppression, reports), the index and regression formulas, the public data sources, then the existing
+  run / test / report / layout / deployment / requirements sections, reworded where they named earlier work. No
+  reference to the earlier projects remains in the README.
+- The maintainer-only block for rebuilding `data/` from the original source folders moved from the README (where it
+  was an HTML comment) to the end of docs/SOURCES.md; the Data Reconstruction Kit stays the route for anyone else.
+- Screenshots (15 PNGs, about 4.3 MB, `docs/images/`): taken with Playwright from the app as it is (1.6.0) on data
+  release v1.0.0, California and Georgia, at device scale 2, plus four pages of a Georgia forecast report. The
+  screenshots on Seth's Desktop could not be reached from the cloud session, so none of them is used. Each image was
+  chosen so that no app label naming earlier work shows. `docs/images/` is left out of the app's deploy bundle.
+- The app's own labels and texts that name earlier work are not changed here (open question 35); `shiny-hiv-app.py`'s
+  docstring now lists the tabs instead of the projects they came from. Provenance stays in DECISIONS, SOURCES and the
+  kit, where it belongs.
