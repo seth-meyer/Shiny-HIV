@@ -394,6 +394,9 @@
   from 12-04: Seth's page-by-page read of the user manual.
 
   Seth: commit it as a folder of this repository; committed and pushed on `user-manual`.
+  Then (Seth): the kit states plainly that it does not handle 2024 STI data (not available when the app was built;
+  `STI_YEARS = (2000, 2023)`), exports STIs for 2000-2023 only, and asks for care and a high-capability model for any
+  change for later data releases. The kit is left out of the app's deploy bundle. Merged into `main`.
 
 **Next action:** Seth: read `Data Reconstruction Kit/README.md` and `LLM_ATLASPLUS_EXPORT.md` and say what an outside
 user or LLM would still miss.

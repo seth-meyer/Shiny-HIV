@@ -114,13 +114,18 @@ For analysis the rebuilt files are the published ones. They are not bit-identica
 fingerprints, and with them its configuration hashes (Shiny-HIV DECISIONS D-56, D-59), differ from those of the
 published release. To reproduce a cited hash, use the published release itself.
 
-### Reproducing exactly vs updating
+### Scope: 2024 STI data and later releases are not handled
 
-To reproduce v1.0.0, export the years the release used (HIV 2008-2024, STIs 2000-2023). AtlasPlus revises past years,
-so later exports of the same years can still differ slightly from the 2026-10-29 ones. To update instead, export all
-years offered (on 2026-12-12 AtlasPlus already showed provisional 2024 STI data). Note the build's fixed year ranges:
-the implied total population covers 2000-2024 and the implied 13+ population 2008-2024 (`build_population.py`), so
-2025 HIV data would need those ranges extended. Updated data belong in a new data release (never a changed v1.0.0).
+The kit rebuilds release v1.0.0: HIV 2008-2024 and STIs 2000-2023. **It does not account for 2024 STI data.** They
+were not available when the app was built, and neither the app nor this rebuild was written with them in mind (on
+2026-12-12 AtlasPlus already offered provisional 2024 STI data). Export the STIs for 2000-2023 only. AtlasPlus revises
+past years, so later exports of the same years can still differ slightly from the 2026-10-29 ones.
+
+Incorporating 2024 STI data, or any later data release, needs further changes to the build and the app. For example,
+the build's year ranges are fixed (the implied total population covers 2000-2024 and the implied 13+ population
+2008-2024, `build_population.py`), and the app fixes the STI years at 2000-2023 (`STI_YEARS` in `stif/config.py`). Such changes should be made
+with care, with a high-capability LLM if one is used, checked against the app's tests (`uv run pytest`) and the
+published release, and published as a new data release (never a changed v1.0.0).
 
 ## What is in the kit
 

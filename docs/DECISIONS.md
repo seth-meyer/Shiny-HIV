@@ -1005,3 +1005,7 @@ guide (Seth).**
   two population files equal to floating-point rounding (max relative difference 1.9e-15, from exp(log(x)) in the
   interpolation). So a rebuild does not reproduce the data fingerprints (D-59); cited hashes need the published
   release.
+- Scope (Seth, 2026-12-12): the kit does not account for 2024 STI data, which were not available when the app was built
+  (`STI_YEARS = (2000, 2023)`); the LLM instructions export STIs for 2000-2023 only. Using 2024 or later data needs
+  further changes to the build and the app, made with care (a high-capability model if an LLM is used) and checked
+  against the tests and the published release. The kit is excluded from the app's deploy bundle.

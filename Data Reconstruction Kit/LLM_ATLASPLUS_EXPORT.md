@@ -4,6 +4,15 @@ You are helping someone rebuild the Shiny-HIV data. Your job is to produce the C
 `scripts/build_atlas_panel.py` reads: **204 CSV files** (51 jurisdictions × 4 exports), saved in
 `inputs/atlasplus/` of this kit and named exactly as below. Read this whole file before starting.
 
+> **Scope: this kit does not account for 2024 STI data.** The app and this rebuild were written when AtlasPlus
+> published chlamydia, gonorrhea and P&S syphilis through 2023 only; 2024 STI data were not available, and nothing in
+> the app or the build was written with them in mind. Export the STIs for **2000-2023** (HIV for 2008-2024), as in the
+> table below, even though AtlasPlus now offers provisional 2024 STI data. Using 2024 STI data, or any later data
+> release, would need further changes to the build and the app. If you are asked to adjust the code for a future data
+> release, tell the person that the change needs care, should be made with a high-capability model, and should be
+> checked against the app's tests and the published release before it is relied on; do not make it as part of this
+> export task.
+
 ## What you need, and what you cannot do
 
 * **There is no API.** CDC documents no API, bulk download or data.cdc.gov dataset for AtlasPlus county data
@@ -37,11 +46,10 @@ reads only files with this pattern.
 **Jurisdictions (51):** AK AL AR AZ CA CO CT DC DE FL GA HI IA ID IL IN KS KY LA MA MD ME MI MN MO MS MT NC ND NE NH
 NJ NM NV NY OH OK OR PA RI SC SD TN TX UT VA VT WA WI WV WY. Puerto Rico (PR) is optional: the build drops it.
 
-**Years.** To reproduce the published data, use the years in the table. To update the data instead, choose
-"Select all" on the Year step and name the file by the years it actually holds (on 2026-12-12 AtlasPlus already
-offered provisional 2024 STI data, so an updated STI export would be `00-24`). The person decides which; ask if they
-have not said. Note that AtlasPlus revises past years, so even the same years exported later can differ slightly from
-the 2026-10-29 exports the release was built from.
+**Years.** Use exactly the years in the table: HIV 2008-2024, STIs 2000-2023. Do not use "Select all" on the Year
+step: on 2026-12-12 it would add provisional 2024 STI data, which this kit and the app do not handle (see "Scope"
+above). Note that AtlasPlus revises past years, so even the same years exported later can differ slightly from the
+2026-10-29 exports the release was built from.
 
 ## Step by step (one export)
 
@@ -60,7 +68,7 @@ person what differed.
    **one state** for this export: ticking the state selects all its counties (Alabama gives "Geography (67
    selected)"). Do not use the "Select all ..." options: the parser takes the state from the file name and drops rows
    of any other state. Click **Next**.
-4. **3. Year.** Tick the years (table above), or **Select all** when updating. Check the count in "Current
+4. **3. Year.** Tick the years in the table above (not **Select all**). Check the count in "Current
    selections" (HIV 2008-2024 = 17 years; STI 2000-2023 = 24 years). Click **Next**.
 5. **4. Demographics.** Leave every group on its total, which is the default: HIV "Ages 13 years and older",
    "All races/ethnicities", "Both sexes", "All transmission categories". (For the STIs the exports' titles read
