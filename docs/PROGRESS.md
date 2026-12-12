@@ -405,6 +405,10 @@
   verify (11 files, 0 failures); on `main` at 529eade in remote mode 182 passed, 6 skipped (archived `reports/`
   records; DATA_TEST_BASE_URL), 0 failed; on `user-manual` with the README commit (local mode, fetched data)
   182 passed, 6 skipped (the same), 0 failed, before merging. Fast-forwarded into `main` and pushed (Seth's request). Live app not redeployed (README only).
+  Then README for graders: the user manual link at the top; "Run it" for macOS, Linux and Windows (uv installers,
+  PowerShell commands, remote mode in both shells, `verify`); the stale "restricted `data/ehe`" line now says public
+  (D-62); Requirements say what needs R or a headless browser (tests only) and list the dev group as it is. Still
+  worded "restricted" in code, not changed: `make_data_zip.py --exclude-restricted` and its messages, `codegen.RESTRICTED`.
 
 **Next action:** Seth: read `Data Reconstruction Kit/README.md` and `LLM_ATLASPLUS_EXPORT.md` and say what an outside
 user or LLM would still miss.

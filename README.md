@@ -1,6 +1,6 @@
 # Shiny-HIV (`shiny-hiv-app.py`)
 
-**Live app:** https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/ · project page and citation: https://seth-meyer.github.io/projects/shiny-hiv.html
+**Live app:** https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/ · **User manual:** https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/ · project page and citation: https://seth-meyer.github.io/projects/shiny-hiv.html
 
 One Shiny for Python app that combines three earlier projects:
 
@@ -15,14 +15,16 @@ One Shiny for Python app that combines three earlier projects:
 
 TDA-EHE is a style guide for this project only. Nothing from it is imported, and this app does not touch it.
 
-## Run it (macOS)
+## Run it (macOS, Linux, Windows)
 
 Rebuild from scratch: a clone of this repository holds code only (data never go into git), so fetch the data release
-once before the first run.
+once before the first run. You need git and [uv](https://docs.astral.sh/uv/); uv installs Python 3.13 itself if it
+is missing.
 
 ```bash
-# once: install uv (https://docs.astral.sh/uv/)
-brew install uv
+# once: install uv, then open a new terminal
+brew install uv                                       # macOS; or, macOS / Linux without Homebrew:
+# curl -LsSf https://astral.sh/uv/install.sh | sh
 
 git clone https://github.com/seth-meyer/Shiny-HIV.git && cd Shiny-HIV
 uv sync                                           # builds .venv from uv.lock (Python 3.13)
@@ -34,9 +36,28 @@ uv run python scripts/data_release.py fetch --release v1.0.0 \
 uv run shiny run shiny-hiv-app.py --launch-browser     # http://127.0.0.1:8000 # can specify --port
 ```
 
-`fetch` checks every file's SHA-256 against the release manifest; after it, the app runs without the network. To read
-the release straight from R2 instead (no `data/` folder; slower start), skip the fetch and run
-`DATA_MODE=remote DATA_BASE_URL=https://pub-d10927e51f394326bd9e45b781816306.r2.dev uv run shiny run shiny-hiv-app.py`.
+On Windows (PowerShell) the same steps, each command on one line:
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"   # once: install uv
+git clone https://github.com/seth-meyer/Shiny-HIV.git; cd Shiny-HIV
+uv sync
+uv run python scripts/data_release.py fetch --release v1.0.0 --base-url https://pub-d10927e51f394326bd9e45b781816306.r2.dev
+uv run shiny run shiny-hiv-app.py --launch-browser
+```
+
+`fetch` checks every file's SHA-256 against the release manifest (`verify` with the same arguments checks them again);
+after it, the app runs without the network. To read the release straight from R2 instead (no `data/` folder; slower
+start), skip the fetch and set two variables:
+
+```bash
+DATA_MODE=remote DATA_BASE_URL=https://pub-d10927e51f394326bd9e45b781816306.r2.dev uv run shiny run shiny-hiv-app.py
+```
+
+```powershell
+$env:DATA_MODE="remote"; $env:DATA_BASE_URL="https://pub-d10927e51f394326bd9e45b781816306.r2.dev"; uv run shiny run shiny-hiv-app.py
+```
+
 Fetch the data before `uv run pytest` too: without `data/`, the tests that need it are skipped, not failed. To rebuild
 the data from their public sources (CDC AtlasPlus, Census), see
 [`Data Reconstruction Kit/README.md`](Data%20Reconstruction%20Kit/README.md).
@@ -115,8 +136,8 @@ uv run python scripts/make_data_zip.py --out ~/PATH/parquet_data.zip   # --exclu
 
 The Python scripts reproduce the app exactly. The R scripts agree to rounding on every deterministic number; LASSO and
 elastic net (glmnet) agree to the solvers' tolerance, and bootstrap and permutation p-values use R's own random numbers
-(details in each bundle's README and D-29). `parquet_data.zip` includes the restricted `data/ehe` extracts by default;
-its README flags them, and no script reads them.
+(details in each bundle's README and D-29). `parquet_data.zip` includes the `data/ehe` extracts of the PS21-2102
+workbook by default (public data, D-62; `--exclude-restricted` still leaves them out); no script reads them.
 
 <!-- Relevant only to Seth Meyer
 
@@ -210,8 +231,11 @@ Settings, the release process and the audit are in [`docs/DEPLOYMENT.md`](docs/D
 
 Python ≥ 3.12 (pinned 3.13 in `.python-version`), with versions locked in `uv.lock`: shiny 1.9, plotly 6 (< 7: maps use
 MapLibre `choroplethmap` with the tile-free `white-bg` style), pandas, numpy, scipy, scikit-learn, pyarrow, matplotlib,
-reportlab, pillow. Build group: geopandas, pyogrio, shapely, openpyxl. Dev group: pytest, playwright, pyflakes.
-No R installation is needed; `docs/R_PYTHON_ROSETTA.md` maps each Python step to its R equivalent.
+reportlab, pillow. Build group: geopandas, pyogrio, shapely, openpyxl. Dev group: pytest, playwright, pyflakes, ipykernel, nbformat.
+The app needs no R installation; `docs/R_PYTHON_ROSETTA.md` maps each Python step to its R equivalent. R (`Rscript` on
+the PATH, with jsonlite, ggplot2, glmnet and arrow or nanoparquet) is needed only for the tests that run the generated
+R reproduction scripts; without it they are skipped. One end-to-end test drives a headless browser (Playwright's Chromium,
+from `uv run playwright install chromium`, or Google Chrome on Linux) and is skipped without one.
 
 ## License
 
