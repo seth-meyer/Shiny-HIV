@@ -398,6 +398,14 @@
   `STI_YEARS = (2000, 2023)`), exports STIs for 2000-2023 only, and asks for care and a high-capability model for any
   change for later data releases. The kit is left out of the app's deploy bundle. Merged into `main`.
 
+- 2026-12-12 (later, for the course submission): README "Run it" is now a rebuild from scratch: clone, `uv sync`, fetch
+  release v1.0.0 from the real R2 origin (the `<public data origin>` placeholder is gone in both places), the
+  remote-mode alternative, tests skip without `data/`, a pointer to the kit; test count 45 -> about 190. Checked on
+  fresh clones in a scratch folder: `uv lock --check`, `uv sync`, `requirements.txt` equal to `uv export`, fetch +
+  verify (11 files, 0 failures); on `main` at 529eade in remote mode 182 passed, 6 skipped (archived `reports/`
+  records; DATA_TEST_BASE_URL), 0 failed; on `user-manual` with the README commit (local mode, fetched data)
+  182 passed, 6 skipped (the same), 0 failed, before merging. Fast-forwarded into `main` and pushed (Seth's request). Live app not redeployed (README only).
+
 **Next action:** Seth: read `Data Reconstruction Kit/README.md` and `LLM_ATLASPLUS_EXPORT.md` and say what an outside
 user or LLM would still miss.
 
