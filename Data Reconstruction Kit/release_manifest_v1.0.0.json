@@ -1,0 +1,548 @@
+{
+ "manifest_schema": 1,
+ "dataset": "shiny-hiv",
+ "release": "v1.0.0",
+ "title": "Shiny-HIV data: county HIV/STI panel, population, geography and EHE/PS21-2102 extracts",
+ "description": "Every data file the Shiny-HIV app (repository Shiny-HIV-Econometrics) reads: the CDC AtlasPlus county panel (HIV diagnoses and prevalence 2008-2024; chlamydia, gonorrhea, primary and secondary syphilis 2000-2023; 50 states + DC) with suppression status, county and state population (AtlasPlus-implied denominators, 2020 Census counts, ACS 5-year), county geography (boundaries, centroids, adjacency), the EHE / PS21-2102 extracts, and the Paper STI Index v2 California regions. Built by scripts/build_*.py; see docs/SOURCES.md and docs/DATA_DICTIONARY.md.",
+ "created": "2026-11-29T21:21:29+00:00",
+ "extracted": "AtlasPlus exports dated 2026-10-29; Census boundary and adjacency files 2026-11-11; ACS 5-year fetched 2026-11-18; built 2026-11-18 to 2026-11-19 (docs/SOURCES.md).",
+ "producer": {
+  "repository": "https://github.com/seth-meyer/Shiny-HIV-Econometrics",
+  "commit": "cf3abc87af09b35ea5ee396a544674f36ecf9983",
+  "uncommitted_changes": true,
+  "project_version": "1.6.0",
+  "tool": "scripts/data_release.py"
+ },
+ "license": {
+  "data": "Public data; no licence asserted beyond the sources' own terms",
+  "url": null,
+  "attribution": "Seth Meyer, Shiny-HIV data (https://github.com/seth-meyer/Shiny-HIV-Econometrics); CDC NCHHSTP AtlasPlus; U.S. Census Bureau",
+  "notes": "County-level public aggregates only (AtlasPlus suppression carried as obs_status); no individual-level or identifiable data. The PS21-2102 extracts are public data assembled by Seth Meyer; publication approved by Seth on 2026-11-29 (DECISIONS D-62, replacing D-19). The code licence (MIT, D-61) does not cover these files."
+ },
+ "sources": [
+  {
+   "name": "CDC NCHHSTP AtlasPlus county exports (HIV diagnoses and prevalence 2008-2024; chlamydia, gonorrhea, primary and secondary syphilis 2000-2023)",
+   "url": "https://www.cdc.gov/nchhstp/atlas/",
+   "accessed": "files dated 2026-10-29 (exported for HW5)",
+   "file": "atlas/atlas_county_panel.parquet"
+  },
+  {
+   "name": "U.S. Census Bureau, Cartographic Boundary Files, counties 1:500,000 (2023; 2021 for the eight legacy Connecticut counties)",
+   "url": "https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html",
+   "file": "geo/counties.geojson, geo/states.geojson, geo/county_info.parquet"
+  },
+  {
+   "name": "U.S. Census Bureau, County Adjacency File, 2025",
+   "url": "https://www.census.gov/geographies/reference-files/time-series/geo/county-adjacency.html",
+   "accessed": "2026-11-11",
+   "file": "geo/adjacency.parquet"
+  },
+  {
+   "name": "U.S. Census Bureau, American Community Survey 5-year estimates, table B01003, 2010-2024",
+   "url": "https://api.census.gov/data/",
+   "accessed": "2026-11-18",
+   "file": "population/*.parquet (source acs5)"
+  },
+  {
+   "name": "2020 Census county counts and EHE state tiers, from the PS21-2102 workbook (ehe-dashboard-shiny)",
+   "file": "population/*.parquet (source census2020; state EHE columns)"
+  },
+  {
+   "name": "PS21-2102 workbook extracts: EHE county typology, CBO directory, state tiers (ehe-dashboard-shiny)",
+   "file": "ehe/*.parquet"
+  },
+  {
+   "name": "Paper STI Index v2 California regions (R/STI_index_v2.r)",
+   "file": "reference/default_regions.json"
+  }
+ ],
+ "path_template": "{base_url}/{dataset}/{release}/{path}",
+ "immutable": true,
+ "groups": [
+  {
+   "name": "atlas",
+   "title": "AtlasPlus county panel",
+   "description": "One row per county x measure x year: cases, rate, AtlasPlus flags, obs_status (positive/zero/suppressed/not available), suppression bounds and status transitions.",
+   "path_patterns": [
+    "atlas/*"
+   ],
+   "files": 1,
+   "bytes": 2076300,
+   "rows": 334434
+  },
+  {
+   "name": "population",
+   "title": "Population",
+   "description": "County (fips x year x source) and state population: AtlasPlus-implied total and 13+ denominators, 2020 Census counts, ACS 5-year; state EHE status columns.",
+   "path_patterns": [
+    "population/*"
+   ],
+   "files": 2,
+   "bytes": 1429263,
+   "rows": 185171
+  },
+  {
+   "name": "geo",
+   "title": "Geography",
+   "description": "County and state boundaries (GeoJSON), county centroids and areas (both Connecticut vintages), county adjacency with shared-boundary lengths.",
+   "path_patterns": [
+    "geo/*"
+   ],
+   "files": 4,
+   "bytes": 3629825,
+   "rows": 24981
+  },
+  {
+   "name": "ehe",
+   "title": "EHE / PS21-2102",
+   "description": "EHE Phase 1 county typology (EHE, rural burden, CBO count, high population), the PS21-2102 CBO directory and state EHE tiers.",
+   "path_patterns": [
+    "ehe/*"
+   ],
+   "files": 3,
+   "bytes": 78925,
+   "rows": 3288
+  },
+  {
+   "name": "reference",
+   "title": "Reference",
+   "description": "Default regional assignments (Paper STI Index v2 regions for California).",
+   "path_patterns": [
+    "reference/*"
+   ],
+   "files": 1,
+   "bytes": 1247,
+   "rows": 0
+  }
+ ],
+ "withheld": [],
+ "not_published": null,
+ "totals": {
+  "files": 11,
+  "bytes": 7215560,
+  "rows": 547874
+ },
+ "files": {
+  "atlas/atlas_county_panel.parquet": {
+   "bytes": 2076300,
+   "sha256": "11df203e51437edc8296b78f0567b912d07de413f105ecf89ba90e04da99f1db",
+   "md5": "c5aa44bfcea4ac8d638ad9203242e450",
+   "media_type": "application/vnd.apache.parquet",
+   "group": "atlas",
+   "format": "parquet",
+   "rows": 334434,
+   "row_groups": 1,
+   "compression": [
+    "SNAPPY"
+   ],
+   "created_by": "parquet-cpp-arrow version 26.0.1",
+   "columns": [
+    {
+     "name": "state",
+     "type": "large_string"
+    },
+    {
+     "name": "fips",
+     "type": "large_string"
+    },
+    {
+     "name": "county",
+     "type": "large_string"
+    },
+    {
+     "name": "disease",
+     "type": "large_string"
+    },
+    {
+     "name": "year",
+     "type": "int16"
+    },
+    {
+     "name": "cases",
+     "type": "double"
+    },
+    {
+     "name": "rate",
+     "type": "double"
+    },
+    {
+     "name": "cases_flag",
+     "type": "large_string"
+    },
+    {
+     "name": "rate_flag",
+     "type": "large_string"
+    },
+    {
+     "name": "obs_status",
+     "type": "dictionary<values=string, indices=int8, ordered=0>"
+    },
+    {
+     "name": "cases_lo",
+     "type": "double"
+    },
+    {
+     "name": "cases_hi",
+     "type": "double"
+    },
+    {
+     "name": "prev_status",
+     "type": "dictionary<values=string, indices=int8, ordered=0>"
+    },
+    {
+     "name": "status_changed",
+     "type": "bool"
+    },
+    {
+     "name": "run_length",
+     "type": "int64"
+    },
+    {
+     "name": "source_file",
+     "type": "large_string"
+    }
+   ]
+  },
+  "ehe/ehe_cbos.parquet": {
+   "bytes": 8369,
+   "sha256": "927b2f6ef94b4042dc33adc803a3025eecf5de4da46f5342fc61a7276f37b379",
+   "md5": "cecef40a65c4206ecc6c26e61091fb3d",
+   "media_type": "application/vnd.apache.parquet",
+   "group": "ehe",
+   "format": "parquet",
+   "rows": 93,
+   "row_groups": 1,
+   "compression": [
+    "SNAPPY"
+   ],
+   "created_by": "parquet-cpp-arrow version 24.0.0",
+   "columns": [
+    {
+     "name": "cbo_name",
+     "type": "large_string"
+    },
+    {
+     "name": "county",
+     "type": "large_string"
+    },
+    {
+     "name": "state",
+     "type": "large_string"
+    },
+    {
+     "name": "jurisdiction",
+     "type": "large_string"
+    },
+    {
+     "name": "GEOID",
+     "type": "large_string"
+    },
+    {
+     "name": "population_2020",
+     "type": "int64"
+    }
+   ]
+  },
+  "ehe/ehe_counties.parquet": {
+   "bytes": 62585,
+   "sha256": "e773bcc6e13d56c986179ab16d0d5c28ad33c77a3871e755f86a23e53b375f6f",
+   "md5": "96c46c103ea3d2013c506fe28fc28781",
+   "media_type": "application/vnd.apache.parquet",
+   "group": "ehe",
+   "format": "parquet",
+   "rows": 3143,
+   "row_groups": 1,
+   "compression": [
+    "SNAPPY"
+   ],
+   "created_by": "parquet-cpp-arrow version 24.0.0",
+   "columns": [
+    {
+     "name": "GEOID",
+     "type": "large_string"
+    },
+    {
+     "name": "state",
+     "type": "large_string"
+    },
+    {
+     "name": "county_name",
+     "type": "large_string"
+    },
+    {
+     "name": "population_2020",
+     "type": "int64"
+    },
+    {
+     "name": "ehe",
+     "type": "int64"
+    },
+    {
+     "name": "rural",
+     "type": "int64"
+    },
+    {
+     "name": "cbo_count",
+     "type": "int64"
+    },
+    {
+     "name": "high_pop",
+     "type": "bool"
+    }
+   ]
+  },
+  "ehe/ehe_state_tiers.parquet": {
+   "bytes": 7971,
+   "sha256": "53074ba213309edfeccec02b415c49e19c60bb383c95c65b4b35364f5f162c4e",
+   "md5": "30ea02fc0ed2208f893bc73548887be4",
+   "media_type": "application/vnd.apache.parquet",
+   "group": "ehe",
+   "format": "parquet",
+   "rows": 52,
+   "row_groups": 1,
+   "compression": [
+    "SNAPPY"
+   ],
+   "created_by": "parquet-cpp-arrow version 26.0.1",
+   "columns": [
+    {
+     "name": "state",
+     "type": "large_string"
+    },
+    {
+     "name": "state_name",
+     "type": "large_string"
+    },
+    {
+     "name": "ehe_status",
+     "type": "large_string"
+    },
+    {
+     "name": "n_counties",
+     "type": "int64"
+    },
+    {
+     "name": "n_ehe_counties",
+     "type": "int64"
+    },
+    {
+     "name": "population_2020_census",
+     "type": "int64"
+    },
+    {
+     "name": "largest_non_ehe_county",
+     "type": "large_string"
+    },
+    {
+     "name": "largest_non_ehe_pop",
+     "type": "int64"
+    }
+   ]
+  },
+  "geo/adjacency.parquet": {
+   "bytes": 143303,
+   "sha256": "acfa17cef1ed2aa12089afe136dd475583501164bc3eb6f1feea3428b10aaf8f",
+   "md5": "026ba661234672aaabbf5e71954b7551",
+   "media_type": "application/vnd.apache.parquet",
+   "group": "geo",
+   "format": "parquet",
+   "rows": 18626,
+   "row_groups": 1,
+   "compression": [
+    "SNAPPY"
+   ],
+   "created_by": "parquet-cpp-arrow version 26.0.1",
+   "columns": [
+    {
+     "name": "fips",
+     "type": "large_string"
+    },
+    {
+     "name": "nbr",
+     "type": "large_string"
+    },
+    {
+     "name": "length_m",
+     "type": "double"
+    },
+    {
+     "name": "source",
+     "type": "large_string"
+    }
+   ]
+  },
+  "geo/counties.geojson": {
+   "bytes": 3053626,
+   "sha256": "c6274c697edb17d7f298b547d48bd76ec9e130ec07b2bf26a93bcb0e08ddba48",
+   "md5": "246ad6c0ebd0d04d7c45a06bf387c2ea",
+   "media_type": "application/geo+json",
+   "group": "geo",
+   "format": "geojson",
+   "rows": 3152,
+   "properties": [
+    "county",
+    "state",
+    "vintage"
+   ]
+  },
+  "geo/county_info.parquet": {
+   "bytes": 126674,
+   "sha256": "1c8c2e605fbe68b17907cdb9572e79491dbeacb270c99593da22b24692fdd149",
+   "md5": "b67b46f59aa4d8cdc3c6fb764191cb0a",
+   "media_type": "application/vnd.apache.parquet",
+   "group": "geo",
+   "format": "parquet",
+   "rows": 3152,
+   "row_groups": 1,
+   "compression": [
+    "SNAPPY"
+   ],
+   "created_by": "parquet-cpp-arrow version 26.0.1",
+   "columns": [
+    {
+     "name": "fips",
+     "type": "large_string"
+    },
+    {
+     "name": "state",
+     "type": "large_string"
+    },
+    {
+     "name": "county",
+     "type": "large_string"
+    },
+    {
+     "name": "vintage",
+     "type": "int64"
+    },
+    {
+     "name": "lon",
+     "type": "double"
+    },
+    {
+     "name": "lat",
+     "type": "double"
+    },
+    {
+     "name": "area_km2",
+     "type": "double"
+    }
+   ]
+  },
+  "geo/states.geojson": {
+   "bytes": 306222,
+   "sha256": "080f41980ec9094286f83879da0f5cb9e1c7b0671cdec026f4169d8a3054e405",
+   "md5": "e1dcf17d9ed322347c55d41aa19cf2b6",
+   "media_type": "application/geo+json",
+   "group": "geo",
+   "format": "geojson",
+   "rows": 51,
+   "properties": [
+    "name"
+   ]
+  },
+  "population/county_population.parquet": {
+   "bytes": 1395071,
+   "sha256": "8408580d2fb905d76c32820382a39f000ec8e8cc1d4a7941f6eef66dae6bde90",
+   "md5": "ed3175d8324d9135709ff0cfb7fd1cf2",
+   "media_type": "application/vnd.apache.parquet",
+   "group": "population",
+   "format": "parquet",
+   "rows": 182230,
+   "row_groups": 1,
+   "compression": [
+    "SNAPPY"
+   ],
+   "created_by": "parquet-cpp-arrow version 26.0.1",
+   "columns": [
+    {
+     "name": "fips",
+     "type": "large_string"
+    },
+    {
+     "name": "state",
+     "type": "large_string"
+    },
+    {
+     "name": "year",
+     "type": "int16"
+    },
+    {
+     "name": "source",
+     "type": "large_string"
+    },
+    {
+     "name": "population",
+     "type": "double"
+    },
+    {
+     "name": "method",
+     "type": "large_string"
+    }
+   ]
+  },
+  "population/state_population.parquet": {
+   "bytes": 34192,
+   "sha256": "2230c14a12c3814fd5c5f10e2abd2d5a0373d90fe1ef3dd653ea980ad8f6a21a",
+   "md5": "b0ed24908061d938ba2cdf7c5480a7fc",
+   "media_type": "application/vnd.apache.parquet",
+   "group": "population",
+   "format": "parquet",
+   "rows": 2941,
+   "row_groups": 1,
+   "compression": [
+    "SNAPPY"
+   ],
+   "created_by": "parquet-cpp-arrow version 26.0.1",
+   "columns": [
+    {
+     "name": "state",
+     "type": "large_string"
+    },
+    {
+     "name": "source",
+     "type": "large_string"
+    },
+    {
+     "name": "year",
+     "type": "int16"
+    },
+    {
+     "name": "population",
+     "type": "double"
+    },
+    {
+     "name": "counties",
+     "type": "int64"
+    },
+    {
+     "name": "ehe_status",
+     "type": "large_string"
+    },
+    {
+     "name": "n_ehe_counties",
+     "type": "int64"
+    },
+    {
+     "name": "largest_non_ehe_county",
+     "type": "large_string"
+    },
+    {
+     "name": "largest_non_ehe_pop",
+     "type": "int64"
+    }
+   ]
+  },
+  "reference/default_regions.json": {
+   "bytes": 1247,
+   "sha256": "8a5be8a746c2206f29b1a5b39e56c48601dcb74024b6dd75d3e9080552acc528",
+   "md5": "99e00def7563da19a4a744d579067a3c",
+   "media_type": "application/json",
+   "group": "reference",
+   "format": "json",
+   "top_level_keys": [
+    "CA"
+   ]
+  }
+ }
+}

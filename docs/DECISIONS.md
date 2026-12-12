@@ -987,3 +987,21 @@ guide (Seth).**
   notebook itself stays one file. Checked on the live site: every page loads, the contents links open their chapter,
   all 48 figures draw.
 
+**D-73 (2026-12-12) Data Reconstruction Kit: code and instructions to rebuild the data release from its public sources
+(Seth).**
+- Seth: a small kit for GitHub so that an LLM knows how to pull the CDC files, the files can be turned into the
+  parquets, and the Census data and shapefiles can be downloaded. Folder `Data Reconstruction Kit/` (README.md there).
+- The three build scripts and `stif/__init__.py`, `config.py`, `suppression.py` are unchanged copies; new scripts
+  download the Census files, fetch ACS (Census API key, never printed), check the AtlasPlus exports, run the build
+  (`rebuild_all.py` stages the inputs in the HW5 / ehe-dashboard layout the copied scripts expect) and verify the
+  result against the release manifest.
+- AtlasPlus has no API: `LLM_ATLASPLUS_EXPORT.md` instructs a browser-capable LLM agent, from the Tables wizard as
+  walked on 2026-12-12 (Export itself not clicked). Exports must come from the Result view, not "Underlying data".
+- PS21-2102 workbook (Seth chose the fallback): parsed when present (the ehe-dashboard parser, copied); otherwise the
+  three published `ehe/*.parquet` extracts are fetched from release v1.0.0 and the state tiers come from
+  `ehe_state_tiers.parquet`. The workbook is not published or committed.
+- Tested both routes from the original inputs in a fresh environment pinned to `uv.lock`: all 11 release files match;
+  7 byte-identical, the workbook-route EHE extracts identical as tables (older pyarrow wrote the published ones), the
+  two population files equal to floating-point rounding (max relative difference 1.9e-15, from exp(log(x)) in the
+  interpolation). So a rebuild does not reproduce the data fingerprints (D-59); cited hashes need the published
+  release.

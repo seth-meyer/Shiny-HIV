@@ -1,0 +1,11 @@
+# Inputs and rebuilt data are never committed (they are published only through the data release).
+inputs/
+data/
+# Census API key
+secrets.toml
+.env
+# Python
+.venv/
+__pycache__/
+*.pyc
+.DS_Store

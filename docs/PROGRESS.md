@@ -387,8 +387,16 @@
   One page per chapter (index + 16). `scripts/manual_web.py` + `scripts/deploy_manual_connect_cloud.sh`. The website links it. D-71 redeployed to the
   live app; `main` and `user-manual` pushed.
 
-**Next action:** Seth: open `docs/USER_MANUAL.ipynb` in VS Code, read it page by page, and say what it should say
-differently (content first; the TDA manual waits for Seth's word).
+- 2026-12-12: Data Reconstruction Kit (D-73) in `Data Reconstruction Kit/` (21 files, 168 KB): copies
+  of the build scripts, AtlasPlus instructions for an LLM agent, Census downloads and API-key instructions, the
+  workbook-or-release EHE route, `rebuild_all.py` and `verify_rebuild.py`. Both routes tested (all 11 release files
+  match; the population files to 1.9e-15). App code untouched; `uv run pytest` not run this session. Still pending
+  from 12-04: Seth's page-by-page read of the user manual.
+
+  Seth: commit it as a folder of this repository; committed and pushed on `user-manual`.
+
+**Next action:** Seth: read `Data Reconstruction Kit/README.md` and `LLM_ATLASPLUS_EXPORT.md` and say what an outside
+user or LLM would still miss.
 
 ## Open questions for Seth
 
@@ -481,3 +489,8 @@ differently (content first; the TDA manual waits for Seth's word).
     IDX-PERF-03 (0 < skill < 0.10 is "slight"), IDX-PERF-05 (fewer than 50 county-years), FC-FCST-03 (fewer than 10
     cases a year), FC-CMP-03 (county interval coverage < 0.90). Keep, change, or drop any?
 33. ~~Manual R4 against the app's R3 for Mono County.~~ Closed 2026-12-04 by D-71.
+34. ~~(2026-12-12, D-73) The Data Reconstruction Kit: commit it as a folder of this repository (its `.gitignore` and the
+    root one keep `inputs/`, `data/` and `secrets.toml` out), or publish it as its own small repository (it is
+    self-contained; it would then need its own copy of LICENSE)? Its fallback URL for the EHE extracts is the r2.dev
+    address, so open question 0 (production domain) applies to it too.~~ Closed 2026-12-12: a folder of
+    this repository (Seth). Open question 0 still applies to its fallback URL.

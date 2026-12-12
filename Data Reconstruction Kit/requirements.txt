@@ -1,0 +1,11 @@
+# Python >= 3.12. The versions the published data release (v1.0.0) was built with (Shiny-HIV uv.lock), so that a
+# rebuild from the same inputs gives byte-identical files. Other recent versions give the same tables, but parquet
+# bytes may differ (scripts/verify_rebuild.py --content compares contents).
+pandas==3.1.1
+numpy==2.5.5
+pyarrow==26.0.1
+geopandas==1.2.0
+pyogrio==0.13.0
+shapely==2.2.0
+pyproj==3.8.0
+openpyxl==3.1.5
