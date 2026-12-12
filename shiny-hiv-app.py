@@ -4,15 +4,14 @@ Shiny for Python app.
 
     uv run shiny run shiny-hiv-app.py --launch-browser          (http://127.0.0.1:8000)
 
-Brings together three projects (see README.md and docs/DECISIONS.md):
-  * HW5 (CompSci 715): the county forecaster, now with STI covariates, STI x HIV interactions and neighbouring-county
-    (space-time lag) covariates, spatial diagnostics and county selection;            -> tab "Forecasts"
-  * Paper STI Index: regional STI/HIV indexes for any state and four hand-drawn regions, variable base year,
-    population weighting, CR2 / wild-cluster-bootstrap regressions, PDF workup;       -> tab "STI Index"
-  * ehe-dashboard-shiny: population and EHE / PS21-2102 views, plus Moran's I within the STI Index regions
-                                                                                      -> tab "Population Dashboard"
-plus suppression as a unit-level variable with an include/exclude toggle (style of TDA-EHE, which stays separate),
-a Methods tab and a log of every report. This file is only the shell: the work is in the stif/ package. It also
+Tabs (see README.md; every judgment call is dated in docs/DECISIONS.md):
+  * Forecasts: one-year-ahead county forecasts (Ridge, LASSO, elastic net) with STI covariates, interactions and
+    neighbouring-county (space-time lag) covariates, spatial diagnostics and county selection;
+  * STI Index: regional STI/HIV indexes for any state and four hand-drawn regions, variable base year, population
+    weighting, CR2 / wild-cluster-bootstrap regressions, Index OLS, PDF workup;
+  * Population Dashboard: population and EHE / PS21-2102 views, plus Moran's I within the STI Index regions;
+  * Data & suppression: observation status as a unit-level variable, with the suppression setting in the sidebar;
+plus a Methods tab and a log of every report. This file is only the shell: the work is in the stif/ package. It also
 hosts the hang watchdog (stif/watchdog.py): a run or report that makes no progress for 30 seconds puts "Error: Check
 terminal for any error codes" on screen, with the diagnostic in the terminal.
 At the bottom of the sidebar, a configuration hash from any archived report fills in that run's state and settings

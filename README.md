@@ -1,25 +1,195 @@
-# Shiny-HIV (`shiny-hiv-app.py`)
+# Shiny-HIV
 
-**Live app:** https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/ · **User manual:** https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/ · project page and citation: https://seth-meyer.github.io/projects/shiny-hiv.html
+**County-level HIV and STI analytics for any U.S. state, in one Shiny for Python app.** Forecast next year's HIV
+diagnoses, chlamydia, gonorrhea or syphilis county by county; draw four regions on the map and ask whether a region's
+HIV burden moves with its STI rates; find spatial clusters; see who lives there and which community organisations serve
+them; and take every result away as a PDF report that anyone can rebuild from its configuration hash.
 
-One Shiny for Python app that combines three earlier projects:
+[**Open the live app**](https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/) ·
+[**User manual**](https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/) ·
+[Project page and citation](https://seth-meyer.github.io/projects/shiny-hiv.html)
 
-| Tab | What it does | Came from |
-|---|---|---|
-| **Forecasts** | One-year-ahead county forecasts of HIV diagnoses, chlamydia, gonorrhea or syphilis with Ridge, LASSO and elastic net; chosen STI covariates, STI interactions, neighbouring-county (space-time lag) covariates, three neighbour definitions, three training pools; rolling-origin back-test, intervals, model comparison, Moran's I and LISA, a specification comparison, and a PDF report with selectable sections | HW5 `cs715-db-shiny.py` (generalised) |
-| **STI Index** | Four hand-painted regions for any state (any counties, all allowed), base year (default 2019), population-weighting toggle (source and base year from the population parquet); **first** the 2024 STI values are forecast region by region (Ridge, LASSO, elastic net; the back-test winner per region and STI, shown on screen with its 95% bands; the paper's pooled OLS is a setting); then the 24 HIV-on-STI regressions with CR2 (default, D-55) / WCB / placebo-chosen inference, each also with county and year fixed effects (two-way, reported by default beside the year-effects model, D-60), robustness, the index-performance check, a county scatter with a year slider and, under it, pooled OLS by region (county-years pooled over the slider's years, one STI at a time, the region's intercept, CR2 by county; tables exportable as Markdown / LaTeX / PNG), **Index OLS** (on demand: each region's HIV index on regional STI indexes, one observation per year; primary own-index models (optionally with the region's HIV prevalence index in t−1 in the diagnoses model), ad hoc cross-region tests, AR(1) supplemental equations; stacked region figures, tables exportable as Markdown / LaTeX / PNG or copied, and a report of its own), and the PDF workup, whole or section by section (a la carte) | Paper STI Index v2 (R), generalised |
-| **Population Dashboard** | State and county population for every year in the population parquet, EHE county typology, PS21-2102 CBOs, county table with CSV download, and Moran's I (global by year and LISA) for the whole state or within the regions of an imported STI Index run | ehe-dashboard-shiny |
-| **Data & suppression** | Observation status as a unit-level variable (positive / zero / suppressed / not available), transitions, county profiles, and what the suppression toggle changes (default: multiple imputation in the STI Index, D-44) | TDA-EHE convention (style only) |
-| **Methods** | Models, assumptions, weightings and formulas (the same text as every PDF appendix) | |
-| **Report log** | Every PDF built, with its full configuration record | |
+![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
+![Shiny for Python](https://img.shields.io/badge/Shiny_for_Python-1.9-447099)
+![Tests](https://img.shields.io/badge/tests-~190-2a78d6)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-TDA-EHE is a style guide for this project only. Nothing from it is imported, and this app does not touch it.
+![Shiny-HIV's Forecasts tab for California: the state and suppression settings at left, the model controls, and a county map of HIV diagnosis rates with the counties selected for the forecast charts outlined](docs/images/hero.png)
 
-## Run it (macOS, Linux, Windows)
+<sub>The Forecasts tab for California, after a run: pick the state and how suppressed counts are handled (left), the
+infection, models and covariates (middle), and click counties on the map to choose what the charts and the report
+show.</sub>
 
-Rebuild from scratch: a clone of this repository holds code only (data never go into git), so fetch the data release
-once before the first run. You need git and [uv](https://docs.astral.sh/uv/); uv installs Python 3.13 itself if it
-is missing.
+## What it answers
+
+| Question | Where in the app |
+|---|---|
+| Where are HIV diagnoses (or chlamydia, gonorrhea, syphilis) headed next year, county by county, and how sure can we be? | **Forecasts** |
+| When a region's STI rates rise, does its HIV burden rise with them? | **STI Index** |
+| Do high-rate counties cluster, across the state or within a region? | **Forecasts › Spatial diagnostics**, **Population Dashboard › Moran's I** |
+| Who lives in each county, which counties are Ending the HIV Epidemic (EHE) jurisdictions, and where are the funded community-based organisations? | **Population Dashboard** |
+| How much of the county record is suppressed, and how much does that change the answers? | **Data & suppression** and the sidebar's suppression setting |
+
+Everything works for any of the 50 states and DC, from CDC AtlasPlus county surveillance data (HIV diagnoses and
+prevalence 2008-2024; chlamydia, gonorrhea and primary & secondary syphilis 2000-2023).
+
+## A tour
+
+### Forecasts: one year ahead, county by county
+
+![Rolling one-year-ahead HIV diagnosis forecasts for eight California counties, 2016-2024: the published series, the Ridge forecast, the naive last-value forecast and the 95% interval band, with the 2024 forecast and its interval at the right edge](docs/images/forecasts.png)
+
+<sub>Rolling one-year-ahead forecasts for eight California counties: every point uses only the years before it, so
+the band shows how far off the model has actually been; the diamond is the 2024 forecast.</sub>
+
+Ridge, LASSO and elastic net on each county's own lags, the other infections at t-1, optional interactions and
+neighbouring-county (space-time lag) terms, with three neighbour definitions (Census contiguity, k nearest, inverse
+distance within a band; neighbours may cross state lines) and three training pools. Each model is back-tested by rolling
+origin against a naive last-value forecast, with 95% intervals from out-of-fold errors, a model comparison, the
+coefficients, Moran's I of rates and of forecast errors, a local Moran (LISA) map, and a side-by-side comparison of two
+specifications. Click counties on the map to choose what the charts and the report show.
+
+### STI Index: regional indexes and what links them
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/sti-index-regions.png" alt="California's 58 counties painted into four regions: R1 Superior (19 counties), R2 Bay Area (18), R3 Central (15), R4 South (6)"></td>
+<td width="50%"><img src="docs/images/sti-index-levels-map.png" alt="California counties coloured by their HIV prevalence index in 2023, each region on its own colour scale against its base year"></td>
+</tr>
+<tr>
+<td><sub><b>Regions.</b> Click counties to paint them into up to four regions, or start from four clusters, quadrants
+or, for California, a preset (shown).</sub></td>
+<td><sub><b>Levels & map.</b> Each county's index against its region's base or a statewide base, any measure and
+year; the play button animates the years.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/sti-index-trends.png" alt="Regional index trends for California's four regions, 2008-2024, for chlamydia, gonorrhea, syphilis, HIV diagnoses and HIV prevalence, with the 2024 STI forecasts and their 95% bands"></td>
+<td><img src="docs/images/sti-index-scatter.png" alt="County scatter of the HIV prevalence index against each STI index within each region, demeaned by year, with the fitted slope; imputed county-years ringed in dark, 2024 STI forecasts hollow"></td>
+</tr>
+<tr>
+<td><sub><b>Trends.</b> Each region's STI and HIV indexes against the base year. Solid lines join reported years and
+dashed lines bridge the years between; the 2024 STI values are forecast, with 95% bands.</sub></td>
+<td><sub><b>County scatter.</b> Each county-year's HIV index against its STI index, both demeaned within region and year, so the
+line is the regression slope exactly; dark-ringed points are imputed, hollow points are 2024 (STI value forecast); a
+slider picks the years shown.</sub></td>
+</tr>
+</table>
+
+Paint the regions, choose the base year and whether to population-weight, and compute. The app first forecasts each
+region's 2024 STI values (the back-test winner among Ridge, LASSO and elastic net, region by region), then fits 24
+regressions of the HIV index on each STI index (4 regions × HIV diagnoses and prevalence × 3 STIs) with year fixed
+effects and, beside them, county and year (two-way) fixed effects. Inference is CR2 with Satterthwaite degrees of
+freedom by default, or a wild cluster restricted bootstrap-t (Webb weights), or whichever of the two a placebo test
+shows has the truer 5% size. Also: robustness checks (between vs within, leave one county out, single-year
+cross-sections), pooled OLS by region, and **Index OLS**, regional time-series regressions of each HIV index on the
+STI indexes (own-region, cross-region and AR(1) models), with tables you can export as Markdown, LaTeX or PNG.
+
+<p align="center"><img src="docs/images/sti-index-performance.png" width="640" alt="Index performance for California: skill of an index-based HIV forecast over a naive persistence forecast for each region, HIV measure and STI, unweighted (hollow) and population-weighted (filled)"></p>
+
+<p align="center"><sub><b>Index performance.</b> Does last year's STI index improve on a naive HIV forecast? Skill
+over persistence (1 − RMSE ratio, out of sample) for each region, HIV measure and STI, unweighted (hollow) and
+population-weighted (filled).</sub></p>
+
+### Maps
+
+<table>
+<tr>
+<td width="33%"><img src="docs/images/map-rate.png" alt="Georgia counties coloured by HIV diagnosis rate per 100,000 in 2023; grey counties have no published value; the four Atlanta-area counties selected for the charts are outlined"></td>
+<td width="33%"><img src="docs/images/map-lisa.png" alt="Local Moran cluster map of Georgia's counties for HIV diagnoses: a high-high hot spot in the Atlanta area and scattered high-low outliers"></td>
+<td width="33%"><img src="docs/images/map-regions-lisa.png" alt="Local Moran clusters of HIV prevalence computed within each of California's four STI Index regions"></td>
+</tr>
+<tr>
+<td><sub><b>Rates:</b> Georgia's HIV diagnosis rate by county, any year (grey: no published value).</sub></td>
+<td><sub><b>Local Moran clusters</b> (LISA): hot spots (HH), cold spots (LL) and spatial outliers, by conditional
+permutation; here the Atlanta-area hot spot.</sub></td>
+<td><sub><b>Moran's I within regions:</b> import an STI Index run and test for clustering inside each region
+rather than across the state.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/map-ehe-typology.png" alt="EHE county typology for California: EHE jurisdictions and EHE counties with PS21-2102 community-based organisations"></td>
+<td><img src="docs/images/map-population.png" alt="California county populations, ACS 5-year estimates, 2024"></td>
+<td><img src="docs/images/map-national.png" alt="National map of state populations, ACS 5-year estimates, 2024"></td>
+</tr>
+<tr>
+<td><sub><b>EHE county typology:</b> EHE jurisdictions, rural-burden states and counties with PS21-2102
+community-based organisations, layer by layer.</sub></td>
+<td><sub><b>Counties of the state:</b> population from ACS 5-year estimates, the 2020 Census or the AtlasPlus
+denominators, for any year, with a CSV county table.</sub></td>
+<td><sub><b>States (national):</b> the same sources for every state; the play button animates the years.</sub></td>
+</tr>
+</table>
+
+### Data & suppression: missing data is data
+
+![Data & suppression tab for Georgia: a map of each county's HIV diagnosis status in 2023 (60 published, 30 zero, 69 suppressed), the share of county-years in each status by year, and the year-to-year transition table](docs/images/data-suppression.png)
+
+<sub>Georgia, 2023: 69 of 159 counties have a suppressed HIV diagnosis count, and suppression persists: 65% of
+suppressed county-years are suppressed again the next year (transition table).</sub>
+
+AtlasPlus publishes county HIV counts as 0 or at least 5, so 1-4 cases appear only as "suppressed". Shiny-HIV treats
+each county-year's status (published, zero, suppressed, not available) as a variable in its own right: mapped by year,
+tracked through year-to-year transitions and summarised as county profiles. By default, suppressed HIV counts are
+**multiply imputed** (a negative binomial model censored to 1-4, 50 completed data sets, combined by Rubin's rules);
+excluding them, or entering them at 1, 2.5 or 4 cases, is one click in the sidebar and applies to every tab.
+
+### Reports anyone can rebuild
+
+![Four pages of a Georgia HIV diagnoses forecast report: the configuration summary, the county forecast charts, the local Moran cluster map and a page of the mathematical appendix](docs/images/report-pages.png)
+
+The Forecasts and STI Index tabs (and Index OLS on its own) build **PDF reports**, section by section if you like, with
+the full mathematical appendix. Every report records its state, counties, regional assignments, base year, weighting, model specification,
+evaluation period and suppression setting. A 12-character **configuration hash**, printed in each page footer,
+fingerprints the settings and the content of every data file:
+
+* paste a hash into the sidebar and the app **restores** that run's settings;
+* **Report Assets (.zip)** is the same report as Quarto source (`report.qmd`, rendered with Typst), every figure as PNG
+  and the numbers behind every table as CSV;
+* **Reproduction code (.zip)** writes standalone Python and R scripts from the report's configuration. They import
+  nothing from this app and rebuild its tables and figures from `parquet_data.zip`: the Python scripts exactly, the R
+  scripts to rounding.
+
+## How it works
+
+For measure *j* (an STI or an HIV measure), county *i* in region *R*, year *t* and base year *b*, the regional index is
+the mean of county rates relative to the region's base-year mean, over the counties with an observed rate:
+
+$$
+w_{ijtR}=\frac{y_{ijt}}{\bar{y}_{jR,b}},\qquad \bar{w}_{jtR}=\frac{1}{|O_{jtR}|}\sum_{i\in O_{jtR}}w_{ijtR}
+$$
+
+With the weighting switch on, both means use fixed base-year county populations (a Laspeyres-type index, so the index
+moves with rates rather than with population shifts), and the same weights enter the regressions as analytic weights.
+The link between HIV and STIs is estimated within region, with year fixed effects:
+
+$$
+w^{HIV}_{itR}=\alpha_{tR}+\beta_R\,w^{STI}_{itR}+\varepsilon_{itR}
+$$
+
+Every model, assumption and formula, with derivations, is in [`docs/METHODS.md`](docs/METHODS.md); the app's
+**Methods** tab and every PDF appendix carry the same text. Each judgment call is dated in
+[`docs/DECISIONS.md`](docs/DECISIONS.md), and [`docs/R_PYTHON_ROSETTA.md`](docs/R_PYTHON_ROSETTA.md) maps each Python
+step to its R equivalent.
+
+## Data
+
+All inputs are public. They are published as one immutable data release (`shiny-hiv/v1.0.0`: 11 files, 7.2 MB, each
+checked by SHA-256) and never committed to git.
+
+| Data | Source |
+|---|---|
+| County HIV diagnoses and prevalence (2008-2024, aged 13+); chlamydia, gonorrhea, primary & secondary syphilis (2000-2023) | CDC NCHHSTP AtlasPlus |
+| County and state boundaries; county adjacency | U.S. Census Bureau cartographic boundary files; county adjacency file (2025) |
+| County population, 2010-2024 | ACS 5-year estimates (B01003), the 2020 Census, and the AtlasPlus rate denominators |
+| EHE county typology and the PS21-2102 community-based organisation directory | extracts of the public PS21-2102 workbook |
+
+Provenance of every file is in [`docs/SOURCES.md`](docs/SOURCES.md), the variables in
+[`docs/DATA_DICTIONARY.md`](docs/DATA_DICTIONARY.md). To rebuild the release from its public sources, see the
+[Data Reconstruction Kit](Data%20Reconstruction%20Kit/README.md).
+
+## Run it locally (macOS, Linux, Windows)
+
+You need git and [uv](https://docs.astral.sh/uv/); uv installs Python 3.13 itself if it is missing. A clone holds code
+only, so fetch the data release once before the first run.
 
 ```bash
 # once: install uv, then open a new terminal
@@ -58,17 +228,20 @@ DATA_MODE=remote DATA_BASE_URL=https://pub-d10927e51f394326bd9e45b781816306.r2.d
 $env:DATA_MODE="remote"; $env:DATA_BASE_URL="https://pub-d10927e51f394326bd9e45b781816306.r2.dev"; uv run shiny run shiny-hiv-app.py
 ```
 
-Fetch the data before `uv run pytest` too: without `data/`, the tests that need it are skipped, not failed. To rebuild
-the data from their public sources (CDC AtlasPlus, Census), see
-[`Data Reconstruction Kit/README.md`](Data%20Reconstruction%20Kit/README.md).
+Long runs (multiple imputation takes minutes for a large state) run in the background with a status line under each
+Run button. If a run or a report build makes no progress for 30 seconds, the app shows **Error: Check terminal for any
+error codes**, and the terminal running `shiny run` gets the job, its last step and the stack of the stuck thread.
 
-If a run or a report build makes no progress for 30 seconds, the app shows **Error: Check terminal for any error
-codes**, and the terminal running `shiny run` gets the job, its last step and the stack of the stuck thread (or, if
-the whole server is blocked, every thread's stack). A long run that is still moving (multiple imputation takes
-minutes) never triggers it; the status line under each Run button shows the current step.
-`uv run pytest` runs the checks (about 190 tests, several minutes): the HW5 parity, the R reproduction of the STI Index,
-the closed-form wild bootstrap against brute force, sign conventions, report smoke tests, and the reproduction scripts
-against the app (the R ones run when `Rscript` is on the PATH).
+### Tests
+
+```bash
+uv run pytest            # about 190 tests, several minutes
+```
+
+They cover the forecaster against archived reference outputs, the STI Index against an independent R implementation,
+the closed-form wild cluster bootstrap against brute force, sign conventions and invariants, report smoke tests, a
+headless-browser test of the app, and the generated reproduction scripts against the app (the R ones when `Rscript` is
+on the PATH). Fetch the data first: without `data/`, the tests that need it are skipped, not failed.
 
 ### Reports from the command line
 
@@ -78,97 +251,25 @@ configuration:
 ```bash
 uv run python scripts/make_report.py index --state TX --base-year 2019 --weighted
 uv run python scripts/make_report.py index --state CA --sections forecast trends     # a la carte
-uv run python scripts/make_report.py index --state CA --sti-forecast ols             # the paper's 2024 OLS
+uv run python scripts/make_report.py index --state CA --sti-forecast ols             # 2024 STIs by pooled OLS on the prior year
 uv run python scripts/make_report.py index_ols --state CA --ols-years 2008 2024 \
-    --ols-cross gonorrhea --ols-dynamic ar1 syphilis                                  # the Index OLS report (D-50)
-uv run python scripts/make_report.py index --state CA --sections summary index_ols   # Index OLS in the main report
-uv run python scripts/make_report.py index_ols --state CA --ols-prev-lag             # diagnoses(t) + prevalence(t-1) (D-52)
+    --ols-cross gonorrhea --ols-dynamic ar1 syphilis                                  # the Index OLS report
 uv run python scripts/make_report.py index --state CA --sections summary pooled_ols index_ols \
-    --pooled-years 2016 2024                                                         # pooled OLS by region in the report (D-54)
+    --pooled-years 2016 2024                                                         # pooled OLS and Index OLS in the main report
 uv run python scripts/make_report.py forecast --state CA --interactions own_x_cov --spatial own \
     --models Ridge LASSO "Elastic net" --county 06037
+uv run python scripts/make_report.py index --state MN --weighted --assets ~/Desktop/mn --no-appendix   # Report Assets
+uv run python scripts/make_report.py index --state CA --code python r --code-out ~/PATH                # reproduction code
+uv run python scripts/make_data_zip.py --out ~/PATH/parquet_data.zip                                   # the data it reads
 ```
 
-Every PDF (from the app or the script) is archived in `reports/` with a JSON record of its configuration and a line in
-`reports/report_log.jsonl`; the configuration hash is printed in each page footer and in the PDF metadata. Since
-v1.6.0 (D-59) the hash fingerprints every data file by its content (SHA-256 of the bytes), so the same settings on the
-same files give the same hash on any computer and in any time zone; hashes cited before v1.6.0 still identify their
-archived reports, but a new run of those settings gets a new hash (the restore field says when every setting matches).
+Every PDF, from the app or the script, is archived in `reports/` with a JSON record of its configuration and a line in
+`reports/report_log.jsonl` (the app's **Report log** tab lists them). Because the hash fingerprints every data file by
+its content, the same settings on the same files give the same hash on any computer and in any time zone. To send a
+reproducible report: the PDF, the code zip and `parquet_data.zip`; the recipient unzips both side by side and runs
+`python reproduce_index_CA.py` or `Rscript reproduce_index_CA.R`.
 
-### Restore a run from its configuration hash
-
-At the bottom of the left sidebar, paste a configuration hash (from a PDF footer, a file name in `reports/` or the
-Report log; surrounding text is fine) into **Restore a run from its configuration hash**. A full hash fills in at once;
-**Fill in settings** applies it again. The app finds the newest archived record with that hash (the JSON beside each
-PDF, `report_log.jsonl`, or the record inside a code or Report Assets bundle), sets the state and suppression mode,
-and fills in every control of the run: regions and their names, base year, weighting (source and year), 2024 STI
-forecasts, inference and draws, the predictive-check years, report sections and appendix, Index OLS and pooled OLS
-settings; for a forecast record the target, models, covariates, interactions, neighbours, training pool, selected
-counties, comparison county and data-through year, plus the Index tab's regions and weighting the record carries. It
-then opens the run's tab; nothing is computed until you press **Compute index** (or **Run forecasts**). After the next
-STI Index run the field says whether the run reproduces the hash, and if not, which recorded fields differ. A record
-from before Shiny-HIV 1.4.0, data files changed since, or a setting the controls cannot change (the number of
-imputations, the placebo's bootstrap draws) is listed under the field.
-
-### Report Assets: rebuild a report by hand in Quarto
-
-Next to **Build PDF report**, **Report Assets (.zip)** gives the same report as `report.qmd` (Typst) with every figure
-(`figures/*.png`, the PDF's own images, maps included) and the numbers behind every table (`tables/*.csv`, full
-precision, one column per quantity). Each table's R chunk prints the cells with the PDF's own rules
-(`tables/_stif_tables.R`) and draws them with `tinytable`; `tables/*.md` are Markdown fallbacks for rendering without
-R. Figures and tables are cross-referenced, so the text can be edited freely. `quarto render report.qmd` (Typst ships
-with Quarto, so no LaTeX is needed; `--to html` also works); needs R with knitr, rmarkdown and tinytable. The checkbox **Include the
-mathematical appendix** applies to both the PDF and the assets; leaving it out does not change the configuration hash.
-CLI: `make_report.py index --state MN --weighted --assets ~/Desktop/mn --no-appendix`.
-
-### Reproduction code: send a report someone can rerun
-
-Each Report tab has **Download reproduction code** (Python, R or both) and **Download parquet_data.zip**. The code
-bundle holds standalone scripts, written from the report's configuration record (same hash as the PDF), plus
-`config.json` and a README; the scripts import nothing from this app and rebuild the report's tables (CSV), figures
-(PNG) and results from the parquet files. To send a reproducible report: the PDF, the code zip and `parquet_data.zip`.
-The recipient unzips both side by side and runs `python reproduce_index_CA.py` or `Rscript reproduce_index_CA.R`.
-
-```bash
-uv run python scripts/make_report.py index --state CA --code python r --code-out ~/PATH
-uv run python scripts/make_data_zip.py --out ~/PATH/parquet_data.zip   # --exclude-restricted
-```
-
-The Python scripts reproduce the app exactly. The R scripts agree to rounding on every deterministic number; LASSO and
-elastic net (glmnet) agree to the solvers' tolerance, and bootstrap and permutation p-values use R's own random numbers
-(details in each bundle's README and D-29). `parquet_data.zip` includes the `data/ehe` extracts of the PS21-2102
-workbook by default (public data, D-62; `--exclude-restricted` still leaves them out); no script reads them.
-
-<!-- Relevant only to Seth Meyer
-
-## Rebuild `data/` from the sources
-
-Only needed if a source changes. The build scripts need the `build` dependency group (`uv sync --group build`). The
-source folders as they were on 2026-11-18 (OneDrive must have the files downloaded):
-
-```bash
-OD="$HOME/Library/CloudStorage/OneDrive-UWM/PhD Files"
-HW5="$OD/_Files by Semester/_Fall 2026/COMPSCI 715/Assignments/HW5"
-#   data/raw/AP *.csv; data/shapes/cb_2023_us_county_500k.zip, cb_2021_us_state_500k.zip
-EHE="$OD/_Dissertation Files/Paper 1 - PS21-2102 and HIV Outcomes/ehe-dashboard-shiny"
-#   data/ehe_counties*.{parquet,xlsx}, ehe_cbos.parquet, cb_2021_us_county_500k.zip, data/cache/acs/,
-#   www/topojson/usa_110m.json
-ADJ=data/reference/county_adjacency2025.txt        # Census county adjacency file (kept in data/reference)
-
-uv run python scripts/build_atlas_panel.py --raw "$HW5/data/raw"
-uv run python scripts/build_reference.py  --hw5 "$HW5" --ehe-dashboard "$EHE" --adjacency "$ADJ"
-uv run python scripts/build_population.py --ehe-dashboard "$EHE"
-# ACS 5-year county totals (2010-2024 already cached in data/cache/acs/). Newer releases need the network and a Census
-# API key in CENSUS_API_KEY or "$EHE/secrets.toml"; the key is never printed or written anywhere. Run in macOS Terminal.
-uv run python scripts/build_population.py --ehe-dashboard "$EHE" --fetch-acs 2025
-uv run python scripts/export_methods.py           # refresh docs/METHODS.md after editing stif/methods.py
-```
-
-A rebuild from the same sources reproduces every file in `data/` exactly (checked 2026-11-18).
-Provenance of each source is in [`docs/SOURCES.md`](docs/SOURCES.md).
---> 
-
-## Layout
+## Project layout
 
 ```
 shiny-hiv-app.py         the app: global sidebar (state, suppression mode, report author) + six tabs; also
@@ -181,64 +282,50 @@ stif/
   data_access.py         local data/ (default) or the public data release over HTTPS (DATA_MODE=remote; DuckDB)
   suppression.py         obs_status, censoring bounds, the suppression toggle (apply_mode)
   imputation.py          multiple imputation of suppressed HIV counts (NB2, data augmentation) + Rubin's rules
-  sti_forecast.py        2024 STI values: Ridge / LASSO / elastic net per region, the back-test winner and its bands
-  moran.py               Moran's I and LISA for the whole state or within the regions of an STI Index run
-  watchdog.py            hang detection: progress beats, the 30-second rule, terminal diagnostics, browser banner
-  spatial.py             neighbour edges (contiguity / k-nearest / inverse distance), W, Moran's I, LISA
   forecast.py            design matrix, Ridge/LASSO/elastic net, back-test, intervals, model choice
+  sti_forecast.py        2024 STI values: Ridge / LASSO / elastic net per region, the back-test winner and its bands
   sti_index.py           index, weighting, regressions, robustness, predictive check, tables
   inference.py           OLS/WLS with year FE, CR2 + Satterthwaite, closed-form wild cluster bootstrap, placebo
+  spatial.py, moran.py   neighbour edges (contiguity / k-nearest / inverse distance), W, Moran's I, LISA
   pipeline.py            headless runs shared by the app, scripts/make_report.py and the tests
-  codegen.py, repro/     reproduction scripts (Python and R templates filled with a report's configuration) and
-                         parquet_data.zip
-  assets.py, tables.py   Report Assets: report.qmd (Typst) + figures + numeric tables with their display rules
-  records.py             configuration records (what every report must state)
+  records.py, restore.py configuration records and hashes; restoring a run from its hash
   reports.py, pdf_figures.py   PDF reports (reportlab) and their figures (matplotlib)
+  assets.py, tables.py   Report Assets: report.qmd (Typst) + figures + numeric tables with their display rules
+  codegen.py, repro/     reproduction scripts (Python and R templates filled with a report's configuration)
   methods.py             the single source of the Methods tab, the PDF appendix and docs/METHODS.md
+  watchdog.py            hang detection: progress beats, the 30-second rule, terminal diagnostics
   figures.py, plotly_output.py, ui_helpers.py   app charts, maps and widgets
   tabs/                  one Shiny module per tab
-scripts/                 build_atlas_panel, build_reference, build_population, make_report, make_data_zip,
-                         export_methods, data_release (build / publish / verify / fetch a data release)
-tests/                   pytest; fixtures/ holds the HW5 and R outputs the reproduction tests compare against
-docs/                    DECISIONS, DATA_DICTIONARY, METHODS, SOURCES, R_PYTHON_ROSETTA, PROGRESS, DEPLOYMENT
-data/                    built inputs (git-ignored)      reports/   archived PDFs + JSON (git-ignored)
+scripts/                 data builds, make_report, make_data_zip, export_methods, data_release, deployment
+tests/                   pytest; fixtures/ holds the reference outputs the reproduction tests compare against
+docs/                    METHODS, DECISIONS, DATA_DICTIONARY, SOURCES, R_PYTHON_ROSETTA, DEPLOYMENT, PROGRESS;
+                         images/ holds the screenshots in this README
+Data Reconstruction Kit/ rebuild the data release from its public sources
+data/                    the data release (git-ignored)      reports/   archived PDFs + JSON (git-ignored)
 www/                     static assets
 ```
 
-## Public deployment and the data release
+## Deployment
 
-The hosted app (Posit Connect Cloud, from this repository) reads its data from an immutable public release in
-Cloudflare R2, `shiny-hiv/v1.0.0`, instead of `data/`: `DATA_MODE=remote` and `DATA_BASE_URL` switch it, and every
-result, fingerprint and configuration hash is the same as with the local folder (D-62). A fresh clone can fetch the
-release into `data/` and work offline:
-
-```bash
-uv run python scripts/data_release.py fetch --release v1.0.0 \
-  --base-url https://pub-d10927e51f394326bd9e45b781816306.r2.dev
-```
-
-Settings, the release process and the audit are in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
-
-## Data handling rules
-
-* `data/ehe/` holds extracts of the PS21-2102 workbook used by ehe-dashboard-shiny: public data assembled by Seth,
-  published with every other data file in the app's data release (D-62, replacing D-19). Data never goes into git
-  (`.gitignore` excludes all of `data/` and `reports/`); it is published only through `scripts/data_release.py`.
-* `secrets.toml` (Census API key) is git-ignored and read only by `scripts/build_population.py --fetch-acs`.
-* Raw sources are read, never modified. Every judgment call is dated in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+The hosted app runs on Posit Connect Cloud from this repository and reads its data from the public release in
+Cloudflare R2 (`DATA_MODE=remote`); every result, fingerprint and configuration hash is the same as with a local
+`data/` folder. Settings, the release process and the audit are in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Data
+never go into git (`.gitignore` excludes `data/` and `reports/`); they are published only through
+`scripts/data_release.py`. The Census API key used to refresh ACS data (`secrets.toml`) is git-ignored and never part of
+a release.
 
 ## Requirements
 
 Python ≥ 3.12 (pinned 3.13 in `.python-version`), with versions locked in `uv.lock`: shiny 1.9, plotly 6 (< 7: maps use
-MapLibre `choroplethmap` with the tile-free `white-bg` style), pandas, numpy, scipy, scikit-learn, pyarrow, matplotlib,
-reportlab, pillow. Build group: geopandas, pyogrio, shapely, openpyxl. Dev group: pytest, playwright, pyflakes, ipykernel, nbformat.
-The app needs no R installation; `docs/R_PYTHON_ROSETTA.md` maps each Python step to its R equivalent. R (`Rscript` on
-the PATH, with jsonlite, ggplot2, glmnet and arrow or nanoparquet) is needed only for the tests that run the generated
-R reproduction scripts; without it they are skipped. One end-to-end test drives a headless browser (Playwright's Chromium,
-from `uv run playwright install chromium`, or Google Chrome on Linux) and is skipped without one.
+MapLibre `choroplethmap` with the tile-free `white-bg` style), pandas, numpy, scipy, scikit-learn, pyarrow, duckdb,
+matplotlib, reportlab, pillow. Build group: geopandas, pyogrio, shapely, openpyxl. Dev group: pytest, playwright,
+pyflakes, ipykernel, nbformat. The app needs no R. R (`Rscript` on the PATH, with jsonlite, ggplot2, glmnet and arrow
+or nanoparquet) is needed only to run the generated R reproduction scripts and their tests; one end-to-end test drives a
+headless browser (Playwright's Chromium, from `uv run playwright install chromium`, or Google Chrome on Linux). Both
+are skipped when absent.
 
-## License
+## License and citation
 
-The code is released under the [MIT License](LICENSE) (D-61). It covers what is tracked in this repository. It does
-not cover `data/` (git-ignored; published separately as the data release, see *Data handling rules*) or the
-third-party map file `www/topojson/usa_110m.json`, which keeps its own terms (`docs/SOURCES.md`).
+The code is released under the [MIT License](LICENSE). It covers what is tracked in this repository; it does not cover
+the data release (see *Data*) or the third-party map file `www/topojson/usa_110m.json`, which keeps its own terms
+(`docs/SOURCES.md`). To cite Shiny-HIV, see the [project page](https://seth-meyer.github.io/projects/shiny-hiv.html).

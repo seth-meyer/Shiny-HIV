@@ -32,3 +32,32 @@ never touches the network or the source folders. Source folders are read, never 
 * AtlasPlus suppresses every county HIV value in Alaska; the app says so instead of fitting.
 * AtlasPlus itself still uses three pre-2008 Alaska codes (02201, 02232, 02280) and 02261 Valdez-Cordova, which the
   2023 county map cannot draw; they appear in tables but not on maps (Alaska only).
+
+## Rebuilding `data/` from the original source folders (maintainer only)
+
+Moved here from the README on 2026-12-12; for anyone else, `Data Reconstruction Kit/README.md` rebuilds the data
+release from the public sources.
+
+Only needed if a source changes. The build scripts need the `build` dependency group (`uv sync --group build`). The
+source folders as they were on 2026-11-18 (OneDrive must have the files downloaded):
+
+```bash
+OD="$HOME/Library/CloudStorage/OneDrive-UWM/PhD Files"
+HW5="$OD/_Files by Semester/_Fall 2026/COMPSCI 715/Assignments/HW5"
+#   data/raw/AP *.csv; data/shapes/cb_2023_us_county_500k.zip, cb_2021_us_state_500k.zip
+EHE="$OD/_Dissertation Files/Paper 1 - PS21-2102 and HIV Outcomes/ehe-dashboard-shiny"
+#   data/ehe_counties*.{parquet,xlsx}, ehe_cbos.parquet, cb_2021_us_county_500k.zip, data/cache/acs/,
+#   www/topojson/usa_110m.json
+ADJ=data/reference/county_adjacency2025.txt        # Census county adjacency file (kept in data/reference)
+
+uv run python scripts/build_atlas_panel.py --raw "$HW5/data/raw"
+uv run python scripts/build_reference.py  --hw5 "$HW5" --ehe-dashboard "$EHE" --adjacency "$ADJ"
+uv run python scripts/build_population.py --ehe-dashboard "$EHE"
+# ACS 5-year county totals (2010-2024 already cached in data/cache/acs/). Newer releases need the network and a Census
+# API key in CENSUS_API_KEY or "$EHE/secrets.toml"; the key is never printed or written anywhere. Run in macOS Terminal.
+uv run python scripts/build_population.py --ehe-dashboard "$EHE" --fetch-acs 2025
+uv run python scripts/export_methods.py           # refresh docs/METHODS.md after editing stif/methods.py
+```
+
+A rebuild from the same sources reproduces every file in `data/` exactly (checked 2026-11-18).
+Provenance of each source is in the tables above.
