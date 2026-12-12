@@ -17,22 +17,35 @@ TDA-EHE is a style guide for this project only. Nothing from it is imported, and
 
 ## Run it (macOS)
 
+Rebuild from scratch: a clone of this repository holds code only (data never go into git), so fetch the data release
+once before the first run.
+
 ```bash
 # once: install uv (https://docs.astral.sh/uv/)
 brew install uv
 
-cd ~/PATH/Shiny-HIV
+git clone https://github.com/seth-meyer/Shiny-HIV.git && cd Shiny-HIV
 uv sync                                           # builds .venv from uv.lock (Python 3.13)
+
+# once: the data, release shiny-hiv/v1.0.0 (11 files, 7.2 MB) from Cloudflare R2 into data/
+uv run python scripts/data_release.py fetch --release v1.0.0 \
+  --base-url https://pub-d10927e51f394326bd9e45b781816306.r2.dev
+
 uv run shiny run shiny-hiv-app.py --launch-browser     # http://127.0.0.1:8000 # can specify --port
 ```
 
-The prebuilt `data/` folder ships with the project, so the app runs without the source folders or the network.
+`fetch` checks every file's SHA-256 against the release manifest; after it, the app runs without the network. To read
+the release straight from R2 instead (no `data/` folder; slower start), skip the fetch and run
+`DATA_MODE=remote DATA_BASE_URL=https://pub-d10927e51f394326bd9e45b781816306.r2.dev uv run shiny run shiny-hiv-app.py`.
+Fetch the data before `uv run pytest` too: without `data/`, the tests that need it are skipped, not failed. To rebuild
+the data from their public sources (CDC AtlasPlus, Census), see
+[`Data Reconstruction Kit/README.md`](Data%20Reconstruction%20Kit/README.md).
 
 If a run or a report build makes no progress for 30 seconds, the app shows **Error: Check terminal for any error
 codes**, and the terminal running `shiny run` gets the job, its last step and the stack of the stuck thread (or, if
 the whole server is blocked, every thread's stack). A long run that is still moving (multiple imputation takes
 minutes) never triggers it; the status line under each Run button shows the current step.
-`uv run pytest` runs the checks (about 45 tests, a minute or two): the HW5 parity, the R reproduction of the STI Index,
+`uv run pytest` runs the checks (about 190 tests, several minutes): the HW5 parity, the R reproduction of the STI Index,
 the closed-form wild bootstrap against brute force, sign conventions, report smoke tests, and the reproduction scripts
 against the app (the R ones run when `Rscript` is on the PATH).
 
@@ -179,7 +192,8 @@ result, fingerprint and configuration hash is the same as with the local folder 
 release into `data/` and work offline:
 
 ```bash
-uv run python scripts/data_release.py fetch --release v1.0.0 --base-url https://<public data origin>
+uv run python scripts/data_release.py fetch --release v1.0.0 \
+  --base-url https://pub-d10927e51f394326bd9e45b781816306.r2.dev
 ```
 
 Settings, the release process and the audit are in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
