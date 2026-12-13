@@ -34,7 +34,7 @@ REPORTS_DIR = APP_DIR / "reports"
 REPORT_LOG = REPORTS_DIR / "report_log.jsonl"
 # The release, shown on screen and written into every PDF, record, Report Assets and code bundle (D-56). Bump it with
 # each PROGRESS.md release; pyproject.toml carries the same number.
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.6.1"
 # Frozen: the version stamp inside every configuration hash (D-56). A release does not move a hash; a code change that
 # alters the numbers of an existing configuration must add a hashed record key instead (the D-50 to D-55 rule). Change
 # this only to retire every hash on purpose. 1.4.0 from v1.4.0 to v1.5.6; 1.6.0 since D-59, when data files are
@@ -146,17 +146,16 @@ WEIGHT_TYPES = {"queen": "Contiguity (Census county adjacency)",
                 "distance": "Inverse distance within a band"}
 
 # ---------------------------------------------------------------------------------------------------------------------
-# STI index (Paper STI Index v2; docs/METHODS.md section I).
+# STI index (docs/METHODS.md, M5-M10).
 # ---------------------------------------------------------------------------------------------------------------------
 REGIONS = ("R1", "R2", "R3", "R4")
 DEFAULT_BASE_YEAR = 2019
-# The paper's configuration (DECISIONS D-71), applied by the "Paper regions (v2)" button and the starting assignment.
-# data/reference/default_regions.json holds the regions of the R script R/STI_index_v2.r, which put Mono County
-# (06051) in R3; the paper (v2.2, Table 5) puts it in R4. The JSON is part of the published data release and stays as
-# it is (the R parity tests use it); this correction is applied on top of it.
-PAPER_REGION_CHANGES = {"CA": {"06051": "R4"}}
-# The paper's base years: the index base year, and the population source and year that weight the regions.
-PAPER_BASE = {"CA": {"base_year": 2010, "pop_source": "atlas_13plus", "pop_year": 2010}}
+# The California preset (DECISIONS D-71, D-75), applied by the "Preset regions" button and the starting assignment.
+# data/reference/default_regions.json puts Mono County (06051) in R3; the preset puts it in R4. The JSON is part of
+# the published data release and stays as it is (the R parity tests use it); this correction is applied on top of it.
+PRESET_REGION_CHANGES = {"CA": {"06051": "R4"}}
+# The preset's base years: the index base year, and the population source and year that weight the regions.
+PRESET_BASE = {"CA": {"base_year": 2010, "pop_source": "atlas_13plus", "pop_year": 2010}}
 HIV_YEARS = (2008, 2024)
 STI_YEARS = (2000, 2023)
 STI_FORECAST_FIT_START = 2015
@@ -166,9 +165,9 @@ INFERENCE_METHODS = ("WCB", "CR2", "placebo")   # placebo: choose between WCB an
 DEFAULT_INFERENCE = "CR2"                       # DECISIONS D-55 (was WCB, D-11): what impute mode, the default, uses
 SEED = 20261101
 # 2024 STI values (D-25, D-45): "ml" = Ridge / LASSO / elastic net fitted per region, the model with the lowest
-# back-test error chosen per region and STI (default); "ols" = the paper's pooled OLS on the prior year.
+# back-test error chosen per region and STI (default); "ols" = pooled OLS on the prior year.
 STI_FORECAST_METHODS = {"ml": "Ridge, LASSO or elastic net, chosen per region by back-test",
-                        "ols": "Pooled OLS on the prior year (paper v2)"}
+                        "ols": "Pooled OLS on the prior year"}
 DEFAULT_STI_FORECAST = "ml"
 # Hang detection (stif/watchdog.py): a job with no progress for this many seconds is reported as hung.
 HANG_SECONDS = 30

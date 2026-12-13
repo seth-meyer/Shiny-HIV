@@ -7,8 +7,8 @@ scripts/build_manual.py -- build docs/USER_MANUAL.ipynb, the hands-on user manua
     uv run python scripts/build_manual.py --pages p08_forecasts --out /tmp/x.ipynb   # check one page
 
 The manual teaches a medical-research reader how to read every panel of the app, page by page, with one worked
-example: California in the paper's configuration (base year 2010, CR2, multiple imputation, unweighted, AtlasPlus 13+
-population for 2010, Mono County in R4). Each panel shows what you get (drawn by the app's own figure and table
+example: the California preset (base year 2010, CR2, multiple imputation, unweighted, AtlasPlus 13+ population
+for 2010, Mono County in R4). Each panel shows what you get (drawn by the app's own figure and table
 functions, stif/figures.py, stif/sti_index.py, ..., so a map in the manual is the map the app draws) and what it
 means, then what it can and cannot tell you, the clicks in the app, a model sentence for a paper, and self-checks;
 teaching figures (dropdowns, sliders) and "Try it" cells let the reader practise. The pages are modules in
@@ -48,11 +48,11 @@ CACHE = ROOT / "docs" / "manual_cache"
 STATE = "CA"
 FORECAST_COUNTY = "06037"                                        # Los Angeles: the model-comparison county
 FORECAST_MODELS = ("Ridge", "LASSO", "Elastic net")
-# The STI Index example is the paper's configuration (Seth, 2026-12-03): the archived run 3a9da21e9bdf that
-# STI_Index_v3.1 cites. Base year 2010, CR2, multiple imputation, unweighted, AtlasPlus 13+ population for 2010, and
-# Mono County in R4 as in the paper (v2.2, Table 5): the app's paper regions since D-71 (config.PAPER_REGION_CHANGES).
-PAPER_RUN = "3a9da21e9bdf"
-PAPER = dict(base_year=2010, weighted=False, pop_source="atlas_13plus", pop_year=2010, inference="CR2")
+# The STI Index example is the California preset (Seth, 2026-12-03; named so in D-75): the settings of the archived
+# run 3a9da21e9bdf. Base year 2010, CR2, multiple imputation, unweighted, AtlasPlus 13+ population for 2010, and
+# Mono County in R4: the app's preset regions since D-71 (config.PRESET_REGION_CHANGES).
+ARCHIVED_RUN = "3a9da21e9bdf"
+PRESET = dict(base_year=2010, weighted=False, pop_source="atlas_13plus", pop_year=2010, inference="CR2")
 
 
 # =====================================================================================================================
@@ -76,10 +76,10 @@ def refresh() -> dict:
     def log(msg):
         print(f"[{time.time() - t0:6.1f} s] {msg}", flush=True)
 
-    # ---- STI Index: the app's defaults for California (paper v2 regions, D-14) ---------------------------------------
-    cfg = pipeline.default_index_config(STATE, **PAPER)                 # paper regions (Mono in R4, D-71)
+    # ---- STI Index: the California preset (preset regions, D-14, D-71) ----------------------------------------------
+    cfg = pipeline.default_index_config(STATE, **PRESET)                # preset regions (Mono in R4, D-71)
     assert dict(cfg.assignment)["06051"] == "R4" and {k: getattr(cfg, k) for k in ("base_year", "pop_source")} == \
-        {k: config.PAPER_BASE[STATE][k] for k in ("base_year", "pop_source")}, "the app's paper settings changed"
+        {k: config.PRESET_BASE[STATE][k] for k in ("base_year", "pop_source")}, "the app's preset settings changed"
     log(f"STI Index run: {STATE}, base {cfg.base_year}, {cfg.mode}, {cfg.inference}, 2024 STIs '{cfg.sti_forecast}'")
     run = pipeline.run_index(cfg)
     rec = records.index_record(run["res"], run["pc"])

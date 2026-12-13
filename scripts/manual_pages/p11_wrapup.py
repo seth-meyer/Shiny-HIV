@@ -133,8 +133,8 @@ def _page12(M, F, c, W):
           f"weighting, population source or inference method, **and** any change to the *contents* of a data file "
           f"(D-59). The record also includes the time of the run and the label of where the data were read from, but "
           f"these are deliberately left out of the hash, so re-running the same settings does not change it.\n\n"
-          f"**A new data release gives a new hash.** The paper cites the archived run `3a9da21e9bdf` (app 1.4.0). "
-          f"Run today with the same settings, it has configuration hash **{H}**. The settings are the same; the hash "
+          f"**A new data release gives a new hash.** The same settings were archived as run `3a9da21e9bdf` (app "
+          f"1.4.0). Run today with the same settings, it has configuration hash **{H}**. The settings are the same; the hash "
           f"differs because it now fingerprints the contents of every data file (D-59) and records the two-way model "
           f"(D-60). A hash is therefore a statement about settings and data together, not about settings alone. When "
           f"you cite a run, cite its own hash and do not expect an older or newer version of the app to reproduce it.")
@@ -165,7 +165,7 @@ def _page12(M, F, c, W):
           "line or file name) and press **Fill in settings**; the app fills in every setting of that run, state "
           "included, so you can press **Compute index** and get it back (D-58). It reads the **local `reports/` "
           "archive only**: the record must have been saved by a copy of the app on *your* computer.\n\nA hash from a "
-          "paper or a colleague cannot be restored unless you have their JSON record; the paper's `3a9da21e9bdf` "
+          "paper or a colleague cannot be restored unless you have their JSON record; the archived `3a9da21e9bdf` "
           "restores only on the computer that archived it. The live public server keeps no archive "
           "(`SHINY_HIV_REPORT_ARCHIVE=off`), but each PDF it builds still carries its record and hash. After a "
           "restore the app compares the data files with the record and says if any differ.\n\n"
@@ -202,7 +202,7 @@ def _page12(M, F, c, W):
               "its record and hash, but the run cannot be restored from the hash here.", "stif/reports.py archive; D-58")]
     qa = [("Q-RPT-07", "How do I cite a run?", "Give the configuration hash and the app version. The hash covers "
            "the settings and the data files.", "RPT-HASH-01"),
-          ("Q-RPT-08", "Why does my re-run not have the hash in the paper?", "Every setting of {cited_hash} is "
+          ("Q-RPT-08", "Why does my re-run not have the hash I cited?", "Every setting of {cited_hash} is "
            "reproduced; the new hash {config_hash} differs because data files are fingerprinted by content (D-59) "
            "and the two-way model is now recorded (D-60).", "RPT-HASH-01"),
           ("Q-RPT-09", "Can I restore a run from its hash on the public server?", "This copy does not archive "
@@ -211,8 +211,8 @@ def _page12(M, F, c, W):
           ("Q-RPT-10", "What do I send a collaborator so they can reproduce my numbers?", "The PDF, the "
            "reproduction code and parquet_data.zip; they carry the same hash.", "RPT-HASH-01")]
     _add(M, rules, qa)
-    M.check([("The paper cites `3a9da21e9bdf` and you re-run its settings today. What hash do you get, and is something "
-              "wrong?", f"You get {H}. Nothing is wrong: the hash now fingerprints the contents of the data files "
+    M.check([("Run `3a9da21e9bdf` was archived on 2026-11-25 and you re-run its settings today. What hash do you get, "
+              "and is something wrong?", f"You get {H}. Nothing is wrong: the hash now fingerprints the contents of the data files "
               f"(D-59) and records the two-way model (D-60), so the same settings give a new hash."),
              ("You tick only the *Trends* section before building the PDF. Does the hash change?", "No. The hash "
               "covers settings and data, not which sections are ticked (D-46)."),
@@ -268,7 +268,7 @@ def _page13(M, F, c, W):
           ("Is the 2024 STI value a forecast?", "Yes, when 2024 STI values are included: they are model forecasts, not "
            "measurements, and add no independent information."
            + (f" Here the 2024 STI values are the regional back-test winners ({F['model_counts']})."
-              if W["forecast_kind"] == "ml" else " Here they come from the paper's pooled OLS."),
+              if W["forecast_kind"] == "ml" else " Here they come from pooled OLS on the prior year."),
            "Page 5, *2024 STI forecast models that won*; page 8"),
           ("Does the forecast model beat the naive one?", (f"Not everywhere: {'; '.join(F['naive_wins'])}."
                                                             if F["naive_wins"] else "In every region and STI."),

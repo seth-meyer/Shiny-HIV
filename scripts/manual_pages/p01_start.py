@@ -2,7 +2,7 @@
 scripts/manual_pages/p01_start.py -- pages 1 to 4 of the manual: what the app is for, getting started, a primer on
 reading county HIV and STI surveillance data (rates, denominators, observation status, small numbers, association versus
 causation, intervals and p-values, fixed effects; with a funnel plot and a small-numbers explorer), and the worked
-example's click-by-click setup (the paper's California run).
+example's click-by-click setup (the California preset run).
 
 # R: four sections of an .Rmd; the funnel plot is ggplot2 + plotly, the settings table is knitr::kable().
 """
@@ -419,8 +419,8 @@ else:
     # ================================================================================================================
     # 4. The worked example
     # ================================================================================================================
-    M.page(4, "The worked example: your paper's California run", """
-Every STI Index figure in this manual comes from one run: the configuration of the paper, which is *not* the app's
+    M.page(4, "The worked example: the California preset run", """
+Every STI Index figure in this manual comes from one run: the California preset, which is *not* the app's
 default. This page shows how to set that run up in the app, click by click, and why each setting matters for what the
 results mean.
 """, source=f"Configuration {H}.")
@@ -434,8 +434,8 @@ app's default base year is 2019, so a run with the defaults gives different numb
         "In the left panel, set **Suppressed HIV county-years** to *Multiply impute (negative binomial, Rubin's rules)* "
         "(the default).",
         "Open the **STI Index** tab and its **Regions** sub-tab.",
-        f"Press **Paper regions (v2)**. This paints all {F['n_counties']} California counties into the paper's four regions, "
-        f"{F['regions']}, with Mono County in R4 (the map is shown below), and sets the paper's base years: **Index base "
+        f"Press **Preset regions**. This paints all {F['n_counties']} California counties into the preset's four regions, "
+        f"{F['regions']}, with Mono County in R4 (the map is shown below), and sets the preset's base years: **Index base "
         f"year** {base}, **Population source** *AtlasPlus-implied population aged 13+ (2008-2024)* and **Population base "
         f"year** {c['run']['cfg'].pop_year_used} (D-71).",
         f"Check those three settings in the left panel: **Index base year** {base}, **Population source** *AtlasPlus-implied "
@@ -456,7 +456,7 @@ If it does not, a setting is wrong; compare with the table below. The map you sh
 Mono County outlined in R4:
 """)
     M.code("""
-# The paper's four regions on the Regions map, with Mono County (FIPS 06051) outlined in R4.
+# The preset's four regions on the Regions map, with Mono County (FIPS 06051) outlined in R4.
 # R: leaflet::leaflet(counties) |> leaflet::addPolygons(fillColor = ~region_colour, weight = ~ifelse(fips == "06051", 3, 0.5))
 region_map(cfg, highlight=["06051"])
 """)
@@ -500,8 +500,8 @@ pd.DataFrame([
 - **Population source and base year.** With weighting off, the AtlasPlus-implied population aged 13+ in {c['run']['cfg'].pop_year_used}
   changes only the population-weighted variant of the **Index performance** check and the sizes of the dots in the
   **Index OLS** figures. It does not enter the regressions.
-- **Mono County in R4.** The paper's regions put Mono County in R4 (the South), and so does the app's *Paper regions (v2)*
-  button. (The paper's R script had it in R3; app versions before D-71 followed the script.) It is one county of
+- **Mono County in R4.** The app's *Preset regions* button puts Mono County in R4 (the South). (The data release's
+  default regions file has it in R3; app versions before D-71 used that file as it is.) It is one county of
   {F['n_counties']}, but with only {min(len(v) for v in c['run']['cfg'].regions.values())} counties in R4, the region's
   average moves with each.
 """)
@@ -513,11 +513,11 @@ left panel) and press **Fill in settings**: the state and every setting are fill
 
 1. It works on a computer that has the run's record in its `reports/` folder: the app reads the local archive only, so
    it works on a local copy, not on the live server, and only for runs built on that computer.
-2. The paper cites the archived run **3a9da21e9bdf**; that record is in the author's local archive and restores
-   there. Re-running the same settings today gives **{H}**.
+2. The same settings were archived on 2026-11-25 as run **3a9da21e9bdf**; that record is in the author's local
+   archive and restores there. Re-running the same settings today gives **{H}**.
 3. The hash covers the settings *and* a fingerprint of every data file (SHA-256 of its contents). A new data release
    gives a new hash even for identical settings, and so does a new app version whose record describes more (the
-   two-way model added in D-60). The paper's run predates both changes (D-59, D-60), which is why its settings give a
+   two-way model added in D-60). The archived run predates both changes (D-59, D-60), which is why its settings give a
    new hash today.
 """)
     M.check([
@@ -527,9 +527,10 @@ left panel) and press **Fill in settings**: the state and every setting are fill
         ("You press **Compute index** and the header says 'Base year 2019; unweighted ...'. What did you miss?",
          f"The **Index base year** was left at the default 2019 instead of {base}. Set it to {base}, check "
          "**Population base year**, and press **Compute index** again."),
-        ("The paper's hash is 3a9da21e9bdf but this manual's run is " + H + ". Do they differ in settings?",
-         "No. The record behind the hash changed after the paper's run (data fingerprints by content, D-59; the two-way "
-         f"model recorded, D-60), so the same settings give {H} today. The paper's hash identifies the archived run."),
+        ("The archived run of these settings is 3a9da21e9bdf but this manual's run is " + H + ". Do they differ in "
+         "settings?",
+         "No. The record behind the hash changed after the archived run (data fingerprints by content, D-59; the two-way "
+         f"model recorded, D-60), so the same settings give {H} today. 3a9da21e9bdf identifies the archived run."),
         ("Why can't you restore a hash on the live app?",
          "Restoring reads the `reports/` archive on the computer running the app. The live server has no copy of "
          "your archive."),

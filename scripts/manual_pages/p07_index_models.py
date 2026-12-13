@@ -364,7 +364,7 @@ levels_vs_changes_fig(cache)''')
          f"{_lo_hi(X['lc']['prev_ch']).replace(' to ', '-')} on year-to-year changes; the diagnoses models, which trend less, go from "
          f"{_lo_hi(X['lc']['diag_lv']).replace(' to ', '-')} to {_lo_hi(X['lc']['diag_ch']).replace(' to ', '-')}. So most of what looks like prevalence "
          f"\"following\" the STI indexes is a shared direction over {a}-{b}. The changes regression is not a better "
-         f"model of the paper's question (it has only {X['lc']['n']} points and discards the long-run level "
+         f"model of the index question (it has only {X['lc']['n']} points and discards the long-run level "
          f"information); it is a way to see how much of the close fit is trend. *(Configuration {F['h_ols']}.)*")
 
     M.practice(
@@ -543,8 +543,8 @@ pd.DataFrame({"Part of the record": list(cache["rec"]),
         f"(D-46). It describes {F['n_assigned']} counties in {F['n_regions']} regions ({F['regions']}), base year "
         f"{base}, unweighted, suppressed HIV counts {('multiply imputed (' + str(F['M']) + ' imputations)') if F['M'] else 'handled as set'}. "
         f"The same run with the **Index OLS** section ticked adds that section's settings to the record and so has "
-        f"a different hash ({F['h_ols']} is the Index OLS record of this run).\n\nThe paper cites the archived run "
-        f"3a9da21e9bdf; re-run today the same settings give {H} because the record changed after that run (data "
+        f"a different hash ({F['h_ols']} is the Index OLS record of this run).\n\nThe same settings were archived on "
+        f"2026-11-25 as run 3a9da21e9bdf; re-run today the same settings give {H} because the record changed after that run (data "
         f"fingerprints by content, D-59; the two-way model recorded, D-60), and *Restore a run from its configuration hash* finds only runs archived in the local `reports/` "
         f"folder, so 3a9da21e9bdf restores only where that archive exists.",
         ["**Sections (a la carte)**, **All sections**, **None**; **Include the mathematical appendix** → on (D-33).",
@@ -609,7 +609,8 @@ pd.DataFrame({"Part of the record": list(cache["rec"]),
                 "the appendix choice or the data release label."),
                ("What do you send a colleague who wants to rerun your tables?",
                 "The PDF, the reproduction code (Python and/or R) and parquet_data.zip, unzipped side by side."),
-               ("The paper cites 3a9da21e9bdf, but your re-run shows a different hash. Is the analysis different?",
+               ("The archived run 3a9da21e9bdf has these settings, but your re-run shows a different hash. Is the analysis "
+                "different?",
                 f"Not necessarily. The settings are the same; the hash differs because the record changed after that "
                 f"run: it now fingerprints the contents of every data file (D-59) and records the two-way model "
                 f"(D-60). The re-run shows {H}.")])

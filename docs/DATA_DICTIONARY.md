@@ -63,7 +63,8 @@ Alaska has no `atlas_13plus` rows at all: every county HIV value is suppressed, 
 
 ## `reference/`
 
-`default_regions.json` (paper v2 California regions and names), `county_adjacency2025.txt` (the Census file the
+`default_regions.json` (California's four default regions and their names; Mono County in R3, which the app's
+preset moves to R4, D-71), `county_adjacency2025.txt` (the Census file the
 adjacency is built from).
 
 ## `reports/` (git-ignored)

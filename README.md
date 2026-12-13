@@ -11,7 +11,7 @@ them; and take every result away as a PDF report that anyone can rebuild from it
 
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
 ![Shiny for Python](https://img.shields.io/badge/Shiny_for_Python-1.9-447099)
-![Tests](https://img.shields.io/badge/tests-~190-2a78d6)
+![Tests](https://img.shields.io/badge/tests-~250-2a78d6)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
 ![Shiny-HIV's Forecasts tab for California: the state and suppression settings at left, the model controls, and a county map of HIV diagnosis rates with the counties selected for the forecast charts outlined](docs/images/hero.png)
@@ -235,7 +235,7 @@ error codes**, and the terminal running `shiny run` gets the job, its last step 
 ### Tests
 
 ```bash
-uv run pytest            # about 190 tests, several minutes
+uv run pytest            # about 250 tests, several minutes
 ```
 
 They cover the forecaster against archived reference outputs, the STI Index against an independent R implementation,

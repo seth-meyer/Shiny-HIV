@@ -46,7 +46,7 @@ def _index_args(ix):
     ix.add_argument("--draws", type=int, default=9999)
     ix.add_argument("--no-forecast-2024", action="store_true")
     ix.add_argument("--sti-forecast", default="ml", choices=["ml", "ols"],
-                    help="2024 STI values: forecaster by region (default, D-45) or the paper's pooled OLS")
+                    help="2024 STI values: forecaster by region (default, D-45) or pooled OLS on the prior year")
     ix.add_argument("--sections", nargs="*", default=list(reports.INDEX_DEFAULT_SECTIONS),
                     choices=list(reports.INDEX_SECTION_LABELS), help="build only these sections (a la carte, D-46)")
     ix.add_argument("--ols-years", nargs=2, type=int, default=list(io.DEFAULT_YEARS), metavar=("FIRST", "LAST"),

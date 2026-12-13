@@ -88,8 +88,7 @@ def panel_ui():
                          ui.download_button("county_csv", "Download CSV", class_="btn-sm btn-outline-secondary")),
             id="pop_tabs"),
         md_caption("PS21-2102 workbook extracts (EHE typology, CBO directory, 2020 counts): public data assembled for "
-                   "this app. Puerto Rico and the Virgin Islands are excluded, as in the "
-                   "EHE dashboard."),
+                   "this app. Puerto Rico and the Virgin Islands are excluded."),
     )
 
 
@@ -444,7 +443,7 @@ def panel_server(input, output, session, ctx):
 
     @render.ui
     def ehe_notes():
-        return md_caption("Toggles are additive colour layers, as in the EHE dashboard: high population, EHE "
+        return md_caption("Toggles are additive colour layers: high population, EHE "
                           "jurisdiction and CBO presence confer membership; rural burden is a state-level designation "
                           "(AL, AR, KY, MO, MS, OK, SC) that only recolours, so **+ EHE + Rural** is empty by "
                           "construction. Boundaries for Connecticut use the 2020-census counties of the workbook.")

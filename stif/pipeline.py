@@ -258,9 +258,9 @@ def index_ols_assets(run: dict, ols, author: str = "", appendix: bool = True,
 
 
 def default_index_config(state: str, **overrides) -> si.IndexConfig:
-    """Paper regions where they exist (California: the paper's v2.2 regions, Mono County in R4, D-71), otherwise four
-    k-means clusters ordered north to south. The other settings are the app's defaults (base year 2019); the paper's
-    base years are config.PAPER_BASE, which the "Paper regions (v2)" button also sets.
+    """Preset regions where they exist (California: Mono County in R4, D-71), otherwise four k-means clusters ordered
+    north to south. The other settings are the app's defaults (base year 2019); the preset's base years are
+    config.PRESET_BASE, which the "Preset regions" button also sets.
 
     # R: cfg <- index_config(state, assignment = starting_assignment(state), ...)
     """

@@ -2,7 +2,7 @@
 performance and the full PDF workup.
 
 Regions are painted on the map: pick R1-R4 (or "Unassign") and click counties. A state opens with a starting
-assignment (California: the Paper STI Index v2 regions; elsewhere four geographic clusters of county centroids) that
+assignment (California: the preset regions; elsewhere four geographic clusters of county centroids) that
 can be edited county by county or replaced. Assignments are kept per state for the session.
 
 # R: a Shiny module; the computation is sti_index.compute() run in an ExtendedTask.
@@ -21,8 +21,8 @@ from .. import index_ols as io
 from .. import pooled_ols as po
 from .. import sti_forecast as sf
 from .. import sti_index as si
-from ..config import (DEFAULT_BASE_YEAR, DEFAULT_INFERENCE, DEFAULT_STI_FORECAST, LABEL, PAPER_BASE,
-                      PAPER_REGION_CHANGES, POP_SOURCES, REGION_COLORS, REGION_RAMPS, REGIONS, STATE_NAMES, STI_FORECAST_METHODS, UNASSIGNED_COLOR)
+from ..config import (DEFAULT_BASE_YEAR, DEFAULT_INFERENCE, DEFAULT_STI_FORECAST, LABEL, PRESET_BASE,
+                      PRESET_REGION_CHANGES, POP_SOURCES, REGION_COLORS, REGION_RAMPS, REGIONS, STATE_NAMES, STI_FORECAST_METHODS, UNASSIGNED_COLOR)
 from ..plotly_output import CHART_CONFIG, MAP_CONFIG, output_plotly, render_plotly
 from ..ui_helpers import alert, caption, html_table, md_caption, metric, YEAR_PLAY
 
@@ -161,7 +161,7 @@ def panel_ui():
         ui.input_radio_buttons("inference", "Inference", INFERENCE, selected=DEFAULT_INFERENCE),
         ui.panel_conditional("input.inference !== 'CR2'", ui.div(WCB_NOTE, class_="stif-bubble")),
         ui.input_select("draws", "Bootstrap draws", {"999": "999", "1999": "1,999", "4999": "4,999",
-                                                     "9999": "9,999 (paper)"}, selected="9999"),
+                                                     "9999": "9,999 (default)"}, selected="9999"),
         ui.input_numeric("placebo_reps", "Placebo shuffles per design", 200, min=50, max=1000, step=50),
         ui.input_slider("eval_years", "Index-performance forecast years", min=2010, max=2024, value=(2017, 2024),
                         sep=""),
@@ -354,11 +354,11 @@ def panel_server(input, output, session, ctx):
     @render.ui
     def default_btn():
         if state() in data.default_regions():
-            pb = PAPER_BASE.get(state())
-            tip = "The paper's regions" + (f"; index base year {pb['base_year']}; "
+            pb = PRESET_BASE.get(state())
+            tip = "Load the four preset regions" + (f"; index base year {pb['base_year']}; "
                                            f"{POP_SOURCES[pb['pop_source']].split(' (')[0]} for {pb['pop_year']}"
                                            if pb else "")
-            return ui.input_action_button("load_default", "Paper regions (v2)", title=tip,
+            return ui.input_action_button("load_default", "Preset regions", title=tip,
                                           class_="btn-sm btn-outline-primary me-1 mb-1")
         return None
 
@@ -370,7 +370,7 @@ def panel_server(input, output, session, ctx):
         set_assign(a)
         for r in REGIONS:
             ui.update_text(f"name_{r}", value=nm.get(r, ""))
-        pb = PAPER_BASE.get(st)              # and the paper's base years (D-71)
+        pb = PRESET_BASE.get(st)             # and the preset's base years (D-71)
         if pb:
             ui.update_numeric("base_year", value=pb["base_year"])
             with reactive.isolate():
@@ -626,7 +626,7 @@ def panel_server(input, output, session, ctx):
         un = len([f for f in counties() if f not in a])
         return TagList(html_table(pd.DataFrame(rows)), *warn,
                        caption(f"{un} counties not assigned (excluded from every regional statistic)."
-                               " Starting assignment: " + ("Paper STI Index v2 regions." if st in
+                               " Starting assignment: " + ("the preset regions." if st in
                                                            data.default_regions() else
                                                            "four clusters of county centroids, north to south.")))
 
@@ -651,7 +651,7 @@ def panel_server(input, output, session, ctx):
                         + "." if len(fb) else ""))
             title = "2024 STI forecast models that won, by region"
         else:
-            note = "The paper's pooled OLS of each STI on its prior-year rate (all of the state's counties)."
+            note = "Pooled OLS of each STI on its prior-year rate (all of the state's counties)."
             title = "2024 STI forecasts: pooled OLS"
         return ui.div(ui.h6(title, class_="mb-1"), html_table(g), caption(note),
                       class_="border rounded p-2 mb-2")
@@ -1419,14 +1419,14 @@ def panel_server(input, output, session, ctx):
 # Starting assignments
 # =====================================================================================================================
 def starting_assignment(state: str) -> tuple[dict, dict]:
-    """The paper's regions where they exist (the data release's default_regions.json with the paper's corrections,
-    PAPER_REGION_CHANGES: Mono County in R4, D-71), otherwise four k-means clusters ordered north to south.
+    """The preset regions where they exist (the data release's default_regions.json with the preset's corrections,
+    PRESET_REGION_CHANGES: Mono County in R4, D-71), otherwise four k-means clusters ordered north to south.
 
-    # R: a <- default_regions[[state]]$assignment; a[names(paper_changes[[state]])] <- paper_changes[[state]]
+    # R: a <- default_regions[[state]]$assignment; a[names(preset_changes[[state]])] <- preset_changes[[state]]
     """
     dr = data.default_regions().get(state)
     if dr:
-        return dict(dr["assignment"]) | PAPER_REGION_CHANGES.get(state, {}), dict(dr["names"])
+        return dict(dr["assignment"]) | PRESET_REGION_CHANGES.get(state, {}), dict(dr["names"])
     d = data.state_frame(state, "exclude")
     have = set(d.loc[d["rate"].notna(), "fips"])
     fips = [f for f in data.map_fips(state, "hiv_prevalence", 2023) if f in have] or sorted(have)

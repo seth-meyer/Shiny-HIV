@@ -125,7 +125,7 @@ reader:
    AtlasPlus total in 2024, {q['n_carried24']} of {F['n_counties']}), or *state_share* (the county's total times the
    state's median 13+ share, for a county whose HIV rates are never published). ACS and Census values are *published*
    (a few retired ACS codes are *recoded* or *merged*; D-27, D-28).
-3. **Which source the STI Index uses matters less than readers expect.** In the paper's configuration the regions are
+3. **Which source the STI Index uses matters less than readers expect.** In the California preset the regions are
    *unweighted*, so the **Population source** and **Population base year** on the STI Index tab touch only two things: the
    population-weighted variant of the Index performance check and the point sizes in the Index OLS figures. They do not
    enter the regressions or the index itself. If you switch **Population-weight the regions** on, the source sets each
@@ -222,7 +222,7 @@ lock_zoom(figures.county_map("CA", fips, z=ps, colorbar="Population",
                f"counties held {pp['share_ehe']:.0%} of residents.",
         check=[("Two counties each reported 10 cases. Why might their rates differ a lot?", "Their rates divide by "
                 "different populations; the smaller county's rate is larger. That is why the app shows rates, not counts."),
-               ("In the paper's configuration the regions are unweighted. What does the population source change?",
+               ("In the California preset the regions are unweighted. What does the population source change?",
                 "Only the population-weighted variant of the Index performance check and the point sizes in the Index OLS "
                 "figures; not the index, the regressions or the trend lines."),
                ("A county's 2024 AtlasPlus total looks identical to 2023. Why?", f"It is carried: the total is held flat "
@@ -328,7 +328,7 @@ moran_years_fig(mi["state"], mi["regions"], {**labels, "State": "The whole state
         "high county among low ones and LH (light blue) the reverse; grey is not significant and white has no neighbours in its "
         "region. The 2024 STI forecasts and the imputed HIV counts are not data and are never used here; only published rates.",
         f"Across the whole state, HIV prevalence clusters strongly (2023: I = {mm['I']:.3f}, p = {mm['p']:.3f}; p < 0.05 "
-        f"in {mm['n_sig_years']} of {mm['n_years']} years). Within the paper's regions, 2023: {mm['regions']}. "
+        f"in {mm['n_sig_years']} of {mm['n_years']} years). Within the preset regions, 2023: {mm['regions']}. "
         f"Hot spots within regions: {mm['hh'] or 'none'}. "
         + ("No region reaches p < 0.05, so most of the clustering is between regions, which the regions already "
            "capture. " if mm["region_sig"] == 0 else
@@ -467,7 +467,7 @@ category_map(e.set_index("GEOID")["category"], {lab: col for lab, col in COMBOS.
          ("Q-POP-09", "Are EHE counties doing better or worse than the others?", "The app can show their rates and "
           "indexes side by side, but EHE counties were chosen for a high past burden, so a difference is not the effect of "
           "EHE. It cannot be read as one.", "POP-EHE-01")],
-        "Layers as in the EHE dashboard; source: the PS21-2102 workbook extracts in `data/ehe/` (public, D-62).",
+        "Additive colour layers; source: the PS21-2102 workbook extracts in `data/ehe/` (public, D-62).",
         steps=["Open **EHE county typology**.", "Switch **High-population counties**, **EHE jurisdiction**, **EHE rural "
                "burden** and **PS21-2102 CBOs** on or off.", "Read the legend and the note under the map."],
         can=["Locate EHE Phase I counties and CBO-hosting counties and see how they overlap.",
