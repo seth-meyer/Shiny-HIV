@@ -167,6 +167,15 @@
 - [x] `config.PRESET_BASE`, `config.PRESET_REGION_CHANGES` (were PAPER_*); kit copy of config.py kept identical
 - [x] User manual sources: the California preset run; guard test tests/test_standalone_wording.py
 
+## v1.7.0 (2026-12-13): the same imputations on any computer (D-76; every imputation-mode hash moves)
+
+- [x] `imputation._mvn`: symmetric square root of the coefficient covariance (eigenvector signs no longer matter)
+- [x] `imputation.truncated_nb_logweights`: finite for every mu > 0 and alpha in [0, inf]; nothing drawn as 1 by NaN
+- [x] log alpha* drawn on a grid from the Cox-Reid adjusted profile likelihood (`log_alpha_density`,
+      `draw_on_grid`), flat on [-12, 3], refreshed every 10 iterations; no optimiser or curvature in the draw
+- [x] Record: imputation block `sampler` reworded, new hashed key `sampler_version`; Methods M2 (Methods tab, PDF
+      appendix, docs/METHODS.md); Rosetta rows; 6 new tests; `scripts/diag_imputation.py` reads the new steps
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -448,9 +457,25 @@
   Not deployed: the live app and the manual's web copy still run 1.6.0 until Seth redeploys from the Mac
   (`scripts/deploy_connect_cloud.sh`, `scripts/deploy_manual_connect_cloud.sh`; rsconnect's saved login is there).
 
-**Next action:** Seth: redeploy the live app and the manual's web copy from the Mac (the two deploy scripts), then
-check the sidebar footer reads `Shiny-HIV 1.6.1` and the manual's page 4 is "The worked example: the California preset
-run".
+- 2026-12-13: the manual rebuilt on Seth's Mac (`--refresh`) gave California slopes differing from the cloud's in
+  the 3rd-4th decimal (within Monte Carlo error; R3 prevalence, with nothing imputed, identical). Seth: "I want to fix
+  this before deploying the manual. I don't want to redeploy." His local session ran `scripts/diag_imputation.py`
+  (commit bb46ec2) on the Mac; the cloud ran it on Linux. Inputs identical; three causes found (D-76): eigenvector
+  signs in the coefficient draw (all frames), NaN weights drawn as 1 (Mac only, R1 diagnoses; open question 31), and
+  the normal-approximation dispersion step at a boundary estimate (R1 diagnoses, both machines). Fixed in D-76,
+  v1.7.0, on `claude/d-76-imputation-draws`. Cloud check: all draws hash f9e41d78, unchanged with flipped eigenvector
+  signs, 1 BLAS thread, or 1e-12 relative noise in every least-squares solution and eigenvalue; R1 diagnoses alpha*
+  6e-6 to 0.056 (was up to 110 here, 4e9 on the Mac), mu at most 11.9, no non-finite row. The CA imputation takes
+  31 s (was 19). `uv run pytest`: 244 passed, 11 skipped (no R; archived records not here), 0 failed. Manual
+  rebuilt from fresh runs in the cloud (350 cells): California run 1b5fb1097a49 (was 3787eaceeb78), Index OLS
+  8e88dba5717e, pooled OLS 4d52e36ee18e, forecast 1482a1fa8a0e (unchanged: no imputation); slopes moved within
+  a fraction of their SE, R3 prevalence (nothing imputed) identical. Nothing deployed; the manual's web copy and
+  the live app still run 1.6.0.
+
+**Next action:** Seth: in the local session on the Mac, pull `claude/d-76-imputation-draws` and run the D-76 check
+(the diagnostic, then `build_manual.py --refresh` and the slope table); if both match the cloud's (draw hash
+f9e41d78), merge, then deploy the app and the manual's web copy once (`scripts/deploy_connect_cloud.sh`,
+`scripts/deploy_manual_connect_cloud.sh`) and check the footer reads `Shiny-HIV 1.7.0`.
 
 ## Open questions for Seth
 
@@ -536,8 +561,9 @@ run".
 30. [Done 2026-12-03: Seth approved both; `requirements.txt` unchanged.] `ipykernel` and `nbformat` are dev
     dependencies. Through a real kernel all 44 cells run without error and draw their 22 figures (about 5 s);
     `build_manual.py` now validates every notebook it writes with nbformat.
-31. (2026-12-03) The California imputation run prints numpy RuntimeWarnings (`stif/imputation.py:114` divide by zero
-    in log1p, `:116` invalid value in subtract). Results look unaffected; look into it?
+31. ~~(2026-12-03) The California imputation run prints numpy RuntimeWarnings (`stif/imputation.py:114` divide by zero
+    in log1p, `:116` invalid value in subtract). Results look unaffected; look into it?~~ Closed 2026-12-13 by D-76:
+    they were NaN weights (122 Mac rows drawn as 1), caused by the dispersion step at a boundary estimate.
 32. (2026-12-04, D-70) The manual's interpretation rules use six thresholds that are mine, marked "threshold proposed
     here" in the rule tables: IDX-REG-05 (imputation share of a slope's variance > 0.5), IDX-OLS-02 (|DW - 2| > 1),
     IDX-PERF-03 (0 < skill < 0.10 is "slight"), IDX-PERF-05 (fewer than 50 county-years), FC-FCST-03 (fewer than 10

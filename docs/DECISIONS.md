@@ -1053,3 +1053,61 @@ app (Seth).**
   manual sources or the reproduction templates, or docs/METHODS.md, names an earlier project again.
 - Release 1.6.1 (labels and appendix text differ from 1.6.0); `HASH_VERSION` stays 1.6.0. The Data Reconstruction
   Kit's copy of config.py is updated to stay identical.
+
+**D-76 (2026-12-13) The imputation sampler gives the same imputations on any computer: symmetric square root, finite
+truncated-NB weights, dispersion drawn on a grid (Seth).**
+- Seth, on the manual rebuild (`build_manual.py --refresh`) giving other slopes on his Mac than in the cloud: "I want
+  to fix this before deploying the manual. I don't want to redeploy." Then "Yes" to the three-part fix below.
+- **Found** (`scripts/diag_imputation.py`, run on both machines on identical inputs: cases b8eec075, w 301e7255):
+  1. `_mvn` drew beta* = b + Q diag(sqrt lambda) z. LAPACK's eigenvector signs differ between Apple Accelerate and
+     OpenBLAS (fixed test matrix: `- - - - + + - -` against `+ + - - + + - -`), so every coefficient draw, and from
+     it every imputed count in all seven California frames, differed by machine from the first iteration.
+  2. The truncated-NB weights used log1p((j - mu)/(r + mu)), which is log1p(-1) = -inf once r/mu < 1e-16: on the Mac
+     122 rows in R1 HIV diagnoses (iterations 223, 270, 279; 223 and 279 are saved imputations 5 and 19) were NaN
+     and drawn as 1 (open question 31's RuntimeWarnings).
+  3. The cause of 2, on both machines: the dispersion step alpha* = exp(log alpha_hat + se z). R1 HIV diagnoses are
+     close to Poisson, so the profile ML of log alpha sat on the optimiser's lower bound (-12); the likelihood is flat
+     there and the curvature-based se was noise (0.5 to 15.5 on the Mac, 1 to 9.1 on Linux). alpha* spanned 1e-13 to
+     110 on Linux and 2e-20 to 4e9 on the Mac; the IRLS weights mu/(1 + alpha* mu) collapsed, V's largest eigenvalue
+     reached 274 (Linux) and 9.8e9 (Mac), and mu reached the e^30 clip. A normal approximation at a boundary estimate
+     (Self and Liang 1987).
+  The Mac and cloud slopes of the California preset differed within Monte Carlo error (mean |z| 0.37, max gap 0.095
+  SE); the R3 prevalence slopes, where nothing is imputed, matched exactly.
+- **Change** (`stif/imputation.py`; Methods M2):
+  1. `_mvn` uses the symmetric square root Q diag(sqrt lambda) Q': unique, continuous in V, so independent of the
+     eigenvector signs and of the basis LAPACK picks within nearly equal eigenvalues (the Mac had relative gaps of
+     5e-12 in R1).
+  2. `truncated_nb_logweights`: log f(k) = sum_{j=1}^{k-1} log(r + j) - log k! + k [log mu - log(r + mu)]; finite
+     for every mu > 0 and alpha in [0, inf] (Poisson at 0, logarithmic series 1/k at inf). Agrees with dnbinom to
+     1e-10 where dnbinom is accurate; more accurate than scipy's nbinom where r is large (r = 1e13: ratio p2/p1 exact
+     to 6 digits against scipy's 1%).
+  3. log alpha* is drawn from its posterior on a grid (griddy Gibbs, Ritter and Tanner 1992), flat prior on
+     [-12, 3] (the optimiser's old bounds): 16 coarse nodes locate the mass, 41 fine nodes span the coarse nodes within
+     25 log units of the maximum plus one step either side, and the draw is exact for the piecewise-exponential
+     interpolation. Refreshed every 10 iterations as before. The density is the **Cox-Reid adjusted** profile
+     likelihood l(beta_hat(a), a) - 1/2 log det Z'W(a)Z: Laplace's approximation, with the expected information
+     (Cox and Reid's form; NB2's log link is not canonical, so the observed information differs by a mean-zero term),
+     to the likelihood integrated over beta under its flat prior, which is what drawing alpha* and then
+     beta* | alpha* needs (the plain profile is the wrong marginal; it also understates alpha with 25 to 38 county,
+     year and index coefficients). An addition to the proposal Seth approved, which said "profile likelihood": the term raises the median alpha* 1.4-2 fold in the California
+     frames and leaves the imputed 1-4 shares within 0.02 (R1 diagnoses 38/26/20/16% either way). Tested against
+     quadrature, sign included (tests/test_signs_and_invariants.py).
+- **Result, California preset** (cloud): R1 diagnoses alpha* 6e-6 to 0.056, mu at most 11.9, V's largest eigenvalue
+  1.5, no non-finite row; in the other six frames median alpha* 0.006 to 0.03 (1.4-2 times before: the Cox-Reid
+  term). The same draws
+  (hash f9e41d78) with every third eigenvector's sign flipped, with OpenBLAS on 1 thread, and with relative noise of
+  1e-14 and 1e-12 added to every least-squares solution and eigenvalue. The Mac check is the decisive one: the
+  diagnostic should print the same lines from section 2's `_mvn` draw on.
+- **Cost:** the California imputation takes 31 s instead of 19 s (a full CA index run about 132 s): the grid costs
+  ~57 IRLS fits a refresh against ~30 for the optimiser. The coarse pass caps its IRLS at 25 iterations (near
+  alpha = 20 scoring converges slowly, where these regions have no mass); the fine pass runs to convergence.
+- **Hash:** every imputation-mode run's numbers change, so (D-56 rule) the record's imputation block gains the
+  hashed key `sampler_version` ("D-76: ...") and a new `sampler` description; every multiply imputed run gets a new
+  hash. `HASH_VERSION` stays 1.6.0; exclude-mode records are unchanged. Restoring a pre-D-76 imputation record
+  reports "differs" in `imputation.sampler` and `imputation.sampler_version`, which is right: its imputed numbers
+  cannot be reproduced. The reproduction bundles take the imputations as an input (imputations.csv), so neither
+  template changes.
+- `nb_fit` (profile ML) stays, for tests and diagnostics; the sampler no longer calls it. `scripts/diag_imputation.py`
+  now records the grid (mode, fine range) instead of the ML fit and checks the new weights.
+- Release 1.7.0 (every default run's numbers change). Open question 31 closed. The manual must be rebuilt from fresh
+  runs (`build_manual.py --refresh`) before it is deployed.

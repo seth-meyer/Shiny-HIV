@@ -253,3 +253,31 @@ def test_saturated_twfe_is_undefined():
     d = _toy_panel(G=2, T=3).iloc[:5]
     assert np.isnan(inference.ols_summary(d, county_fe=True)["slope"])
     assert np.isfinite(inference.ols_summary(d)["slope"])                     # the year-effects model is untouched
+
+
+# ---- imputation: the Cox-Reid term (D-76) ----------------------------------------------------------------------------
+def test_cox_reid_term_is_the_laplace_approximation_with_the_right_sign():
+    """exp(l_CR(log alpha)) is proportional to the likelihood integrated over beta (flat prior): checked against
+    quadrature for an intercept-only NB2 model at two dispersions. The term is MINUS 1/2 log det(Z'WZ); with a plus
+    the difference would be off by log det at one alpha minus the other (about 1.7 here)."""
+    from scipy import integrate
+    from stif import imputation as imp
+    rng = np.random.default_rng(2)
+    n = 300
+    off = np.log(rng.uniform(10, 30, n))
+    y = rng.negative_binomial(1 / 0.2, 1 / (1 + 0.2 * np.exp(off))).astype(float)
+    Z = np.ones((n, 1))
+
+    def log_integral(a):
+        b_hat = imp.nb_irls(y, Z, off, np.exp(a))[0][0]
+        ll = lambda b: imp.nb_loglik(y, np.exp(b + off), np.exp(a))
+        top = ll(b_hat)
+        v, _ = integrate.quad(lambda b: np.exp(ll(b) - top), b_hat - 1, b_hat + 1, points=[b_hat], limit=200)
+        return top + np.log(v)
+
+    a1, a2 = np.log(0.05), np.log(0.5)
+    want = log_integral(a1) - log_integral(a2)
+    got = imp.nb_log_marginal(y, Z, off, a1)[0] - imp.nb_log_marginal(y, Z, off, a2)[0]
+    logdet = lambda a: np.log(np.sum((lambda mu: mu / (1 + np.exp(a) * mu))(np.exp(imp.nb_irls(y, Z, off, np.exp(a))[0][0] + off))))
+    assert abs(got - want) < 0.02
+    assert abs(logdet(a1) - logdet(a2)) > 1.0                                   # the sign is tested, not a no-op

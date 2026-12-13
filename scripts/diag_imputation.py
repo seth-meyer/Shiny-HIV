@@ -21,10 +21,14 @@ Run the identical script on both machines and compare the output line by line. I
    where two machines part), and a hash of the final M x n draws.
 
 Nothing in stif/ is edited. imputation.draw_truncated_nb and imputation._mvn are wrapped (monkeypatched) to record,
-and imputation.nb_fit and imputation.impute_frame are wrapped read-only to note the dispersion fit and which frame is
-running; every wrapper calls the original with the same arguments and returns its result, so the random stream and
-every draw are those of the app. The non-finite check recomputes the original's log-weights (imputation.py lines
-108-117) under np.errstate(all="ignore").
+and imputation.log_alpha_density and imputation.impute_frame are wrapped read-only to note the dispersion grid and
+which frame is running; every wrapper calls the original with the same arguments and returns its result, so the random
+stream and every draw are those of the app. The non-finite check recomputes the log-weights with
+imputation.truncated_nb_logweights under np.errstate(all="ignore").
+
+Since D-76 (the sampler this diagnostic led to) the two machines should print the same lines from section 2's
+"imputation._mvn draw" on: the same draw hashes at every checkpoint, the same final hashes, and no non-finite rows.
+The eigenvector signs in sections 2 and 3 may still differ; the draws no longer depend on them.
 
 # R: sessionInfo(); La_library(); extSoftVersion()["BLAS"]   # the platform and its BLAS/LAPACK
 #    e <- eigen(A, symmetric = TRUE); sign(e$vectors[cbind(max.col(t(abs(e$vectors))), 1:8)])
@@ -42,7 +46,6 @@ from pathlib import Path
 
 import numpy as np
 import scipy
-from scipy import special
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -126,8 +129,7 @@ def _new_frame(label: str, n_sup: int) -> dict:
 
 def install_wrappers() -> None:
     orig_draw, orig_mvn = imputation.draw_truncated_nb, imputation._mvn
-    orig_fit, orig_frame = imputation.nb_fit, imputation.impute_frame
-    K = imputation.K
+    orig_grid, orig_frame = imputation.log_alpha_density, imputation.impute_frame
 
     def impute_frame(d, *args, **kwargs):
         label = str(kwargs.get("label", "frame")).replace("imputation model ", "")
@@ -139,11 +141,11 @@ def install_wrappers() -> None:
         st["alpha_median"] = diag.get("alpha")
         return out, diag
 
-    def nb_fit(*args, **kwargs):
-        res = orig_fit(*args, **kwargs)
+    def log_alpha_density(*args, **kwargs):
+        g, lg, B = orig_grid(*args, **kwargs)
         st = CUR["f"]
-        st["fits"].append((st["it"], float(res[3]), float(res[4])))       # (iteration, alpha_hat, se(log alpha_hat))
-        return res
+        st["fits"].append((st["it"], float(g[np.argmax(lg)]), float(g[0]), float(g[-1])))  # (it, mode, fine range)
+        return g, lg, B
 
     def _mvn(b, V, rng):
         st = CUR["f"]
@@ -165,11 +167,8 @@ def install_wrappers() -> None:
     def draw_truncated_nb(mu, alpha, rng):
         st = CUR["f"]
         m = np.asarray(mu, float)[:, None]
-        with np.errstate(all="ignore"):                    # the original's log-weights, lines 111-117
-            r = np.inf if alpha == 0 else 1 / alpha
-            j = np.arange(K.max())
-            cum = np.cumsum(np.log1p((j[None, :] - m) / (r + m)), axis=1)[:, K - 1]
-            lp = K * np.log(m) - special.gammaln(K + 1) + cum
+        with np.errstate(all="ignore"):                    # the log-weights draw_truncated_nb uses
+            lp = imputation.truncated_nb_logweights(mu, alpha)
             p = np.exp(lp - lp.max(axis=1, keepdims=True))
             p /= p.sum(axis=1, keepdims=True)
         bad = ~(np.isfinite(lp).all(axis=1) & np.isfinite(p).all(axis=1))
@@ -191,7 +190,7 @@ def install_wrappers() -> None:
         return out
 
     imputation.draw_truncated_nb, imputation._mvn = draw_truncated_nb, _mvn
-    imputation.nb_fit, imputation.impute_frame = nb_fit, impute_frame
+    imputation.log_alpha_density, imputation.impute_frame = log_alpha_density, impute_frame
 
 
 def section_imputation(trace: Path | None) -> None:
@@ -230,11 +229,10 @@ def section_imputation(trace: Path | None) -> None:
         print(f"   over all iterations: V max eigenvalue {st['maxeig']:.4e}; smallest relative gap between adjacent "
               f"non-zero eigenvalues {st['mingap']:.3e}; |b*| max {max(st['bnorm']):.4e}")
         fits = st["fits"]
-        print(f"   dispersion refits (it: alpha_hat, se log alpha_hat): "
-              + "; ".join(f"{i}: {a:.4g}, {s:.4g}" for i, a, s in fits[:4])
-              + (f"; ... {len(fits)} refits; alpha_hat range {min(a for _, a, _ in fits):.4g} to "
-                 f"{max(a for _, a, _ in fits):.4g}; se range {min(s for *_, s in fits):.4g} to "
-                 f"{max(s for *_, s in fits):.4g}" if len(fits) > 4 else ""))
+        print(f"   dispersion grids (it: mode of log alpha, fine range): "
+              + "; ".join(f"{i}: {a:.4f}, {lo:.2f} to {hi:.2f}" for i, a, lo, hi in fits[:4])
+              + (f"; ... {len(fits)} grids; mode range {min(f[1] for f in fits):.4f} to "
+                 f"{max(f[1] for f in fits):.4f}" if len(fits) > 4 else ""))
         a = np.array(st["astar"])
         print(f"   alpha* per iteration: min {a.min():.4g}, median {np.median(a):.4g}, max {a.max():.4g}; "
               f"max mu over iterations {np.nanmax(st['maxmu']):.4g}")

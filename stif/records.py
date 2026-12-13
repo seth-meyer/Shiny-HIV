@@ -208,8 +208,11 @@ def imputation_block(cfg, res: dict) -> dict:
     return {"imputations": int(mi.get("M", 0)), "suppressed_county_years_imputed": n,
             "model": "NB2 per region x HIV measure: log mu = log pop13 + county + year + chlamydia, gonorrhea and "
                      "P&S syphilis indexes; suppressed counts censored to 1-4",
-            "sampler": f"data augmentation, flat priors, normal-approximation steps; burn-in {MI_BURN}, thin {MI_THIN}, "
-                       f"dispersion profile refreshed every {MI_REFRESH}; seed {MI_SEED}",
+            "sampler": f"data augmentation, flat priors; log dispersion drawn on a grid over [-12, 3] from its Cox-Reid "
+                       f"adjusted profile likelihood, refreshed every {MI_REFRESH}; coefficients from N(beta_hat, "
+                       f"(Z'WZ)^-1) by its symmetric square root; burn-in {MI_BURN}, thin {MI_THIN}; seed {MI_SEED}",
+            # D-76 (the D-56 rule): the sampler changed every imputed count, so every imputation record's hash moves
+            "sampler_version": "D-76: grid dispersion, symmetric square root, finite truncated-NB weights",
             "pooling": "Rubin's rules; Barnard-Rubin df with nu_obs = nu_com (1 - lambda), nu_com = CR2 Satterthwaite df",
             "predictive_check_imputations": min(int(mi.get("M", 0)), MI_PREDICTIVE),
             "note": mi.get("note", "")}

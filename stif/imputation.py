@@ -22,11 +22,25 @@ Imputation model, one per region R and HIV measure h, fitted to all of the regio
 Negative binomial rather than Poisson: with these effects the large counties are overdispersed (California R3 HIV
 diagnoses: Pearson dispersion 2.9, up to 7.6 in Kern); for the small means of suppressed cells NB2 is close to Poisson.
 
-Draws by data augmentation (Tanner and Wong 1987), flat priors, normal-approximation parameter steps:
-    alpha* = exp(log alpha_hat + se z)          profile ML of log alpha, refreshed every REFRESH iterations
-    beta*  ~ N(beta_hat(alpha*), (Z'WZ)^-1)     W = mu / (1 + alpha* mu), IRLS at alpha*
+Draws by data augmentation (Tanner and Wong 1987), flat priors on beta and on log alpha over [-12, 3] (D-76):
+    log alpha* ~ p(log alpha | C)               on a grid (griddy Gibbs, Ritter and Tanner 1992) from the Cox-Reid
+                                                adjusted profile likelihood l(beta_hat(a), a) - 1/2 log det Z'W(a)Z,
+                                                Laplace's approximation (expected information) of the
+                                                likelihood integrated over beta;
+                                                refreshed every REFRESH iterations
+    beta*  ~ N(beta_hat(alpha*), (Z'WZ)^-1)     W = mu / (1 + alpha* mu), IRLS at alpha*; drawn with the symmetric
+                                                square root of the covariance
     C*_it  ~ NegBin2(mu*_it, alpha*) truncated to {1, 2, 3, 4}, every suppressed county-year
-After `burn` iterations every `thin`-th draw is one imputation. Counties with no positive and no suppressed value (all
+After `burn` iterations every `thin`-th draw is one imputation.
+
+Until D-76 the dispersion step was the normal approximation alpha* = exp(log alpha_hat + se z) at the profile ML, and
+beta* used the eigenvector factor Q diag(sqrt lambda). Where a region's counts are close to Poisson (California R1 HIV
+diagnoses), log alpha_hat sat on the optimiser's lower bound, the likelihood is flat there and the curvature-based se
+was noise (0.5 to 15): alpha* spread over 30 orders of magnitude, the IRLS weights collapsed and mu reached the e^30
+clip. The grid draw follows the likelihood itself, so alpha* stays where the data put it, and needs no optimiser or
+curvature, the two steps that differed between computers at the bound. The eigenvector factor depends on the signs
+LAPACK gives the eigenvectors, which differ between Apple Accelerate and OpenBLAS; the symmetric square root does not,
+so the same seed gives the same imputations on any computer. Counties with no positive and no suppressed value (all
 published zeros) carry no information for the others and would push a_i to -infinity, so they are left out of the
 fit; they have nothing to impute. A small design (fewer than three rows per parameter) uses a linear year trend in
 place of year effects. A covariate missing for some county-years is filled with its mean plus a missingness
@@ -42,6 +56,7 @@ it by a third to a half even where nothing is imputed (lambda = 0). Without it, 
 gets exactly the published-data CR2 interval, and the df fall as the share of missing information rises.
 
 # R: MASS::glm.nb(cases ~ factor(county) + factor(year) + w_chl + w_gon + w_syph + offset(log(pop13)));
+#    the grid draw of log alpha: see log_alpha_density and draw_on_grid;
 #    k <- 1:4; p <- dnbinom(k, size = 1 / alpha, mu = mu); sample(k, 1, prob = p);
 #    mice::pool.scalar(Q, U, n = Inf) for Qbar, T and lambda; the df as above (nu_obs without the small-sample factor).
 """
@@ -55,13 +70,21 @@ from . import watchdog
 from .config import CENSOR_HI, CENSOR_LO, HIV_MEASURES, LABEL, MI_BURN, MI_REFRESH, MI_THIN, STIS
 
 K = np.arange(CENSOR_LO, CENSOR_HI + 1)
+# The dispersion's grid (D-76): a flat prior on log alpha over LOG_ALPHA_RANGE (the bounds of the profile ML before);
+# GRID_COARSE nodes (a step of 1) over the whole range locate the posterior mass, GRID_FINE nodes cover the coarse
+# nodes within GRID_DROP log units of the maximum (a relative density of e^-25) and one step either side. The coarse
+# pass only locates, so its IRLS stops at COARSE_MAXIT iterations (near alpha = 20 the scoring converges slowly, where
+# the CA regions have no posterior mass); the fine pass runs to convergence.
+LOG_ALPHA_RANGE = (-12.0, 3.0)
+GRID_COARSE, GRID_FINE, GRID_DROP = 16, 41, 25.0
+COARSE_MAXIT, GRID_TOL = 25, 1e-7
 
 
 # =====================================================================================================================
 # Negative binomial (NB2) regression with an offset
 # =====================================================================================================================
-def nb_irls(y, Z, off, alpha, beta0=None, tol=1e-9, maxit=100):
-    """NB2 regression with known alpha by IRLS (log link). Returns beta, (Z'WZ)^+ and mu.
+def nb_irls(y, Z, off, alpha, beta0=None, tol=1e-9, maxit=100, cov=True):
+    """NB2 regression with known alpha by IRLS (log link). Returns beta, (Z'WZ)^+ (None if not cov) and mu.
     # R: glm(y ~ Z - 1 + offset(off), family = MASS::negative.binomial(1 / alpha))"""
     if beta0 is None:
         beta = np.linalg.lstsq(Z, np.log(np.maximum(y, 0.5)) - off, rcond=None)[0]
@@ -79,6 +102,8 @@ def nb_irls(y, Z, off, alpha, beta0=None, tol=1e-9, maxit=100):
         if done:
             break
     mu = np.exp(np.clip(Z @ beta + off, -30, 30))
+    if not cov:
+        return beta, None, mu
     w = mu / (1 + alpha * mu)
     return beta, np.linalg.pinv(Z.T @ (w[:, None] * Z)), mu
 
@@ -90,7 +115,9 @@ def nb_loglik(y, mu, alpha) -> float:
 
 
 def nb_fit(y, Z, off, beta0=None):
-    """Profile ML for log alpha. Returns beta, V, mu, alpha_hat, se(log alpha_hat)."""
+    """Profile ML for log alpha. Returns beta, V, mu, alpha_hat, se(log alpha_hat). The sampler's dispersion step
+    before D-76; kept as the ML fit (tests, diagnostics).
+    # R: MASS::glm.nb(y ~ Z - 1 + offset(off)); 1 / fit$theta; fit$SE.theta / fit$theta for se(log alpha_hat)"""
     def negprof(la):
         _, _, mu = nb_irls(y, Z, off, np.exp(la), beta0)
         return -nb_loglik(y, mu, np.exp(la))
@@ -102,17 +129,111 @@ def nb_fit(y, Z, off, beta0=None):
     return b, V, mu, float(np.exp(la)), float(1 / np.sqrt(curv)) if curv > 1e-8 else 1.0
 
 
+def nb_log_marginal(y, Z, off, log_alpha: float, beta0=None, rank: int | None = None, tol: float = GRID_TOL,
+                    maxit: int = 100):
+    """Cox-Reid adjusted profile log likelihood of a = log alpha, and beta_hat(alpha):
+        l_CR(a) = l(beta_hat(a), a) - 1/2 log det(Z'W(a)Z),   W = mu / (1 + alpha mu)
+    With a flat prior on beta, the likelihood integrated over beta is, by Laplace's method,
+        int L(beta, a) d beta = L(beta_hat(a), a) (2 pi)^(p/2) det(Z'W(a)Z)^(-1/2) (1 + O(1/n)),
+    with the observed information in place of Z'WZ. Z'WZ is the expected (Fisher) information; for NB2 the log link
+    is not canonical, so the observed information differs from it by sum z z' alpha mu (y - mu) / (1 + alpha mu)^2,
+    a term of mean zero. With the expected information this is Cox and Reid's form, and exp(l_CR) is, up to a
+    constant, the approximate p(a | C) under flat priors: the density the grid draws from (D-76).
+    The determinant term is also Cox and Reid's (1987) adjustment for the county and year effects, which makes the
+    profile ML of alpha too small. A rank-deficient design (an indicator equal to a county's dummy) uses the
+    pseudo-determinant over its `rank` non-zero eigenvalues. An IRLS tolerance of 1e-7 is ample: l is stationary in
+    beta at beta_hat, so an error d in beta moves l by O(d^2).
+    # R: f <- glm(y ~ Z - 1 + offset(off), family = MASS::negative.binomial(1 / exp(a)));
+    #    ev <- eigen(crossprod(Z * sqrt(f$weights)), symmetric = TRUE, only.values = TRUE)$values
+    #    as.numeric(logLik(f)) - 0.5 * sum(log(ev[seq_len(rank)]))"""
+    alpha = float(np.exp(log_alpha))
+    b, _, mu = nb_irls(y, Z, off, alpha, beta0, tol=tol, maxit=maxit, cov=False)
+    w = mu / (1 + alpha * mu)
+    ev = np.linalg.eigvalsh(Z.T @ (w[:, None] * Z))
+    ev = ev[len(ev) - (Z.shape[1] if rank is None else rank):]
+    return nb_loglik(y, mu, alpha) - 0.5 * float(np.sum(np.log(ev))), b
+
+
+def log_alpha_density(y, Z, off, beta0=None, rank: int | None = None):
+    """The posterior of log alpha on a grid (D-76). GRID_COARSE nodes over LOG_ALPHA_RANGE find where the mass is
+    (IRLS capped at COARSE_MAXIT iterations); GRID_FINE nodes then span the coarse nodes within GRID_DROP of the
+    maximum and one coarse step either side.
+    Returns the fine nodes g, l_CR(g) minus its maximum, and beta_hat at each node (rows). Each node's IRLS starts
+    from the previous node's beta_hat, the first from beta0.
+    # R: g0 <- seq(-12, 3, length.out = 16); l0 <- sapply(g0, l_cr); k <- range(which(l0 >= max(l0) - 25));
+    #    g <- seq(g0[max(k[1] - 1, 1)], g0[min(k[2] + 1, 16)], length.out = 41); l <- sapply(g, l_cr) - max(...)"""
+    def nodes(g, b, maxit=100):
+        ls, bs = [], []
+        for a in g:
+            v, b = nb_log_marginal(y, Z, off, a, b, rank, maxit=maxit)
+            ls.append(v)
+            bs.append(b)
+        return np.array(ls), np.array(bs)
+
+    g0 = np.linspace(*LOG_ALPHA_RANGE, GRID_COARSE)
+    l0, B0 = nodes(g0, beta0, COARSE_MAXIT)
+    keep = np.flatnonzero(l0 >= l0.max() - GRID_DROP)
+    i, j = max(keep[0] - 1, 0), min(keep[-1] + 1, GRID_COARSE - 1)
+    g = np.linspace(g0[i], g0[j], GRID_FINE)
+    lg, B = nodes(g, B0[i])
+    return g, lg - lg.max(), B
+
+
+def _log_expm1_ratio(x: np.ndarray) -> np.ndarray:
+    """log((e^x - 1) / x), elementwise, without overflow or cancellation (x / 2 near 0)."""
+    x = np.asarray(x, float)
+    out = x / 2
+    with np.errstate(all="ignore"):
+        pos, neg = x >= 1e-8, x <= -1e-8
+        out[pos] = x[pos] + np.log(-np.expm1(-x[pos])) - np.log(x[pos])
+        out[neg] = np.log(-np.expm1(x[neg])) - np.log(-x[neg])
+    return out
+
+
+def draw_on_grid(g, lg, rng) -> float:
+    """One draw from the density proportional to exp(l(x)), l the linear interpolation of the values lg at the nodes g
+    (a piecewise exponential density): a segment by its mass, then the exact inverse CDF within it. On segment k,
+    with x = l(g_k+1) - l(g_k) and h its width,
+        mass = e^l(g_k) h (e^x - 1) / x,   F(t) = (e^(x t) - 1) / (e^x - 1),   t = log(1 + v (e^x - 1)) / x
+    for a uniform v and t the fraction of the segment (t = v as x -> 0).
+    # R: h <- diff(g); x <- diff(l); m <- exp(head(l, -1)) * h * ifelse(abs(x) < 1e-8, 1, expm1(x) / x)
+    #    k <- findInterval(runif(1) * sum(m), cumsum(m)) + 1; v <- runif(1)
+    #    g[k] + h[k] * if (abs(x[k]) < 1e-8) v else log1p(v * expm1(x[k])) / x[k]"""
+    g, lg = np.asarray(g, float), np.asarray(lg, float)
+    h, x = np.diff(g), np.diff(lg)
+    lm = lg[:-1] + np.log(h) + _log_expm1_ratio(x)
+    c = np.cumsum(np.exp(lm - lm.max()))
+    k = min(int(np.searchsorted(c, rng.random() * c[-1], side="right")), len(h) - 1)
+    v, xk = rng.random(), float(x[k])
+    if abs(xk) < 1e-8:
+        t = v
+    elif xk > 0:                                   # the same root, written so that e^x cannot overflow
+        t = 1 + np.log(v + (1 - v) * np.exp(-xk)) / xk
+    else:
+        t = np.log1p(v * np.expm1(xk)) / xk
+    return float(g[k] + h[k] * min(max(t, 0.0), 1.0))
+
+
+def truncated_nb_logweights(mu, alpha) -> np.ndarray:
+    """log P(C = k), k = 1, ..., 4, up to a constant in k, for C ~ NegBin2(mu, alpha); one row per mu.
+        log f(k) = sum_{j=1}^{k-1} log(r + j) - log k! + k [log mu - log(r + mu)],   r = 1 / alpha
+    (the terms that do not depend on k, r log(r / (r + mu)) and the j = 0 term log r, dropped). Finite for every
+    mu > 0 and every alpha in [0, inf]: alpha = 0 is the Poisson limit, k log mu - log k!; alpha = inf (r = 0) the
+    logarithmic-series limit, -log k. Before D-76 the weights were written with log1p((j - mu) / (r + mu)), which is
+    log1p(-1) = -inf once r / mu < 1e-16 (alpha* = 4e9, mu = 1e13 on a Mac): the row was NaN and drawn as 1.
+    # R: k <- 1:4; dnbinom(k, size = 1 / alpha, mu = mu, log = TRUE)"""
+    mu = np.asarray(mu, float)[:, None]
+    if alpha == 0:
+        return K * np.log(mu) - special.gammaln(K + 1)
+    r = 1 / alpha
+    lr = np.concatenate([[0.0], np.cumsum(np.log(r + np.arange(1, K.max())))])[K - 1]
+    return lr - special.gammaln(K + 1) + K * (np.log(mu) - np.log(r + mu))
+
+
 def draw_truncated_nb(mu, alpha, rng) -> np.ndarray:
     """One draw of C ~ NegBin2(mu, alpha) truncated to {1, ..., 4}, elementwise.
     # R: k <- 1:4; p <- dnbinom(k, size = 1 / alpha, mu = mu); sample(k, 1, prob = p)"""
-    # log f(k) up to a constant in k: k log mu - log k! + sum_{j<k} log((r + j) / (r + mu)). Finite for every mu > 0
-    # and alpha >= 0 (alpha = 0 is the Poisson limit). scipy's nbinom.logpmf rounds p = r / (r + mu) to exactly 1 once
-    # mu alpha < ~1e-16, which makes every k in {1, ..., 4} -inf and the row NaN.
-    mu = np.asarray(mu, float)[:, None]
-    r = np.inf if alpha == 0 else 1 / alpha
-    j = np.arange(K.max())
-    cum = np.cumsum(np.log1p((j[None, :] - mu) / (r + mu)), axis=1)[:, K - 1]
-    lp = K * np.log(mu) - special.gammaln(K + 1) + cum
+    lp = truncated_nb_logweights(mu, alpha)
     p = np.exp(lp - lp.max(axis=1, keepdims=True))
     p /= p.sum(axis=1, keepdims=True)
     u = rng.random(len(p))
@@ -120,8 +241,15 @@ def draw_truncated_nb(mu, alpha, rng) -> np.ndarray:
 
 
 def _mvn(b, V, rng):
+    """b + V^(1/2) z, z ~ N(0, I), with the symmetric square root V^(1/2) = Q diag(sqrt lambda) Q' (eigenvalues below 0
+    from rounding set to 0). Q diag(sqrt lambda) alone (before D-76) is also a square root, but which one depends on
+    the signs LAPACK gives the eigenvectors (Apple Accelerate and OpenBLAS differ) and on the basis it picks within
+    nearly equal eigenvalues; the symmetric root is unique and continuous in V, so the draw is the same on any
+    computer.
+    # R: e <- eigen(V, symmetric = TRUE); b + e$vectors %*% (sqrt(pmax(e$values, 0)) * crossprod(e$vectors, z))"""
     vals, vecs = np.linalg.eigh((V + V.T) / 2)
-    return b + (vecs * np.sqrt(np.clip(vals, 0, None))) @ rng.standard_normal(len(b))
+    z = rng.standard_normal(len(b))
+    return b + vecs @ (np.sqrt(np.clip(vals, 0, None)) * (vecs.T @ z))
 
 
 # =====================================================================================================================
@@ -194,14 +322,17 @@ def impute_frame(d: pd.DataFrame, M: int, rng: np.random.Generator, burn: int = 
     out = np.empty((M, s.sum()), dtype=int)
     g_draws = {n: [] for n in names if n.startswith("g_")}
     al = []
-    b_hat, alpha_hat, se_la = None, 1.0, 1.0
+    rank = int(np.linalg.matrix_rank(Z))
+    b_hat = None
     n_it = burn + M * thin
     for it in range(n_it):
         watchdog.beat(f"multiple imputation: {label}, iteration {it + 1} of {n_it}")
         if it % MI_REFRESH == 0:
-            b_hat, _, _, alpha_hat, se_la = nb_fit(y, Z, off, b_hat)
-        a_star = float(np.exp(np.log(alpha_hat) + se_la * rng.standard_normal()))
-        b2, V2, _ = nb_irls(y, Z, off, a_star, b_hat)
+            g, lg, B = log_alpha_density(y, Z, off, b_hat, rank)
+            b_hat = B[int(np.argmax(lg))]
+        la_star = draw_on_grid(g, lg, rng)
+        a_star = float(np.exp(la_star))
+        b2, V2, _ = nb_irls(y, Z, off, a_star, B[int(np.argmin(np.abs(g - la_star)))])
         b_star = _mvn(b2, V2, rng)
         mu = np.exp(np.clip(Z[s] @ b_star + off[s], -30, 30))
         y[s] = draw_truncated_nb(mu, a_star, rng)
