@@ -64,12 +64,22 @@ def sections() -> dict[str, dict]:
                r"\sum_{s}g_s\,w^{s}_{itR},\qquad C_{it}\in\{1,\ldots,4\}\ \mathrm{if\ suppressed}$"),
         ("p", "Negative binomial (variance $\\mu+\\alpha\\mu^2$) rather than Poisson, because with these terms the "
               "large counties are overdispersed; for the small means of suppressed cells the two nearly coincide. "
-              "Draws are by data augmentation (Tanner and Wong 1987) with flat priors: the dispersion from its "
-              "profile likelihood, the coefficients from their normal approximation given the completed counts, "
-              "then each suppressed count from the negative binomial truncated to 1-4; after a burn-in every fourth "
-              "draw is kept, 50 imputations by default. Counties with only published zeros carry no information for "
-              "the others and are left out of the fit. Every estimate (indexes, bases, regressions, robustness, "
-              "cross-sections, the predictive check) is computed on each completed panel and pooled by Rubin's rules:"),
+              "Draws are by data augmentation (Tanner and Wong 1987) with flat priors on the coefficients and on "
+              "$\\log\\alpha$ over $[-12, 3]$. Given the completed counts, $\\log\\alpha$ is drawn on a grid (Ritter "
+              "and Tanner 1992) from its Cox-Reid adjusted profile likelihood: Laplace's approximation, with the expected "
+              "information, to the likelihood with the coefficients integrated out, so up to a constant the "
+              "approximate posterior of $\\log\\alpha$:"),
+        ("eq", r"$p(\log\alpha\mid C)\ \propto\ \exp\{\ell(\hat\beta_\alpha,\alpha)-\frac{1}{2}\log\det"
+               r"(Z^{\top}W_\alpha Z)\},\qquad W_\alpha=\mathrm{diag}\{\mu_{it}/(1+\alpha\mu_{it})\}$"),
+        ("p", "Then the coefficients from $N(\\hat\\beta_{\\alpha^*},(Z^{\\top}W_{\\alpha^*}Z)^{-1})$, drawn with the "
+              "symmetric square root of that covariance, and each suppressed count from the negative binomial "
+              "truncated to 1-4; the grid is refreshed every 10 draws, and after a burn-in every fourth draw is "
+              "kept, 50 imputations by default. Where a region's counts are close to Poisson the likelihood is flat "
+              "towards $\\alpha=0$, and the grid follows it there; a normal approximation at the boundary estimate "
+              "would not. The symmetric square root is unique, so the same seed gives the same imputations on any "
+              "computer. Counties with only published zeros carry no information for the others and are left out "
+              "of the fit. Every estimate (indexes, bases, regressions, robustness, cross-sections, the predictive "
+              "check) is computed on each completed panel and pooled by Rubin's rules:"),
         ("eq", r"$\bar{Q}=\frac{1}{M}\sum_{m}\hat{Q}_m,\quad T=\bar{U}+(1+1/M)\,B,\quad "
                r"\lambda=\frac{(1+1/M)B}{T},\quad \frac{1}{\nu}=\frac{\lambda^{2}}{M-1}+"
                r"\frac{1}{\nu_{com}(1-\lambda)}$"),

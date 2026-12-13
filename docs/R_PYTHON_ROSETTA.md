@@ -53,6 +53,9 @@ Each row: what the Python in this project does, and the R you would write for th
 | OLS forecast of 2024 STI | `np.linalg.lstsq` of rate on lag rate + prediction interval | `predict(lm(rate ~ lag), interval = "prediction")` |
 | NB2 imputation model | `imputation.nb_fit(y, Z, log pop)` (IRLS + profile alpha) | `MASS::glm.nb(cases ~ factor(county) + factor(year) + w_chl + w_gon + w_syph + offset(log(pop13)))` |
 | Draw a suppressed count | `imputation.draw_truncated_nb(mu, alpha, rng)` | `k <- 1:4; sample(k, 1, prob = dnbinom(k, size = 1/alpha, mu = mu))` |
+| Posterior of log dispersion (D-76) | `imputation.nb_log_marginal(y, Z, off, a)`: loglik at beta_hat(a) minus half log det Z'WZ | `f <- glm(y ~ Z - 1 + offset(off), family = MASS::negative.binomial(1/exp(a))); as.numeric(logLik(f)) - 0.5 * determinant(crossprod(Z * sqrt(f$weights)))$modulus` |
+| Grid draw of log dispersion | `g, l, B = imputation.log_alpha_density(...)`; `imputation.draw_on_grid(g, l, rng)` (piecewise-exponential inverse CDF) | `h <- diff(g); x <- diff(l); m <- exp(head(l, -1)) * h * ifelse(abs(x) < 1e-8, 1, expm1(x)/x); k <- findInterval(runif(1) * sum(m), cumsum(m)) + 1; g[k] + h[k] * log1p(runif(1) * expm1(x[k])) / x[k]` |
+| Symmetric square-root draw | `imputation._mvn(b, V, rng)`: `b + Q diag(sqrt(lam)) Q' z` | `e <- eigen(V, symmetric = TRUE); b + e$vectors %*% (sqrt(pmax(e$values, 0)) * crossprod(e$vectors, rnorm(length(b))))` |
 | Rubin's rules | `imputation.rubin(Q, U, nu_com)` | `mice::pool.scalar(Q, U)` (df as in Methods M2) |
 
 ## App and reports

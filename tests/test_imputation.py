@@ -140,3 +140,112 @@ def test_a_region_with_no_positive_count_is_defined_under_imputation_and_honestl
     assert (got["mi_lambda"] > 0).all()                                  # all of it rests partly on imputation
     assert ((got["ci_u"] - got["ci_l"]) > 2 * got["slope"].abs()).all()  # and none of it is precise
 
+
+
+# ---- D-76: the sampler gives the same imputations on any computer -------------------------------------------------
+def test_truncated_weights_are_finite_and_exact_at_the_extremes():
+    """Every mu > 0 and alpha in [0, inf] gives finite weights. The Mac's failing row (alpha* = 4e9, mu = 1.07e13; the
+    old log1p form gave -inf and the row was drawn as 1) is the logarithmic-series limit 1/k; alpha -> 0 is Poisson;
+    in between they are dnbinom's."""
+    from stif import imputation as imp
+    K = imp.K
+    for mu in (1e-13, 0.3, 2.0, 694.0, 1.07e13):
+        for a in (0.0, 1e-13, 6e-6, 0.01, 0.3, 20.0, 4e9, np.inf):
+            lp = imp.truncated_nb_logweights(np.array([mu]), a)
+            assert np.isfinite(lp).all(), (mu, a)
+    norm = lambda lp: (lambda p: p / p.sum())(np.exp(lp - lp.max()).ravel())
+    assert np.allclose(norm(imp.truncated_nb_logweights(np.array([1.07e13]), 4e9)), (1 / K) / (1 / K).sum())
+    for a in (0.0, 1e-13, 1e-9):
+        q = stats.poisson.pmf(K, 0.3)
+        assert np.allclose(norm(imp.truncated_nb_logweights(np.array([0.3]), a)), q / q.sum(), rtol=1e-8)
+    for mu, a in ((2.0, 0.3), (694.0, 0.01), (0.3, 20.0)):
+        q = stats.nbinom.pmf(K, 1 / a, 1 / (1 + a * mu))
+        assert np.allclose(norm(imp.truncated_nb_logweights(np.array([mu]), a)), q / q.sum(), rtol=1e-10)
+    d = imp.draw_truncated_nb(np.full(5000, 1.07e13), 4e9, np.random.default_rng(0))   # not all 1 any more
+    assert np.allclose(np.bincount(d, minlength=5)[1:] / 5000, (1 / K) / (1 / K).sum(), atol=0.02)
+
+
+def _flipping_eigh(monkeypatch):
+    orig = np.linalg.eigh
+
+    def eigh(M, *a, **k):
+        v, Q = orig(M, *a, **k)
+        return v, Q * np.where(np.arange(Q.shape[1]) % 3 == 0, -1.0, 1.0)
+    monkeypatch.setattr(np.linalg, "eigh", eigh)
+
+
+def test_coefficient_draw_does_not_depend_on_eigenvector_signs(monkeypatch):
+    """Apple Accelerate and OpenBLAS return eigenvectors with different signs; the symmetric square root
+    Q diag(sqrt lambda) Q' is the same either way, and its draws have covariance V."""
+    from stif import imputation as imp
+    X = np.random.default_rng(0).standard_normal((20, 8))
+    A = X.T @ X + np.eye(8)
+    a = imp._mvn(np.zeros(8), A, np.random.default_rng(1))
+    with monkeypatch.context() as m:
+        _flipping_eigh(m)
+        b = imp._mvn(np.zeros(8), A, np.random.default_rng(1))
+    assert np.array_equal(a, b)
+    draws = np.array([imp._mvn(np.zeros(8), A, np.random.default_rng(i)) for i in range(20000)])
+    assert np.abs(np.cov(draws.T) - A).max() < 0.05 * np.abs(A).max()
+
+
+def test_grid_draw_reproduces_a_known_density():
+    from stif import imputation as imp
+    rng = np.random.default_rng(5)
+    g = np.linspace(-1, 1, 41)
+    d = np.array([imp.draw_on_grid(g, -0.5 * (g / 0.12) ** 2, rng) for _ in range(20000)])
+    assert abs(d.mean()) < 0.005 and abs(d.std() - 0.12) < 0.004                  # sd 0.12 on a step of 0.05
+    g = np.linspace(-12, -2, 41)                                                    # linear log density: exact
+    x = np.array([imp.draw_on_grid(g, -0.8 * (g + 12), rng) for _ in range(20000)]) + 12
+    assert stats.kstest(x, lambda t: -np.expm1(-0.8 * t) / -np.expm1(-8)).pvalue > 0.01
+    assert 0 <= imp.draw_on_grid(np.linspace(0, 1, 3), np.array([0.0, 400.0, 800.0]), rng) <= 1   # no overflow
+
+
+def _county_panel(rng, alpha, counties=30, years=17, level=3.0):
+    fips = np.repeat(np.arange(counties), years)
+    t = np.tile(np.arange(years), counties)
+    a = rng.normal(0, 0.7, counties)
+    mu = np.exp(level + a[fips] + 0.02 * (t - 8))
+    y = rng.poisson(mu) if alpha == 0 else rng.negative_binomial(1 / alpha, 1 / (1 + alpha * mu))
+    Z = np.column_stack([(fips[:, None] == np.arange(counties)).astype(float), (t - 8) / 5.0])
+    return y.astype(float), Z, np.zeros(len(y))
+
+
+def test_dispersion_draw_stays_bounded_at_the_poisson_boundary_and_recovers_alpha():
+    """Poisson counts put the dispersion's ML on the lower bound, where the old normal step drew alpha* across 30
+    orders of magnitude; the grid draw stays in [-12, 3] and near the Poisson end. Overdispersed counts: it recovers
+    alpha."""
+    from stif import imputation as imp
+    rng = np.random.default_rng(11)
+    y, Z, off = _county_panel(rng, 0.0)
+    g, lg, _ = imp.log_alpha_density(y, Z, off, rank=Z.shape[1])
+    la = np.array([imp.draw_on_grid(g, lg, rng) for _ in range(4000)])
+    assert la.min() >= -12 and la.max() <= 3 and np.quantile(np.exp(la), 0.975) < 0.05
+    y, Z, off = _county_panel(rng, 0.3, counties=60)
+    g, lg, _ = imp.log_alpha_density(y, Z, off, rank=Z.shape[1])
+    la = np.array([imp.draw_on_grid(g, lg, rng) for _ in range(4000)])
+    assert 0.22 < np.exp(np.median(la)) < 0.4
+
+
+def test_imputations_do_not_depend_on_eigenvector_signs(monkeypatch):
+    """A whole data-augmentation run (synthetic region, suppressed counts) gives the same draws with flipped
+    eigenvector signs: the source of the Mac / Linux difference before D-76."""
+    from stif import imputation as imp
+    from stif.config import STIS
+    rng = np.random.default_rng(4)
+    n_c, n_t = 12, 17
+    d = pd.DataFrame({"fips": np.repeat([f"{i:05d}" for i in range(n_c)], n_t), "year": np.tile(np.arange(2008, 2025), n_c)})
+    d["county"] = d["fips"]
+    d["population"] = np.repeat(rng.uniform(2e3, 2e5, n_c), n_t)
+    d["cases"] = rng.poisson(d["population"] * 2e-5).astype(float)
+    d["obs_status"] = np.where(d["cases"] == 0, "zero", np.where(d["cases"] <= 4, "suppressed", "positive"))
+    d.loc[d["obs_status"] == "suppressed", "cases"] = np.nan
+    d["rate"] = d["cases"] / d["population"] * 1e5
+    for s in STIS:
+        d[f"x_{s}"] = rng.normal(size=len(d))
+    assert (d["obs_status"] == "suppressed").sum() > 20
+    a, _ = imp.impute_frame(d, 4, np.random.default_rng(7), burn=30, thin=3)
+    with monkeypatch.context() as m:
+        _flipping_eigh(m)
+        b, _ = imp.impute_frame(d, 4, np.random.default_rng(7), burn=30, thin=3)
+    assert np.array_equal(a, b)
