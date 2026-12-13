@@ -478,9 +478,18 @@
   built from b6c39cc, ready to deploy. No error log for this issue existed (only open question 31), so rule 10 moved
   nothing.
 
-**Next action:** Seth: merge `claude/d-76-imputation-draws` into `main`, then deploy the app and the manual's web
-copy once from the Mac (`scripts/deploy_connect_cloud.sh`, `scripts/deploy_manual_connect_cloud.sh`; the manual
-built at b6c39cc is current, since the merge changes no code) and check the footer reads `Shiny-HIV 1.7.0`.
+- 2026-12-13 (later): Seth merged D-76 (PR 3) and asked for the deploy commands, then for the build provenance
+  guard (D-77, on `claude/brave-carson-hvgujm`, restarted from `main`): `build_manual.py --refresh` stores what the
+  runs were computed from (a docstring-free fingerprint of each `stif/` module, uv.lock, the data files, the
+  example's settings) and every build refuses a cache that does not match the checkout, naming the change; the
+  manual deploy script now rebuilds the notebook first, through the check. Checked in the cloud: a fresh `--refresh`
+  then a build goes through; a docstring and comment edit goes through; a one-number change in
+  `stif/imputation.py` plus a uv.lock edit is refused with both named. 4 new tests.
+
+**Next action:** Seth: merge `claude/brave-carson-hvgujm` (D-77); then on the Mac `git pull`, run
+`uv run python scripts/build_manual.py --refresh` once (the cache built at b6c39cc predates D-77 and is refused), and
+deploy the app and the manual (`scripts/deploy_connect_cloud.sh`, `scripts/deploy_manual_connect_cloud.sh`), checking
+that the footer and the manual's header read 1.7.0.
 
 ## Open questions for Seth
 

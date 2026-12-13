@@ -23,12 +23,18 @@ re-run top to bottom in the project environment; nbformat (a dev dependency) val
 
 Every number in the prose comes from the cached runs and is cited with its configuration hash.
 
+Build provenance (D-77): step 1 stores, with the runs, what they were computed from: a fingerprint of every module of
+the app's package (stif/), of uv.lock, of each data file, and the example's settings. Step 2 compares them with this
+checkout and refuses a cache built from anything else, naming what changed; `--refresh` is the remedy. So a manual
+cannot quote numbers, or a version, that the app it ships with does not produce.
+
 # R: the same pattern is rmarkdown::render() of an .Rmd whose chunks read cached results (saveRDS / readRDS).
 """
 from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import json
 import os
 import pickle
@@ -56,6 +62,67 @@ PRESET = dict(base_year=2010, weighted=False, pop_source="atlas_13plus", pop_yea
 
 
 # =====================================================================================================================
+# Build provenance (D-77): a cache is used only with the code, dependencies, data and settings that computed it
+# =====================================================================================================================
+def _without_docstrings(tree: ast.AST) -> ast.AST:
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
+            first = node.body[0]
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) \
+                    and isinstance(first.value.value, str):
+                node.body = node.body[1:] or [ast.Pass()]
+    return tree
+
+
+def code_fingerprints(root: Path = ROOT) -> dict[str, str]:
+    """{"stif/...py": SHA-256 of the module's syntax tree without docstrings} for every module of the app's package,
+    the interface included (the forecast example uses the Forecasts tab's default counties). Comments, docstrings
+    and layout do not change a fingerprint; any statement, name or other string literal does. ast.dump can differ
+    between Python minor versions, which then asks for a refresh.
+    # R: sapply(files, \\(f) digest::digest(deparse(parse(f, keep.source = FALSE)), algo = "sha256"))"""
+    out = {}
+    for f in sorted((root / "stif").rglob("*.py")):
+        tree = _without_docstrings(ast.parse(f.read_text(encoding="utf-8")))
+        out[f.relative_to(root).as_posix()] = hashlib.sha256(ast.dump(tree).encode()).hexdigest()
+    return out
+
+
+def provenance(root: Path = ROOT) -> dict:
+    """What the cached runs depend on: the package's code, the locked dependencies (uv.lock: numpy, scipy, ... and
+    the release number), the data files (data.data_versions(), the SHA-256 the records carry, D-59) and the
+    example's settings.
+    # R: list(code = code_fingerprints(), dependencies = digest::digest(file = "renv.lock", algo = "sha256"), ...)"""
+    from stif import data
+    lock = root / "uv.lock"
+    return {"code": code_fingerprints(root),
+            "dependencies": hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else "missing",
+            "data": data.data_versions(),
+            "settings": {"state": STATE, "preset": dict(PRESET), "forecast_county": FORECAST_COUNTY,
+                         "forecast_models": list(FORECAST_MODELS)}}
+
+
+def stale(built: dict | None, now: dict) -> list[str]:
+    """What differs between the provenance a cache was built with and this checkout's, one line per kind (empty:
+    the cache is current).
+    # R: Filter(Negate(is.null), list(code = setdiff_names(built$code, now$code), ...))"""
+    if not built:
+        return ["the cache was written before its provenance was recorded (D-77)"]
+    out = []
+
+    def changed(a: dict, b: dict) -> list[str]:
+        return [k + (" (new)" if k not in a else " (removed)" if k not in b else "")
+                for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)]
+
+    for kind, label in (("code", "code"), ("data", "data files"), ("settings", "the example's settings")):
+        diff = changed(built.get(kind) or {}, now.get(kind) or {})
+        if diff:
+            out.append(f"{label}: " + ", ".join(diff))
+    if built.get("dependencies") != now.get("dependencies"):
+        out.append("dependencies: uv.lock")
+    return out
+
+
+# =====================================================================================================================
 # Step 1: the California examples, run headless exactly as the app's buttons run them
 # =====================================================================================================================
 def refresh() -> dict:
@@ -72,6 +139,7 @@ def refresh() -> dict:
 
     CACHE.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
+    built_from = provenance()                       # before the runs: the code they import is what is on disk now
 
     def log(msg):
         print(f"[{time.time() - t0:6.1f} s] {msg}", flush=True)
@@ -115,7 +183,8 @@ def refresh() -> dict:
     cached = {"run": run, "rec": rec, "ols_cfg": ols_cfg, "ols_res": ols_res, "ols_rec": ols_rec,
               "pooled_cfg": pooled_cfg, "pooled_res": pooled_res, "pooled_rec": pooled_rec,
               "frun": frun, "fctx": ctx, "frec": frec, "moran": moran,
-              "built": time.strftime("%Y-%m-%d %H:%M"), "data_release": data.STORE.label()}
+              "built": time.strftime("%Y-%m-%d %H:%M"), "data_release": data.STORE.label(),
+              "provenance": built_from}
     with open(CACHE / "california.pkl", "wb") as fh:
         pickle.dump(cached, fh, protocol=pickle.HIGHEST_PROTOCOL)
     log(f"cached in {CACHE / 'california.pkl'} ({(CACHE / 'california.pkl').stat().st_size / 1e6:.1f} MB)")
@@ -123,13 +192,21 @@ def refresh() -> dict:
 
 
 def load_cache() -> dict:
-    """The cached California examples (step 1).
-    # R: readRDS("docs/manual_cache/california.rds")"""
+    """The cached California examples (step 1), refused unless they were computed from this checkout's code,
+    dependencies, data and settings (D-77).
+    # R: c <- readRDS("docs/manual_cache/california.rds"); if (length(stale(c$provenance, provenance()))) stop(...)"""
     p = CACHE / "california.pkl"
     if not p.exists():
         raise SystemExit(f"{p} is missing: run `uv run python scripts/build_manual.py --refresh` first.")
     with open(p, "rb") as fh:
-        return pickle.load(fh)
+        c = pickle.load(fh)
+    why = stale(c.get("provenance"), provenance())
+    if why:
+        raise SystemExit(f"{p} (computed {c.get('built', '?')} by Shiny-HIV {c.get('rec', {}).get('app_version', '?')}) "
+                         "does not match this checkout, so the manual would quote numbers this app does not produce:\n"
+                         + "".join(f"  - {w}\n" for w in why)
+                         + "Run `uv run python scripts/build_manual.py --refresh` (a few minutes), then build again.")
+    return c
 
 
 # =====================================================================================================================
