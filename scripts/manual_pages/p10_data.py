@@ -128,7 +128,7 @@ diagnosis year.
 | Setting (**Suppressed HIV county-years**) | A suppressed HIV county-year becomes | Effect on HIV rates and the STI Index |
 |---|---|---|
 | *Multiply impute (negative binomial, Rubin's rules)* (**default**, D-44) | {F['M']} sets of plausible counts, 1-4, drawn from a model | The index is computed on each completed dataset and averaged. Regression intervals widen to carry the uncertainty about the hidden counts. |
-| *Exclude suppressed county-years* | nothing: the county-year is dropped | The published-data analysis (HW5 and the STI Index paper). Drops the small counties' years with cases, so it understates them (D-44). |
+| *Exclude suppressed county-years* | nothing: the county-year is dropped | The published-data analysis. Drops the small counties' years with cases, so it understates them (D-44). |
 | *Include at the lower bound (1 case)* | 1 case over the county's population aged 13+ | The lowest rate the hidden count allows. |
 | *Include at the midpoint (2.5 cases)* | 2.5 cases | A single middle guess, not a measurement. |
 | *Include at the upper bound (4 cases)* | 4 cases | The highest rate the hidden count allows. |

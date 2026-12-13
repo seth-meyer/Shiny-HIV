@@ -1028,3 +1028,28 @@ app (Seth).**
 - The app's own labels and texts that name earlier work are not changed here (open question 35); `shiny-hiv-app.py`'s
   docstring now lists the tabs instead of the projects they came from. Provenance stays in DECISIONS, SOURCES and the
   kit, where it belongs.
+
+**D-75 (2026-12-12) What a user reads names no earlier project; "Preset regions" (Seth).**
+- Seth: "Let's clean up the areas of the app that reference old work now. Find every area in the app that references
+  older work and report back", then, on the inventory (12 places a user reads, plus the CLI help and the manual):
+  "Yes, make the renames and update the manual."
+- Interface: the California button "Paper regions (v2)" is **Preset regions** (tooltip "Load the four preset
+  regions; index base year 2010; ..."); the Regions note says "Starting assignment: the preset regions."; the 2024 STI
+  setting is "Pooled OLS on the prior year" and its note drops "The paper's"; bootstrap draws "9,999 (default)"; the
+  Population Dashboard captions drop "as in the EHE dashboard". `make_report.py --sti-forecast` help likewise.
+- Methods (Methods tab, every PDF appendix, Report Assets, docs/METHODS.md): M2 drops "as in TDA-EHE" and "as in HW5
+  and the STI Index paper"; M5's "Paper v2 alternative" is "Alternative"; M8 says "pooled OLS on the prior year".
+- `config.PAPER_BASE` and `config.PAPER_REGION_CHANGES` are `PRESET_BASE` and `PRESET_REGION_CHANGES` (the manual
+  quotes one to readers). The preset is unchanged: the same regions (Mono County in R4, D-71) and base years.
+- User manual: the worked example is "the California preset run"; the archived run 3a9da21e9bdf is described by its
+  settings and date (2026-11-25) instead of by who cites it; Mono County's R3 is attributed to the data release's
+  default regions file; HW5 / EHE dashboard / paper wording removed. The generic "a sentence for a paper" stays.
+- Not changed: no configuration hash moves (records hold setting keys such as `"ols"`, not labels; the Methods text
+  is presentation, D-33), so 3a9da21e9bdf and every archived record still verify. Code comments, docstrings and
+  internal names that record provenance (`Spec.hw5`, the reproduction tests against the earlier code's stored
+  outputs), the published data release's source names (v1.0.0 manifest; a change would need a new release) and the
+  records (DECISIONS, SOURCES, DEPLOYMENT, the Data Reconstruction Kit) stay as they are.
+- Guard: tests/test_standalone_wording.py fails if any string literal (not docstring) in the app, the CLI, the
+  manual sources or the reproduction templates, or docs/METHODS.md, names an earlier project again.
+- Release 1.6.1 (labels and appendix text differ from 1.6.0); `HASH_VERSION` stays 1.6.0. The Data Reconstruction
+  Kit's copy of config.py is updated to stay identical.

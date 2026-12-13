@@ -26,7 +26,7 @@ Each row: what the Python in this project does, and the R you would write for th
 | Median imputation + indicator | `SimpleImputer(strategy="median", add_indicator=True)` | `recipes::step_impute_median()` + `step_indicate_na()` |
 | Centred interactions | `Prep` transformer: centre, multiply | `recipes::step_center()` + `step_interact(~ a:b)` |
 | Standardise | `StandardScaler` | `recipes::step_normalize()` |
-| Ridge path by SVD (HW5) | `U, s, Vt = np.linalg.svd(X)`; coefficients for every alpha at once | `svd(X)`; `V %*% diag(s / (s^2 + lambda)) %*% t(U) %*% y` |
+| Ridge path by SVD | `U, s, Vt = np.linalg.svd(X)`; coefficients for every alpha at once | `svd(X)`; `V %*% diag(s / (s^2 + lambda)) %*% t(U) %*% y` |
 | Quantile intervals by size bin | `np.quantile(resid[bin == q], [.025, .975])` | `quantile(resid[bin == q], c(.025, .975))` |
 
 ## Spatial

@@ -16,7 +16,7 @@ Denominators are recovered from the rates themselves (AtlasPlus-implied): the me
 
 ## M2. Observation status, censored counts and multiple imputation
 
-Every county-year-measure carries one observation status (a unit-level variable, as in TDA-EHE):
+Every county-year-measure carries one observation status (a unit-level variable):
 
 - **positive**: published count > 0 (for HIV this means at least 5)
 - **zero**: published count of 0
@@ -45,7 +45,7 @@ $\bar U$ is the mean CR2 variance, *B* the variance of the slopes across imputat
 
 ### Exclude and the bound modes
 
-**Exclude** drops suppressed county-years from every estimate, as in HW5 and the STI Index paper (the published-data analysis). **Include** replaces each suppressed HIV rate by the bound value $\tilde y(k)$ at the lower bound (k = 1), midpoint (2.5) or upper bound (4) and flags it, which brackets the results. The Forecasts tab uses published values under multiple imputation. Published values never change. STI 'suppression' in these exports is whole-jurisdiction non-reporting (Maryland 2021, Connecticut 2022, Kalawao HI), not small counts, so STI suppressed cells have no bound and stay missing in every mode. Forecast back-tests and the predictive check always score against published values only.
+**Exclude** drops suppressed county-years from every estimate (the published-data analysis). **Include** replaces each suppressed HIV rate by the bound value $\tilde y(k)$ at the lower bound (k = 1), midpoint (2.5) or upper bound (4) and flags it, which brackets the results. The Forecasts tab uses published values under multiple imputation. Published values never change. STI 'suppression' in these exports is whole-jurisdiction non-reporting (Maryland 2021, Connecticut 2022, Kalawao HI), not small counts, so STI suppressed cells have no bound and stay missing in every mode. Forecast back-tests and the predictive check always score against published values only.
 
 ## M3. Forecasting models
 
@@ -151,7 +151,7 @@ $$
 
 STI data end in 2023, so 2024 STI rates are forecast and flagged as estimates; the regressions are also reported without them. Default (D-45): before the index is computed, the county forecaster (section F) is run for each region and STI with the region's counties as the training pool, on log(1 + rate) with own lags t-1..t-5 and the other two STIs at t-1 (no HIV term, so a forecast STI value carries no HIV information into the regressions). Ridge, LASSO and elastic net are back-tested by rolling origin on published county-years through 2023; the model with the lowest RMSE (within 2%, the one with fewer non-zero coefficients) gives each county's 2024 value and its 95% interval (out-of-fold residual quantiles within county-size quartiles). A region with fewer than two counties with data keeps the pooled OLS below. The regional band averages the county bounds over the base with the index's weights, $[\sum_i \pi_i \ell_i, \sum_i \pi_i u_i] / (\bar{y}_{jR,b}\sum_i \pi_i)$, which puts every county at its bound at once (conservative).
 
-Paper v2 alternative (the setting "Pooled OLS on the prior year"): one OLS per STI of the rate on the prior-year rate, pooled over the state's counties, fitted on 2015-2023, with the 95% prediction interval above, floored at zero.
+Alternative (the setting "Pooled OLS on the prior year"): one OLS per STI of the rate on the prior-year rate, pooled over the state's counties, fitted on 2015-2023, with the 95% prediction interval above, floored at zero.
 
 ## M6. Regressions of the HIV index on the STI index
 
@@ -238,7 +238,7 @@ Positive skill means the lagged STI index improves on persistence; the weighted-
 - Suppressed HIV counts lie in 1-4 (AtlasPlus publishes 0 or ≥ 5). Multiple imputation (default) assumes, within a region, a level for each county that is fixed over time, common year effects and a common association with the STI indexes; the bound modes impute a fixed point; the 13+ denominator is AtlasPlus-implied.
 - Few clusters: regions with few counties give imprecise and unstable intervals (the bootstrap is discrete with under about 10 clusters).
 - Unweighted indexes weight every county equally; population weighting fixes weights at one base year from the chosen source.
-- 2024 STI values are forecasts (by region with the back-test winner among Ridge, LASSO and elastic net, or the paper's pooled OLS) and add no independent information; standard errors do not account for forecast error.
+- 2024 STI values are forecasts (by region with the back-test winner among Ridge, LASSO and elastic net, or pooled OLS on the prior year) and add no independent information; standard errors do not account for forecast error.
 - Penalised coefficients are shrunk and standardised; they describe the forecast, not structural effects. Interactions are on centred log rates.
 - Space-time lags use neighbours' published (or bounded) values; Alaska's retired census areas and island counties have no contiguity neighbours (k-nearest weights avoid this).
 - Connecticut changed geography in 2022: legacy counties carry STIs through 2021, planning regions carry 2022+ STIs and all published HIV rates.

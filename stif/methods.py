@@ -40,7 +40,7 @@ def sections() -> dict[str, dict]:
               "sex, race or age. Stratified analyses are planned for a later version."),
     ]}
     S["suppression"] = {"title": "M2. Observation status, censored counts and multiple imputation", "blocks": [
-        ("p", "Every county-year-measure carries one observation status (a unit-level variable, as in TDA-EHE):"),
+        ("p", "Every county-year-measure carries one observation status (a unit-level variable):"),
         ("ul", ["**positive**: published count > 0 (for HIV this means at least 5)",
                 "**zero**: published count of 0",
                 f"**suppressed**: 'Data suppressed'; for HIV the count is interval-censored, "
@@ -85,8 +85,8 @@ def sections() -> dict[str, dict]:
               "counts instead of ignoring those county-years. The wild bootstrap and the placebo test have no "
               "standard pooling rule and are used in exclude mode."),
         ("h", "Exclude and the bound modes"),
-        ("p", "**Exclude** drops suppressed county-years from every estimate, as in HW5 and the STI Index "
-              "paper (the published-data analysis). **Include** replaces each suppressed HIV rate by the bound value "
+        ("p", "**Exclude** drops suppressed county-years from every estimate (the published-data analysis). "
+              "**Include** replaces each suppressed HIV rate by the bound value "
               "$\\tilde y(k)$ at the lower bound (k = 1), midpoint (2.5) or upper bound (4) and flags it, which "
               "brackets the results. The Forecasts tab uses published values under multiple imputation. Published "
               "values never change. STI "
@@ -188,7 +188,7 @@ def sections() -> dict[str, dict]:
               "pooled OLS below. The regional band averages the county bounds over the base with the index's "
               "weights, $[\\sum_i \\pi_i \\ell_i, \\sum_i \\pi_i u_i] / (\\bar{y}_{jR,b}\\sum_i \\pi_i)$, "
               "which puts every county at its bound at once (conservative)."),
-        ("p", "Paper v2 alternative (the setting \"Pooled OLS on the prior year\"): one OLS per STI of the rate on "
+        ("p", "Alternative (the setting \"Pooled OLS on the prior year\"): one OLS per STI of the rate on "
               "the prior-year rate, pooled over the state's counties, fitted on 2015-2023, with the 95% prediction "
               "interval above, floored at zero."),
     ]}
@@ -294,7 +294,7 @@ def sections() -> dict[str, dict]:
                 "Unweighted indexes weight every county equally; population weighting fixes weights at one base "
                 "year from the chosen source.",
                 "2024 STI values are forecasts (by region with the back-test winner among Ridge, LASSO and elastic "
-                "net, or the paper's pooled OLS) and add no independent information; standard errors do not account "
+                "net, or pooled OLS on the prior year) and add no independent information; standard errors do not account "
                 "for forecast error.",
                 "Penalised coefficients are shrunk and standardised; they describe the forecast, not structural "
                 "effects. Interactions are on centred log rates.",

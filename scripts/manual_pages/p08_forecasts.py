@@ -495,7 +495,7 @@ print(cache["fctx"]["reason"].replace("**", ""))'''],
          ("Q-FC-09", "What does an RMSE of 0.14 mean?", "{county}'s RMSE averages {n} yearly errors on the log(1 + "
           "rate) scale; exp(RMSE) - 1, about 15%, is the typical percentage miss for rates well above 1 per "
           "100,000. Compare with the naive RMSE, not with zero.", "FC-CMP-05")],
-        "Model choice as HW5: lowest county RMSE, ties within 2% to the sparser model (D-24). Methods M3.",
+        "Model choice: lowest county RMSE, ties within 2% to the sparser model (D-24). Methods M3.",
         after=f"""
 **What "the naive forecast beat the models for {cty}" means, and does not mean.**
 

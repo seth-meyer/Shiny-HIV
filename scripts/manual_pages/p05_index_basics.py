@@ -17,7 +17,7 @@ GLOSSARY = [
     ("Statewide base", "An index whose divisor is the average of all the state's county rates in the base year, so "
      "the same value means the same rate in every region."),
     ("Base year", "The year whose regional average rate is set to 1; every index is a multiple of that average. "
-     "2010 in this manual's example (the paper's choice); the app's default is 2019."),
+     "2010 in this manual's example (the preset's choice); the app's default is 2019."),
     ("Index", "A county's rate in a year divided by its region's base-year average rate. The region's average index "
      "is exactly 1 in the base year; individual counties are not."),
     ("Regional index", "The average of a region's county indexes in a year (the lines on the Trends panel)."),
@@ -74,11 +74,11 @@ def build(M, F, c):
            f"as 'times the base-year average'. The tab follows each region's average index over time and then asks, "
            f"region by region, whether counties with higher STI indexes also had higher HIV indexes in the same year "
            f"(pages 6 and 7).\n\n"
-           f"**The California example ({H})** is the configuration of the paper: the four regions ({F['regions']}), "
+           f"**The California example ({H})** is the California preset: the four regions ({F['regions']}), "
            f"**base year {by}**, unweighted, suppressed HIV counts multiply imputed ({F['M']} imputations of "
            f"{F['n_imputed']} suppressed county-years), CR2 inference, and 2024 STI values forecast region by region. "
            f"Page 4 lists every click that sets it up in the app. The app starts at base year "
-           f"{DEFAULT_BASE_YEAR}; its *Paper regions (v2)* button sets the paper's regions and base years. Every index on this page is relative to {by}.",
+           f"{DEFAULT_BASE_YEAR}; its *Preset regions* button sets the preset regions and base years. Every index on this page is relative to {by}.",
            source=f"Configuration {H}.")
 
     # ---- concept ---------------------------------------------------------------------------------------------------
@@ -164,8 +164,8 @@ pd.DataFrame([{"Region": cfg.region_label(r), "Counties": len(f), "Population (l
                "EHE counties": sum(x in ehe for x in f)} for r, f in cfg.regions.items()])'''],
         "Each colour is a region; grey counties are not assigned and are left out of every regional number. Click a "
         "county in the app to move it to the region chosen above the map. The outline marks Mono County, the one "
-        "county the paper places differently from its own R script (R4, not R3).",
-        f"California starts from the paper's regions: {reg_rows}. " + (f"All {F['n_counties']} counties are assigned. "
+        "county the preset places differently from the data release's default regions (R4, not R3).",
+        f"California starts from the preset regions: {reg_rows}. " + (f"All {F['n_counties']} counties are assigned. "
         if F['n_assigned'] == F['n_counties'] else f"{F['n_assigned']} of the state's {F['n_counties']} counties are "
         "assigned. ") + f"The smallest region, {F['smallest'][0]}, has {F['smallest'][1]} "
         "counties" + (f", fewer than the manual's small-region line (k = {F['k']}), so rule IDX-RGN-03 applies."
@@ -173,8 +173,8 @@ pd.DataFrame([{"Region": cfg.region_label(r), "Counties": len(f), "Population (l
                       f": not below the manual's small-region line (k = {F['k']}), but its intervals rest on few "
                       "counties and can move a lot when one is added or removed."),
         ["**Click on the map assigns counties to** → R1 → the region a clicked county joins (or *Unassign*).",
-         "**R1 … R4** name boxes → the paper's names for California → labels only.",
-         "**4 clusters**, **Quadrants**, **Fill unassigned**, **Clear**, and **Paper regions (v2)** → redraw the "
+         "**R1 … R4** name boxes → the preset names for California → labels only.",
+         "**4 clusters**, **Quadrants**, **Fill unassigned**, **Clear**, and **Preset regions** → redraw the "
          "regions (D-14).",
          "**Compute index** → runs everything on this tab (2024 STI forecasts first, D-45)."],
         [("IDX-RGN-01", "region_info: Counties == 1", "{region} has a single county: no between-county variation, "
@@ -185,8 +185,8 @@ pd.DataFrame([{"Region": cfg.region_label(r), "Counties": len(f), "Population (l
          ("IDX-RGN-03", f"3 <= len(cfg.regions[region]) < {K_SMALL} (k = {K_SMALL})", "{region} has only {counties} "
           "counties, so its intervals rest on very few clusters and can change a lot if one county is added or "
           "removed.", "IndexConfig.regions; D-31; Methods M8; k from Seth (D-69)"),
-         ("IDX-RGN-04", "**needs new field**: cfg.assignment differs from the paper's regions "
-          "(California only; index_tab.starting_assignment: default_regions.json with PAPER_REGION_CHANGES)", "These regions differ from the pre-specified regions for "
+         ("IDX-RGN-04", "**needs new field**: cfg.assignment differs from the preset regions "
+          "(California only; index_tab.starting_assignment: default_regions.json with PRESET_REGION_CHANGES)", "These regions differ from the pre-specified regions for "
           "{state}; treat the results as exploratory, because with many ways to draw regions some patterns appear "
           "by chance.", "data.default_regions; D-14")],
         [("Q-IDX-01", "Why does my region have no confidence interval?", "{region} has only {counties} counties: "
@@ -195,29 +195,29 @@ pd.DataFrame([{"Region": cfg.region_label(r), "Counties": len(f), "Population (l
          ("Q-IDX-02", "Can I trust results for a small region?", "{region} has only {counties} counties, so its "
           "intervals rest on very few clusters and can change a lot if one county is added or removed.",
           "IDX-RGN-03"),
-         ("Q-IDX-66", "Why does an older run or the paper's R script put Mono County in R3?",
-          "The R script behind the paper's first regions (R/STI_index_v2.r) placed Mono County in R3; the paper "
-          "(v2.2, Table 5) places it in R4. App versions before D-71 followed the script. The *Paper regions (v2)* "
+         ("Q-IDX-66", "Why does an older run put Mono County in R3?",
+          "The data release's default regions (reference/default_regions.json) place Mono County in R3; the preset "
+          "moves it to R4 (D-71). App versions before D-71 used the file as it is. The *Preset regions* "
           "button now gives R4; a restored older run keeps the regions it was computed with.",
           "IDX-RGN-04")],
         "Regions are fixed groupings of counties; every regional statistic uses the assigned counties only. "
         "Methods M5 (`docs/METHODS.md`).",
         steps=["Open the **STI Index** tab and choose California in the **State** box.",
-               "Press **Paper regions (v2)** to load the paper's regions (Mono County in R4) and its base years "
+               "Press **Preset regions** to load the preset regions (Mono County in R4) and their base years "
                f"(index {by}, population aged 13+ for {by}).",
                f"Check the header line under the map: it should read '{F['n_assigned']} of {F['n_counties']} counties assigned'.",
                f"Check that **Index base year** reads {by}, then press **Compute index**."],
         can=["See exactly which counties each regional number averages.",
              "Check that a small region rests on few counties before reading its intervals."],
         cannot=["Say anything about disease from the colours: they only show group membership.",
-                "Treat the regions as natural units. They are drawn by hand (here, the paper's), and a different "
+                "Treat the regions as natural units. They are drawn by hand (here, the preset's), and a different "
                 "drawing can change every regional result."],
         report=f"Counties were grouped into four regions ({F['regions']}); " + (f"all {F['n_counties']} California "
                "counties were assigned" if F['n_assigned'] == F['n_counties'] else f"{F['n_assigned']} of California's "
-               f"{F['n_counties']} counties were assigned") + ", with Mono County placed in R4 as in the paper.",
+               f"{F['n_counties']} counties were assigned") + ", with Mono County placed in R4.",
         check=[("Mono County: R3 or R4 in the manual's run, and why?",
-                f"{P['mono_region']}, as in the paper and the app's *Paper regions (v2)* button (the paper's R "
-                "script had R3). Moving one county changes the region's base and every index in it."),
+                f"{P['mono_region']}, as the app's *Preset regions* button sets it (the data release's default "
+                "regions have R3). Moving one county changes the region's base and every index in it."),
                ("Why should a region of 3 counties worry you?",
                 "Its interval rests on three clusters and can change a lot if one county is added or removed (rule "
                 "IDX-RGN-03).")])
@@ -245,7 +245,7 @@ sf.table_num(res).display()'''],
            "Every winner beats the naive last-value forecast."),
         ["**Include forecast 2024 STI values** → on → off drops 2024 from the regressions (sample 2008-2023).",
          "**2024 STI forecast** → *Ridge, LASSO or elastic net, chosen per region by back-test* → or *Pooled OLS on "
-         "the prior year (paper v2)* (D-25, D-45)."],
+         "the prior year* (D-25, D-45)."],
         [("IDX-WIN-01", "sti_forecast winners: rmse <model> >= rmse Naive (last value)", "In {region}, the {model} "
           "forecast of 2024 {sti} did not beat repeating the 2023 value in the back-test.",
           "stif/sti_forecast.py ml_forecasts; D-45"),

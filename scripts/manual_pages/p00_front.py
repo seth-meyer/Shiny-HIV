@@ -50,8 +50,8 @@ causal effects, and the manual never describes one measure as producing another.
 
 ## How to use this manual
 
-**One example, California.** Every figure uses California (58 counties). The STI Index example is the configuration of
-the paper: it has a base year, an inference method and a region assignment that differ from the app's defaults.
+**One example, California.** Every figure uses California (58 counties). The STI Index example is the California
+preset: it has a base year, an inference method and a region assignment that differ from the app's defaults.
 Page 4 shows exactly how to set that run up in the app, click by click.
 
 **The layout of each app panel.** Each panel of the app gets one section with the same parts, always in this order:
@@ -106,7 +106,7 @@ notebook toolbar) to see and jump between the headings. Pages are numbered; the 
     M.callout(
         f"Base year: {F['base']}",
         f"""
-The STI Index examples in this manual use the paper's configuration, not the app's defaults. Wherever an index appears
+The STI Index examples in this manual use the California preset, not the app's defaults. Wherever an index appears
 the base year is stated.
 
 - **Base year: {F['base']}.** An index of 1 means "equal to the region's average in {F['base']}". The app's own default
@@ -118,12 +118,12 @@ the base year is stated.
 - **Weighting: unweighted**: every county counts equally within its region.
 - **Population source: AtlasPlus-implied population aged 13+, base year {F['base']}.** (With weighting off this only
   changes the population-weighted variant of the Index-performance check and the point sizes in the Index OLS figures.)
-- **Regions:** {F['regions']}, the paper's four regions with **Mono County in R4** (the app's *Paper regions (v2)* button
+- **Regions:** {F['regions']}, the preset's four regions with **Mono County in R4** (the app's *Preset regions* button
   gives these regions and the base years above, D-71).
 - **Configuration hashes** (12 characters; each report footer and the **Report log** show them): STI Index
   **{F['h_ix']}**, Index OLS **{F['h_ols']}**, pooled OLS **{F['h_pool']}**, forecasts **{F['h_fc']}**.
-- The paper cites the archived run **3a9da21e9bdf**. Re-running the same settings today gives **{F['h_ix']}**, because
-  the record behind the hash changed after the paper's run: data files are now fingerprinted by content (D-59) and the
+- The same settings were archived on 2026-11-25 as run **3a9da21e9bdf**. Re-running them today gives **{F['h_ix']}**,
+  because the record behind the hash changed after that run: data files are now fingerprinted by content (D-59) and the
   two-way model is recorded (D-60). The settings are the same; the hash labels settings plus data plus what the record
   describes, not a result.
 """)

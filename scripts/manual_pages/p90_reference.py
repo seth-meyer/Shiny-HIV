@@ -13,7 +13,7 @@ from .common import _c, qa_table, rule_table
 
 GLOSSARY = [
     ("AtlasPlus", "CDC's online source of county HIV and STI surveillance data, used for every rate in the app."),
-    ("Base year", "The year in which each region's average index equals 1: 2010 in this manual's example (the paper's choice); the app's default is 2019."),
+    ("Base year", "The year in which each region's average index equals 1: 2010 in this manual's example (the preset's choice); the app's default is 2019."),
     ("Index", "A county's rate divided by its region's base-year average rate (the average of the region's county rates in the base year)."),
     ("Regional index", "The average of a region's county indexes in a year."),
     ("Statewide base", "An index that divides by the whole state's base-year average, so levels compare across "

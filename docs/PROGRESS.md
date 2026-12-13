@@ -159,6 +159,14 @@
       scripts (`results_twfe.csv`, `table2_twfe.csv`)
 - [x] Checked against clubSandwich (8 California designs, unweighted and weighted, to 4e-11) and the R script (2e-13)
 
+## v1.6.1 (2026-12-12): the app and its manual name no earlier project (D-75; hashes unchanged)
+
+- [x] Interface: *Preset regions* button and tooltip, "Starting assignment: the preset regions.", "Pooled OLS on the
+      prior year", "9,999 (default)", Population captions; `make_report.py` help
+- [x] Methods M2, M5, M8 reworded (Methods tab, PDF appendix, Report Assets); docs/METHODS.md re-exported
+- [x] `config.PRESET_BASE`, `config.PRESET_REGION_CHANGES` (were PAPER_*); kit copy of config.py kept identical
+- [x] User manual sources: the California preset run; guard test tests/test_standalone_wording.py
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -420,8 +428,29 @@
   `claude/brave-carson-hvgujm`; `main` not changed (GitHub shows `main`, so the showcase appears there only once it
   is merged). Still pending: Seth's read of the Data Reconstruction Kit (the previous Next action) and of the manual.
 
-**Next action:** Seth: look at the README on `claude/brave-carson-hvgujm` and say whether to fast-forward `main` to it
-(and answer open question 35).
+  Then: Seth merged it (PR 1) and filled in the repository's About box himself (description, live-app link, topics;
+  settings writes are refused from the cloud session).
+
+- 2026-12-12/13: the app and its manual no longer name earlier projects (D-75, v1.6.1; open question 35 closed).
+  Inventory first (Seth: "Find every area in the app that references older work and report back"): 8 interface
+  strings, 4 Methods passages (also in every PDF appendix), the CLI help, about 100 manual mentions; the reports'
+  own text and the reproduction code were already clean. Then the renames: *Preset regions* (was "Paper regions
+  (v2)"), "Pooled OLS on the prior year", "9,999 (default)", Population captions, Methods M2/M5/M8, `PRESET_BASE` /
+  `PRESET_REGION_CHANGES`; the manual's worked example is "the California preset run". Guard test
+  tests/test_standalone_wording.py (fails on the old code, passes now). Checked: `uv run pytest` 238 passed, 11
+  skipped (no R; archived records not in this container), 0 failed; every tab rendered in a headless browser (CA, GA)
+  shows no earlier-project name and the new labels; *Preset regions* sets base year 2010 and the 13+ population;
+  footer `Shiny-HIV 1.6.1`; a full CA STI Index report (pooled-OLS setting) and a full GA forecast report, with their
+  Python/R code and Report Assets, are clean and keep their configuration hashes (08565a0c34f4, fbcd29258bf7); the
+  manual's runs keep theirs (3787eaceeb78, 2f6d9dbf51f7, 644b91f07d90, 1482a1fa8a0e); the manual rebuilt from fresh
+  runs (350 cells, nbformat-valid), its 17 web pages render with nbconvert and all 174 cross-page links resolve.
+  Page 4's web file name changed with its title (`04-the-worked-example-the-california-preset-run.html`).
+  Not deployed: the live app and the manual's web copy still run 1.6.0 until Seth redeploys from the Mac
+  (`scripts/deploy_connect_cloud.sh`, `scripts/deploy_manual_connect_cloud.sh`; rsconnect's saved login is there).
+
+**Next action:** Seth: redeploy the live app and the manual's web copy from the Mac (the two deploy scripts), then
+check the sidebar footer reads `Shiny-HIV 1.6.1` and the manual's page 4 is "The worked example: the California preset
+run".
 
 ## Open questions for Seth
 
@@ -519,11 +548,12 @@
     self-contained; it would then need its own copy of LICENSE)? Its fallback URL for the EHE extracts is the r2.dev
     address, so open question 0 (production domain) applies to it too.~~ Closed 2026-12-12: a folder of
     this repository (Seth). Open question 0 still applies to its fallback URL.
-35. (2026-12-12, D-74) The README no longer names earlier projects, but the app still does in places a user sees:
+35. ~~(2026-12-12, D-74) The README no longer names earlier projects, but the app still does in places a user sees:
     the "Paper regions (v2)" button and its tooltip, "Starting assignment: Paper STI Index v2 regions." and "The
     paper's pooled OLS ..." (stif/tabs/index_tab.py), the setting "Pooled OLS on the prior year (paper v2)"
     (`config.STI_FORECAST_METHODS`), "9,999 (paper)" in the bootstrap choices, "as in the EHE dashboard" (Population
     tab), and in Methods "as in TDA-EHE", "as in HW5 and the STI Index paper", "Paper v2 alternative" (stif/methods.py,
     hence every PDF appendix and docs/METHODS.md). Rename them to describe what they are (e.g. "Preset regions (CA)",
     "Pooled OLS on the prior year")? Not checked yet: whether the configuration hash, the reproduction templates or
-    the tests quote any of these strings; the methods text is in every report's appendix.
+    the tests quote any of these strings; the methods text is in every report's appendix.~~ Closed 2026-12-12 by D-75
+    (Seth: rename them and update the manual); none of them was in a hash, a template or a test.
