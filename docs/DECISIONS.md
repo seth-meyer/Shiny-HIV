@@ -1116,3 +1116,29 @@ truncated-NB weights, dispersion drawn on a grid (Seth).**
   now records the grid (mode, fine range) instead of the ML fit and checks the new weights.
 - Release 1.7.0 (every default run's numbers change). Open question 31 closed. The manual must be rebuilt from fresh
   runs (`build_manual.py --refresh`) before it is deployed.
+
+**D-77 (2026-12-13) The user manual is built only from runs computed by the checkout's own code, dependencies, data
+and settings (Seth: "add the build provenance guard to build_manual.py").**
+- Why: the manual's numbers and its version stamp come from cached runs (docs/manual_cache/california.pkl), not from
+  the code that is deployed, and nothing tied the two. That is how the web copy came to show 1.6.0 and the numbers of
+  2026-12-04 after the app had moved to 1.6.1 (2026-12-12): the cache had not been refreshed and the deploy script
+  does not rebuild.
+- `build_manual.py --refresh` now stores `provenance` with the runs: `code`, a SHA-256 per module of `stif/` (the
+  interface included: the forecast example uses the Forecasts tab's default counties) of its syntax tree without
+  docstrings (`ast.dump`), so comments, docstrings and layout change nothing and any statement, name or other string
+  does; `dependencies`, the SHA-256 of uv.lock (numpy, scipy, ... and the release number); `data`,
+  `data.data_versions()` (the SHA-256 of each data file the records carry, D-59); `settings`, the example's state,
+  preset, forecast county and models. Taken before the runs, so it describes the code they imported.
+- `load_cache()` (every build without `--refresh`) compares that with the checkout and stops, naming each change
+  (e.g. "code: stif/imputation.py", "dependencies: uv.lock"), with `--refresh` as the remedy. A cache from before
+  D-77 has no provenance and is refused once.
+- `scripts/deploy_manual_connect_cloud.sh` now runs `build_manual.py` first (about 10 s), so a deploy rebuilds the
+  notebook through the check and stops on a stale cache; the stale-notebook route is closed too.
+- Not included: the platform (D-76 made the runs the same on macOS and Linux) and the Python version, except
+  through `ast.dump`, whose output can change between Python minor versions; that asks for one refresh. No override
+  flag: `--refresh` is always available.
+- No app code changes and no hash moves; release number unchanged (1.7.0). Tests:
+  tests/test_manual_provenance.py (docstring and comment edits keep the fingerprint, a number or label changes it;
+  each kind of change is named; a stale cache is refused, a current one loaded); the fingerprint and refusal tests
+  fail with the docstring stripping or the refusal switched off.
+

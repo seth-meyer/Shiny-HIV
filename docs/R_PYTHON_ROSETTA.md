@@ -199,3 +199,11 @@ Each row: what the Python in this project does, and the R you would write for th
 | Two-way slope and CR2 | `inference.ols_summary(d, county_fe=True)`, `inference.cr2_inference(d, county_fe=True)` | `fit <- lm(y ~ x + factor(year) + factor(county), weights = w)`; `clubSandwich::coef_test(fit, vcov = vcovCR(fit, cluster = county, type = "CR2", target = 1 / w, inverse_var = FALSE), test = "Satterthwaite", coefs = "x")` (unweighted: `vcov = "CR2"`) |
 | Two-way wild cluster bootstrap | `inference.wcb_inference(d, B, rng, county_fe=True)`: the closed form with the two-way residual maker | `fwildclusterboot::boottest(fixest::feols(y ~ x | county + year, weights = ~w), param = "x", clustid = "county", type = "webb")` (its own random stream) |
 | The two-way table | `sti_index.table2_num(res, "results_twfe")` | `table2(results_twfe, main_sample)` in the R reproduction script |
+
+## v1.7.0 (2026-12-13): the user manual's build provenance (D-77)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Fingerprint a module's code | `build_manual.code_fingerprints()`: SHA-256 of `ast.dump` of the syntax tree without docstrings | `digest::digest(deparse(parse(f, keep.source = FALSE)), algo = "sha256")` (comments and layout dropped) |
+| What a cache was built from | `build_manual.provenance()`: code, uv.lock, data files, settings | `list(code = ..., dependencies = digest::digest(file = "renv.lock", algo = "sha256"), data = ..., settings = ...)` |
+| Refuse a stale cache | `build_manual.load_cache()` with `build_manual.stale(built, now)` | `if (length(stale(c$provenance, provenance()))) stop(...)`; the `targets` package does this for a whole pipeline |

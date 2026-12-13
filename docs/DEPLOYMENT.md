@@ -47,8 +47,10 @@ dataset, release, source, manifest SHA-256), listed in `NOT_HASHED`, so no exist
 ## Posit Connect Cloud settings
 
 **User manual (D-72, 2026-12-04):** https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/, public. Static pages, one per chapter (index + 16): the notebook's saved outputs, with every
-figure live (Plotly from its CDN) and the "Try it" cells shown, not runnable. After rebuilding the notebook
-(`uv run python scripts/build_manual.py`), republish with `scripts/deploy_manual_connect_cloud.sh`: it writes the web
+figure live (Plotly from its CDN) and the "Try it" cells shown, not runnable. After any code change, re-run the
+examples (`uv run python scripts/build_manual.py --refresh`, a few minutes), then republish with
+`scripts/deploy_manual_connect_cloud.sh`: it rebuilds the notebook from the cached runs, and stops if they were
+computed from other code, dependencies, data or settings than the checkout's (D-77), then writes the web
 copy (`scripts/manual_web.py`, one notebook per chapter), renders the pages with nbconvert through `uvx` (not a project dependency) and replaces the same
 content by id.
 
