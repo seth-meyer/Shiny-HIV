@@ -1096,8 +1096,13 @@ truncated-NB weights, dispersion drawn on a grid (Seth).**
   1.5, no non-finite row; in the other six frames median alpha* 0.006 to 0.03 (1.4-2 times before: the Cox-Reid
   term). The same draws
   (hash f9e41d78) with every third eigenvector's sign flipped, with OpenBLAS on 1 thread, and with relative noise of
-  1e-14 and 1e-12 added to every least-squares solution and eigenvalue. The Mac check is the decisive one: the
-  diagnostic should print the same lines from section 2's `_mvn` draw on.
+  1e-14 and 1e-12 added to every least-squares solution and eigenvalue.
+- **Checked on Seth's Mac** (arm64, Apple Accelerate; 2026-12-13, commit b6c39cc, his local session): identical to the
+  cloud in every line that should match: the `_mvn` draw to 12 dp, the inputs, all 70 checkpoint draw hashes and 7
+  frame hashes, all draws f9e41d78, no non-finite row, no RuntimeWarning; after `build_manual.py --refresh` the same
+  configuration hashes (STI Index 1b5fb1097a49, Index OLS 8e88dba5717e, pooled OLS 4d52e36ee18e, forecast
+  1482a1fa8a0e) and all 24 slopes of the California run equal (largest difference 0.0). Only the platform lines and
+  the eigenvector signs differ, which the draws no longer depend on.
 - **Cost:** the California imputation takes 31 s instead of 19 s (a full CA index run about 132 s): the grid costs
   ~57 IRLS fits a refresh against ~30 for the optimiser. The coarse pass caps its IRLS at 25 iterations (near
   alpha = 20 scoring converges slowly, where these regions have no mass); the fine pass runs to convergence.

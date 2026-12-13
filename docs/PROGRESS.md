@@ -472,10 +472,15 @@
   a fraction of their SE, R3 prevalence (nothing imputed) identical. Nothing deployed; the manual's web copy and
   the live app still run 1.6.0.
 
-**Next action:** Seth: in the local session on the Mac, pull `claude/d-76-imputation-draws` and run the D-76 check
-(the diagnostic, then `build_manual.py --refresh` and the slope table); if both match the cloud's (draw hash
-f9e41d78), merge, then deploy the app and the manual's web copy once (`scripts/deploy_connect_cloud.sh`,
-`scripts/deploy_manual_connect_cloud.sh`) and check the footer reads `Shiny-HIV 1.7.0`.
+  Then Seth's local session ran the check on the Mac at b6c39cc: everything that should match matched (70 of 70
+  checkpoint hashes, 7 of 7 frame hashes, all draws f9e41d78, no non-finite row, no RuntimeWarning; the manual's
+  four configuration hashes and all 24 slopes identical). Its `--refresh` left the Mac's manual cache and notebook
+  built from b6c39cc, ready to deploy. No error log for this issue existed (only open question 31), so rule 10 moved
+  nothing.
+
+**Next action:** Seth: merge `claude/d-76-imputation-draws` into `main`, then deploy the app and the manual's web
+copy once from the Mac (`scripts/deploy_connect_cloud.sh`, `scripts/deploy_manual_connect_cloud.sh`; the manual
+built at b6c39cc is current, since the merge changes no code) and check the footer reads `Shiny-HIV 1.7.0`.
 
 ## Open questions for Seth
 
