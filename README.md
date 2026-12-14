@@ -329,3 +329,5 @@ are skipped when absent.
 The code is released under the [MIT License](LICENSE). It covers what is tracked in this repository; it does not cover
 the data release (see *Data*) or the third-party map file `www/topojson/usa_110m.json`, which keeps its own terms
 (`docs/SOURCES.md`). To cite Shiny-HIV, see the [project page](https://seth-meyer.github.io/projects/shiny-hiv.html).
+
+Created with Posit™ and Shiny®. Posit, RStudio, and Shiny are trademarks of Posit Software, PBC, all rights reserved, and may be registered in the United States Patent and Trademark Office and in other countries.
