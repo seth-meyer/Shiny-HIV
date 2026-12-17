@@ -541,6 +541,10 @@
   Verified on every state's default regions and the 59 random assignments that produced separation. California's
   numbers and hashes unchanged.
 
+- 2026-12-17 (session end): 1.7.4 (PR 8) checked live on the app (footer "Shiny-HIV 1.7.4"), the manual (chapter 10
+  and page 17) and the website. PR 9 (this deferral) merged. All 22 audit findings are settled;
+  the audit's files stay in audits/. Scratch harnesses for the A04 sweep were in the session scratchpad and are not
+  kept; the counts are in D-82 and the A04 mechanism note.
 - Deferred (Seth, 2026-12-17: not needed now; each is a separate piece of work, none depends on another): the
   audit's suggested enhancements: the simulated funnel (A07), a calibrated rejection-count test (A06), a
   county-membership field (A13; would change records, so a hash decision), a smearing correction (A16; would change
