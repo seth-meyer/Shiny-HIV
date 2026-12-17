@@ -48,6 +48,26 @@ def state_rate(d: pd.DataFrame) -> float:
     return float(d["cases"].sum() / d["population"].sum() * 1e5)
 
 
+def chance_outside(rate0: float, pop: np.ndarray) -> tuple[float, float]:
+    """How many counties would lie outside the drawn limits by chance alone if every county had the rate `rate0` and
+    counts were Poisson: (1) exactly, for these limits (not the 5% shortcut), and (2) given that a county is on the
+    figure at all, i.e. conditional on publication (CDC shows an HIV count only when it is 0 or at least 5), summed over
+    the published counties. Treats the pooled rate as known and ignores over-dispersion (audit A07).
+    # R: sum over counties of sum(dpois(k, mu) * outside) and of sum(dpois(k, mu) * outside * shown) / sum(dpois(k, mu) * shown)"""
+    from scipy.stats import poisson
+    pop = np.asarray(pop, float)
+    mu = rate0 * pop / 1e5
+    lo, hi = limits(rate0, pop)
+    exact = given_shown = 0.0
+    for m, a, b in zip(mu, lo * pop / 1e5, hi * pop / 1e5):
+        k = np.arange(0, int(m + 10 * np.sqrt(m) + 30))
+        p = poisson.pmf(k, m)
+        out, shown = (k < a - 1e-9) | (k > b + 1e-9), (k == 0) | (k >= 5)
+        exact += float((p * out).sum())
+        given_shown += float((p * out * shown).sum() / (p * shown).sum())
+    return exact, given_shown
+
+
 def funnel_facts(measure: str = "hiv_diagnoses", year: int | None = None) -> dict:
     """Numbers the page quotes about the funnel in one year: counties plotted, how many lie outside the limits, the
     pooled rate and how far the limits reach at two county sizes.
@@ -59,7 +79,10 @@ def funnel_facts(measure: str = "hiv_diagnoses", year: int | None = None) -> dic
     lo, hi = limits(r0, y["population"].to_numpy())
     out = (y["rate"].to_numpy() < lo) | (y["rate"].to_numpy() > hi)
     small, big = 50_000, 1_000_000
-    return {"year": year, "n": len(y), "n_out": int(out.sum()), "n_above": int((y["rate"].to_numpy() > hi).sum()),
+    exact, given_shown = chance_outside(r0, y["population"].to_numpy())
+    large = y["population"].to_numpy() >= 500_000
+    return {"exp_exact": exact, "exp_shown": given_shown, "n_large": int(large.sum()),
+            "n_large_out": int((out & large).sum()),"year": year, "n": len(y), "n_out": int(out.sum()), "n_above": int((y["rate"].to_numpy() > hi).sum()),
             "n_below": int((y["rate"].to_numpy() < lo).sum()), "rate0": r0,
             "n_small": int((y["population"] < small).sum()), "small": small, "big": big,
             "hi_small": float(limits(r0, np.array([small]))[1][0]), "hi_big": float(limits(r0, np.array([big]))[1][0]),

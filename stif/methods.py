@@ -132,7 +132,8 @@ def sections() -> dict[str, dict]:
               f"training values), then standardised. Each model is pooled across the training-pool counties and "
               f"refit for every forecast year *T* on target years before *T* (rolling origin); the first forecast "
               f"needs {LAGS} lag years and {MIN_TRAIN_YEARS} training years. The penalty α (and the elastic-net mix ρ ∈ "
-              f"{{0.2, 0.5, 0.8}}) is chosen by {CV_FOLDS}-fold cross-validation with whole years held out. For Ridge "
+              f"{{0.2, 0.5, 0.8}}) is chosen by {CV_FOLDS}-fold cross-validation over the years before *T*, with whole years "
+              "held out (the folds are not in time order). For Ridge "
               "the whole α path comes from one SVD per fold, $X_c=UDV^{\\prime}$:"),
         ("eq", r"$\hat{\beta}(\alpha)=V\,\mathrm{diag}\left(\frac{d_k}{d_k^{2}+\alpha}\right)U^{\prime}(z-\bar{z})$"),
         ("h", "Intervals, benchmark and model choice"),
@@ -142,7 +143,12 @@ def sections() -> dict[str, dict]:
               "the latest observed year. Back-test metrics on published actuals: RMSE of $\\hat z - z$, MAE per "
               "100,000 and interval coverage; skill = 1 - RMSE / RMSE(naive). The preferred model has the lowest "
               f"county RMSE (the pool's when the county has under 3 back-test years); RMSEs within "
-              f"{TIE_TOLERANCE:.0%} tie, and ties go to the model with fewer non-zero coefficients."),
+              f"{TIE_TOLERANCE:.0%} tie, and ties go to the model with fewer non-zero coefficients. The same back-test "
+              "chooses the model and reports its metrics, so the preferred model's RMSE, skill and coverage are "
+              "selected, not held out; and because the folds are not in time order, the out-of-fold residuals are "
+              "errors at held-out years between training years, typically somewhat smaller than one-year-ahead "
+              "errors. The point forecast is $\\exp(\\hat z)-1$ with no retransformation correction, so it "
+              "estimates a median-type value of *y*, not its mean."),
         ("eq", r"$\hat{y}^{\mathrm{basket}}_{T}=\sum_{i\in B}\pi_{i}\,\hat{y}_{iT},\qquad "
                r"\pi_{i}=P_{iT}\,/\sum_{l\in B}P_{lT}$"),
         ("p", "A basket of counties is summarised by the population-weighted mean of its county forecasts; its band "

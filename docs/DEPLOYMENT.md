@@ -67,9 +67,17 @@ tests or build outputs go up; the bundle is about 1-2 MB), and updates the same 
 `rsconnect add --connect-cloud --account seth-meyer --name connect-cloud` (browser sign-in; the credential is kept
 by rsconnect, never in the repository). Python 3.13 comes from `.python-version`.
 
-Hosted checks (2026-11-29): the page returns 200; the sidebar reads `Shiny-HIV 1.6.0 · data release shiny-hiv v1.0.0`; the forecast tab opens on California's 8 EHE counties; the data note reads 51 jurisdictions, 58 California counties;
+Hosted checks (2026-11-29; release 1.7.1 re-checked 2026-12-17): the page returns 200; the sidebar reads `Shiny-HIV 1.6.0 · data release shiny-hiv v1.0.0`; the forecast tab opens on California's 8 EHE counties; the data note reads 51 jurisdictions, 58 California counties;
 two sessions at once each connect with no output errors; a republish keeps the same URL. The app URL sends no
 `X-Frame-Options` or CSP `frame-ancestors` header, so it can be embedded (the Connect Cloud wrapper page cannot).
+
+**Every release: keep the website in step (2026-12-17).** The project page on seth-meyer.github.io,
+`~/Workshop/website-source/projects/shiny-hiv.qmd` (private repo `seth-meyer/website-source`), quotes the release
+twice (the *App version* row and *Cite as*) and describes what the app and the manual do. After deploying the app
+and the manual, update that page in the same sitting: the release number, and any sentence the release changed in
+the manual or the app (settings, defaults, what a result can claim). Then commit it in website-source and publish
+with its `publish.sh` (renders with Quarto and pushes the built site to the public repo). A release is not finished
+until the page matches the live app and manual; check the live page for the new number.
 
 The same settings, if you ever switch to the GitHub integration instead (Publish → Shiny in the web UI):
 
@@ -81,7 +89,7 @@ The same settings, if you ever switch to the GitHub integration instead (Publish
    Re-export it whenever `uv.lock` changes.
 4. Variables: `DATA_MODE=remote`, `DATA_BASE_URL=<public data origin>`, `SHINY_HIV_REPORT_ARCHIVE=off`.
 5. "Automatically publish on push" is on by default: every push to `main` redeploys.
-6. After the first deploy, check: the sidebar footer reads `Shiny-HIV 1.7.0 · data release shiny-hiv v1.0.0`; an STI Index
+6. After the first deploy, check: the sidebar footer reads `Shiny-HIV 1.7.1 · data release shiny-hiv v1.0.0`; an STI Index
    run and its PDF work; the PDF's record lists the data release; two browsers at once work independently.
 7. Resources (content settings): Connect Cloud starts up to 10 worker processes per app by default (20 connections
    each), and every worker loads and memoises its own copy of the data: about 390 MB per worker as measured here.

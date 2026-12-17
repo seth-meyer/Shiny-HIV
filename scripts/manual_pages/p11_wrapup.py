@@ -415,8 +415,9 @@ def _page13(M, F, c, W):
     M.sub("Teaching figure: why the number of designs tested matters",
           "If there were no association at all and each design had a 5% chance of a false alarm, the chance of at least one "
           "design excluding zero would grow quickly with the number of designs tested. The curve assumes the designs are "
-          "independent, which they are not (they share counties and years), so it overstates the problem; the "
-          "point is that the number tested must be reported. Drag the slider.")
+          "independent, which they are not (they share counties and years). For *at least one* false alarm that "
+          "overstates the risk; for *many* false alarms it understates it, because overlapping designs tend to "
+          "exclude zero together. Either way the number tested must be reported. Drag the slider.")
     M.code("# Chance of at least one 'significant' design among n tested when nothing is going on (independent designs)\n"
            "# R: plotly::plot_ly(x = n, y = 1 - 0.95^n, type = 'scatter', mode = 'lines')\n"
            f"p13_nd = {nd}\n"
@@ -437,14 +438,16 @@ def _page13(M, F, c, W):
     M.md(f"**How to read it.** The dotted line starts at the {nd} designs of this run; the slider moves it and its label "
          f"gives the chance for that many designs. With one design the chance is 5%; with {nd} designs, if they were "
          f"independent, it would be {1 - 0.95 ** nd:.0%}. The {F['n_sig']} designs that excluded zero here compare with "
-         f"the {W['expected']:.1f} expected by chance alone "
-         + ("(many more, so the count itself carries information" if F["n_sig"] >= 3 * W["expected"] else
-            "(not many more, so the count alone says little")
-         + f"); the checks grid above asks what each of them is worth. *(Configuration {H}.)*")
+         f"the {W['expected']:.1f} expected by chance alone. That expectation holds however the designs overlap, but the "
+         f"count is not a test: overlapping designs exclude zero together, so without a model of the overlap the "
+         f"most it shows is that {F['n_sig']} by chance has a probability of at most {F['markov']:.0%}. Holm's "
+         f"correction for the {nd} designs, valid under any overlap, leaves {F['holm']}. The checks grid above asks "
+         f"what each of them is worth. *(Configuration {H}.)*")
 
     rules = [("CHK-01", "si.summary_facts: n_sig > 0 and n_designs > 1", "{n_sig} of {n_designs} designs excluded zero; "
-              "at 5% about {expected} would do so by chance alone if there were no association, although the designs "
-              "overlap and are not independent. Report all {n_designs}.", "sti_index.summary_facts; M6, M8"),
+              "at 5% about {expected} would do so by chance alone if there were no association. The designs overlap, "
+              "so the count is not a test; {n_holm} remain after Holm's correction. Report all {n_designs}.",
+              "sti_index.summary_facts; Holm over the designs (manual); M6, M8"),
              ("CHK-02", "si.twfe_facts: n_sig_twfe == 0 and n_sig > 0", "None of the {n_sig} designs whose interval "
               "excluded zero with year effects keeps it with county and year effects; describe them as differences "
               "between counties, not changes within counties.", "sti_index.twfe_facts; D-60"),
@@ -452,8 +455,8 @@ def _page13(M, F, c, W):
               "forecasts, not observations, and add no independent information; state which were forecast.",
               "sti_index.IndexConfig.sti_forecast; D-25, D-45; M5, M8")]
     qa = [("Q-CHK-01", "How many results is it fair to report?", "{n_sig} of {n_designs} designs excluded zero; "
-           "at 5% about {expected} would do so by chance alone if there were no association, although the designs "
-           "overlap and are not independent. Report all {n_designs}.", "CHK-01"),
+           "at 5% about {expected} would do so by chance alone if there were no association. The designs overlap, "
+           "so the count is not a test; {n_holm} remain after Holm's correction. Report all {n_designs}.", "CHK-01"),
           ("Q-CHK-02", "Can I say the association holds over time?", "None of the {n_sig} designs whose interval "
            "excluded zero with year effects keeps it with county and year effects; describe them as differences "
            "between counties, not changes within counties.", "CHK-02"),

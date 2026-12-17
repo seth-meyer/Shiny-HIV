@@ -176,6 +176,18 @@
 - [x] Record: imputation block `sampler` reworded, new hashed key `sampler_version`; Methods M2 (Methods tab, PDF
       appendix, docs/METHODS.md); Rosetta rows; 6 new tests; `scripts/diag_imputation.py` reads the new steps
 
+## v1.7.1 (2026-12-17): manual wording corrected after the methodological audit (D-78; hashes unchanged)
+
+- [x] Chapter 10: bound settings are scenarios, not bounds; a published county's index moves with the setting
+      (A03, A09); what the imputation model assumes (A04)
+- [x] Chapter 3: denominator hierarchy (A10); funnel benchmark allows for suppression, about 4.4 of 46 (A07)
+- [x] Chapters 3, 6, 13: overlapping designs, Markov bound and Holm count (A06); 2008-2023 fit quoted (A05)
+- [x] Chapters 5, 8, Methods M3, Forecasts verdict: CV folds, winner rule, exp(RMSE) - 1 wording, nominal 95%,
+      scored county-years (A15-A17); composition wording (A13)
+- [x] tests/test_audit_semantics.py (7); prompts for A04 (convergence flag) and A20 (inference) in audits/
+- [x] Deployed (app and manual, checked live at 1.7.1); website project page updated to 1.7.1. Standing step
+      added to docs/DEPLOYMENT.md: every release updates website-source in the same sitting
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -486,10 +498,14 @@
   then a build goes through; a docstring and comment edit goes through; a one-number change in
   `stif/imputation.py` plus a uv.lock edit is refused with both named. 4 new tests.
 
-**Next action:** Seth: merge `claude/brave-carson-hvgujm` (D-77); then on the Mac `git pull`, run
-`uv run python scripts/build_manual.py --refresh` once (the cache built at b6c39cc predates D-77 and is refused), and
-deploy the app and the manual (`scripts/deploy_connect_cloud.sh`, `scripts/deploy_manual_connect_cloud.sh`), checking
-that the footer and the manual's header read 1.7.0.
+- 2026-12-17: the 2026-12-14 methodological audit (A01-A22) reviewed with Seth. Phase A review in audits/; twelve
+  items decided and implemented as wording only (D-78, release 1.7.1): A03-A07, A09, A10, A13, A15-A17, with A04's
+  convergence flag and A20's inference questions sent to separate sessions by prompt. Manual rebuilt with
+  `--refresh`: configuration hashes, results, draws and back-test forecasts unchanged. Committed, pushed and deployed
+  (app and manual) at Seth's request; the website landing page still says 1.6.0 (website-source, not this repo).
+
+**Next action:** Decide the ten remaining audit items (A01, A02, A08, A11, A12, A14, A18, A19, A21, A22) with Seth,
+implement them, write the audit response in audits/, and release the second round.
 
 ## Open questions for Seth
 
