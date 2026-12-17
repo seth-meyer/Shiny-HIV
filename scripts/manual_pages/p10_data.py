@@ -1,8 +1,8 @@
 """
 scripts/manual_pages/p10_data.py -- page 10, "Data & suppression" (D-03, D-04, D-44; Methods M2): what an observation
 status is, why a suppressed HIV count is neither zero nor missing at random, what each setting of the left panel's
-Suppressed HIV county-years does to rates and to the STI Index, and how multiple imputation turns the hidden counts
-into wider intervals. The app's own panels (map, shares, profiles, toggle table) and four interactive teaching panes
+Suppressed HIV county-years does to rates and to the STI Index, and how multiple imputation carries the hidden counts
+into the uncertainty of each result. The app's own panels (map, shares, profiles, toggle table) and four interactive teaching panes
 (the 1-to-4 band for one county, the imputation draws, the status shares of every measure, the imputed share of each
 regional index), then a practice cell.
 
@@ -149,7 +149,7 @@ diagnosis year.
 
 | Setting (**Suppressed HIV county-years**) | A suppressed HIV county-year becomes | Effect on HIV rates and the STI Index |
 |---|---|---|
-| *Multiply impute (negative binomial, Rubin's rules)* (**default**, D-44) | {F['M']} sets of plausible counts, 1-4, drawn from a model | The index is computed on each completed dataset and averaged. Regression intervals widen to carry the uncertainty about the hidden counts. |
+| *Multiply impute (negative binomial, Rubin's rules)* (**default**, D-44) | {F['M']} sets of plausible counts, 1-4, drawn from a model | The index is computed on each completed dataset and averaged. Rubin's rules add the disagreement between the datasets to each slope's variance (its lambda); a design with no imputed county-year keeps its published-data interval. |
 | *Exclude suppressed county-years* | nothing: the county-year is dropped | The published-data analysis. Drops the small counties' years with cases, so it understates them (D-44). |
 | *Include at the lower bound (1 case)* | 1 case over the county's population aged 13+ | The lowest rate the hidden count allows. |
 | *Include at the midpoint (2.5 cases)* | 2.5 cases | A single middle guess, not a measurement. |
@@ -197,8 +197,10 @@ published number and differ only in the hidden counts.
 
 The whole analysis is run on each completed dataset, and
 **Rubin's rules** combine the {F['M']} answers: the estimate is their average, and the standard error adds the
-disagreement between the datasets to the usual sampling error. So when the hidden counts matter, the interval widens;
-when they do not, it barely changes. The share of a result's uncertainty that comes from the hidden counts is its
+disagreement between the datasets to the usual sampling error, and lowers the degrees of freedom. So, for a given
+design, the interval is wider when the hidden counts matter and barely changes when they do not. That is a statement
+about one design: it does not mean that a region with more imputed values has wider intervals than another region, or
+than under *Exclude* (in this run the intervals of the designs with the most imputation are not the widest). The share of a result's uncertainty that comes from the hidden counts is its
 **fraction of missing information** (lambda, 0 to 1); in this run the largest is {F['max_lambda']}.
 
 **STI suppression is different (D-04).** In these exports a suppressed STI cell is a whole jurisdiction that did not
@@ -525,8 +527,8 @@ draws_explorer(res, "hiv_diagnoses")''',
           "from the hidden counts (fraction of missing information {lambda:.0%}); read its interval, not its point estimate.",
           "stif/sti_index.py (pool_results); stif/imputation.py (rubin); D-44")],
         [("Q-DATA-10", "Does imputation make up data?", "It does not add information the data lack. It fills the "
-          "gaps with {M} plausible values from a model and then lets the intervals widen by the amount the values "
-          "disagree. Where the hidden counts matter, the interval says so.", "DATA-IMP-01, DATA-IMP-02"),
+          "gaps with {M} plausible values from a model and adds the disagreement between them to each result's "
+          "variance; lambda reports its share. Where the hidden counts matter, lambda is large.", "DATA-IMP-01, DATA-IMP-02"),
          ("Q-DATA-11", "What is lambda in the imputation table?", "The fraction of missing information: the share "
           "of a result's uncertainty that comes from the hidden counts. 0 means they did not matter; near 1 means "
           "they dominate.", "DATA-IMP-02")],
@@ -549,7 +551,7 @@ draws_explorer(res, "hiv_diagnoses")''',
                "conditional on that model.",
         check=[("A bar in the draws figure is half pale and half dark. What does that say?",
                 "The model cannot tell a low count from a high one for that year: the imputations disagree, and "
-                "that disagreement widens the intervals."),
+                "that disagreement enters the slope's variance (a larger lambda)."),
                ("If all draws for a county-year were identical, what would Rubin's rules add?",
                 "Nothing: with no disagreement between the datasets, the interval would equal the one from a single "
                 "dataset.")])
@@ -572,7 +574,8 @@ imputed_explorer(res)''',
         f"For HIV diagnoses, over 2008-2024, {P['reg_hi'][0]} has the largest imputed share, {P['reg_hi'][1]:.0%} of "
         f"its county values ({P['n_R1_imputed']} county-years), and {P['reg_lo'][0]} the smallest, "
         f"{P['reg_lo'][1]:.0%}. In other words {P['reg_hi'][0]}'s regional HIV diagnoses trend leans heavily on "
-        "imputation and should be read with its wider intervals (the regression pages show them), while "
+        "imputation and should be read with its regression results' lambda and degrees of freedom (the regression "
+        "pages show them), while "
         f"{P['reg_lo'][0]}'s hardly does. Each imputed rate lies between the 1-case and 4-case rates, so the hidden "
         "counts' effect on a year's average of rates is bounded; their effect on the index also runs through the "
         "base-year average.",
@@ -586,8 +589,9 @@ imputed_explorer(res)''',
           "{base_year}, because every county index is divided by the region's {base_year} average.",
           "res['region_index']; sti_index.county_index; D-44")],
         [("Q-DATA-12", "Is my region's HIV trend reliable?", "Read the imputed share for the region and the measure: "
-          "a trend that rests mostly on imputed county values is model-based, and its regression intervals are "
-          "wider to show it. A trend with no imputed values in a year rests on published rates for that year, and on "
+          "a trend that rests mostly on imputed county values is model-based; its regressions report lambda, the "
+          "share of a slope's variance that comes from the hidden counts. A high imputed share does not by itself "
+          "mean a wider interval. A trend with no imputed values in a year rests on published rates for that year, and on "
           "imputed values only through the region's base-year average.",
           "DATA-REG-01, DATA-REG-02")],
         "Methods M2. `res['region_index']` carries `n_obs` (county values from published counts) and `n_imputed` "
@@ -605,7 +609,7 @@ imputed_explorer(res)''',
         check=[("The Trends figure shows two regional HIV lines with the same shape. One region has 50% imputed "
                 "values, the other none. Do you trust them equally?", "Not equally. The first rests half on a model; "
                 "the second on published rates, apart from any imputed counties in its base-year average. Read the "
-                "first with its wider regression intervals in mind."),
+                "first with its regression lambda and degrees of freedom in mind."),
                ("Can the imputed share exceed what the 1-4 range allows?", "No: each imputed value is a count of 1 "
                 "to 4 over the county's population, so its influence on the average is bounded.")])
 

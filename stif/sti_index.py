@@ -915,6 +915,40 @@ def table2_num(res: dict, which: str = "results") -> NumTable | None:
     return NumTable(pd.DataFrame(rows), cols)
 
 
+def table2_df_num(res: dict, which: str = "results") -> NumTable | None:
+    """Beside Table 2: each design's CR2 Satterthwaite degrees of freedom and, under multiple imputation, its fraction
+    of missing information lambda (audit A20, D-80). Both are already in the results; nothing is recomputed. None when
+    no design has a df (the wild bootstrap reports none).
+    # R: tidyr::pivot_wider(res, id_cols = c(hiv, region), names_from = sti, values_from = c(df, mi_lambda))"""
+    cfg = res["cfg"]
+    tab = res.get(which)
+    if tab is None or tab.empty or "df" not in tab or not tab["df"].notna().any():
+        return None
+    m = tab[tab["sample"] == res["main_sample"]]
+    if m.empty or not m["df"].notna().any():
+        return None
+    lam = "mi_lambda" in m and m["mi_lambda"].notna().any()
+    rows = []
+    for hiv in HIV_MEASURES:
+        for r in cfg.regions:
+            s = m[(m["hiv"] == hiv) & (m["region"] == r)]
+            row = {"HIV measure": LABEL[hiv],
+                   "Region (counties)": f"{cfg.region_label(r)} ({s['counties'].max() if len(s) else len(cfg.regions[r])})"}
+            for sti in STIS:
+                q = s[s["sti"] == sti]
+                row[f"{LABEL[sti]} df"] = float(q["df"].iat[0]) if len(q) else np.nan
+                if lam:
+                    row[f"{LABEL[sti]} lambda"] = float(q["mi_lambda"].iat[0]) if len(q) else np.nan
+            rows.append(row)
+    cols = [("HIV measure", "text", "HIV measure"), ("Region (counties)", "text", "Region (counties)")]
+    for sti in STIS:
+        L = LABEL[sti]
+        cols.append((f"{L} df", "fixed", f"{L} df", 1))
+        if lam:
+            cols.append((f"{L} λ", "fixed", f"{L} lambda", 2))
+    return NumTable(pd.DataFrame(rows), cols)
+
+
 def table2(res: dict, which: str = "results") -> pd.DataFrame:
     t = table2_num(res, which)
     return pd.DataFrame() if t is None else t.display()

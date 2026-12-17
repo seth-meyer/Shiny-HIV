@@ -1214,3 +1214,39 @@ A04, A05, A06 (b), A07 (b), A09, A10, A13, A15, A16, A17; A20 to a separate revi
 - Response to the audit, every item: audits/Shiny HIV Manual Audit 12-14-26 - Response 12-17-26.md. Still open: A04's
   convergence flag and A20's inference review (separate sessions, prompts in audits/), and the deferred enhancements
   listed there.
+
+**D-80 (2026-12-17) Inference claims match what the run reports: no promise of wider intervals or of 95% coverage;
+degrees of freedom and the imputed share are shown beside every interval; the manual records the audit. Release 1.7.3
+(Seth: "I approve your suggestions", on the A20 review; and "prepare a section in the manual to track audit findings
+and decisions").**
+- Why: audit finding A20, reviewed in Phase A (subagent trace, every number rerun here). In the California run the
+  imputed share does not predict a wider interval (rank correlation of half-width with lambda -0.50), and the
+  two-way interval is wider in only 8 of 24 designs, so D-79's "the two-way interval is wider" was wrong and is
+  withdrawn. R2's df of 1.47 for HIV diagnoses on gonorrhea comes from one county: San Francisco holds 71% of the
+  region's within-year variation in the gonorrhea index (df 8.0 without it), not from a lack of counties (18).
+- Wording (chapters 3, 6, 10, 13, the front page, the glossary, IDX-TWFE-01/02, Q-IDX-11/63/65, CHK-02, the PDF
+  bullet): Rubin's rules add the between-imputation variance to a design's variance (its lambda); that is a statement
+  about one design, not a comparison across regions or with *Exclude*. CR2 corrects the bias of the cluster-robust
+  variance and reports its Satterthwaite df; it does not guarantee 95% coverage. The two-way interval can be wider or
+  narrower; compare both. Methods M2: the omitted Barnard-Rubin factor would cut df of 2-10 by 15 to 40 percent (it
+  said a third to a half). Methods M6: what CR2 does and does not promise, with the simulation's result.
+- Display: `sti_index.table2_df_num`, "Degrees of freedom and imputed share", beside Table 2 in the app
+  (`index_tab.table2_df`), the PDF and Report Assets (through the Builder, with `num=`, D-37). Nothing recomputed:
+  `df` and `mi_lambda` were already in the results. None under the wild bootstrap (no df). The reproduction
+  templates are unchanged: no analysis changed (rule 8), and their results CSVs already carry df.
+- Rule IDX-REG-12 (manual): df < 4 says the interval rests on little information and names the county that holds
+  most of the region's within-year variation in the STI index when its share is at least 40% (`fig_wrapup.
+  dominant_county`). Threshold from Pustejovsky and Tipton (2018), who find the test near nominal or conservative
+  from about 4-5 df.
+- Coverage (approved by Seth): `scripts/audit_cr2_coverage.py`, a design-based Monte Carlo on the 24 California
+  designs (their real STI index, counties and years; HIV side simulated; 4,000 replicates; three error structures;
+  year and two-way specifications). Its CR2 equals `inference.cr2_inference` on every design before any replicate.
+  Coverage 93.5% to 99.9% (median 96.1%), conservative below df 4 (median 97.7%); lowest R2 prevalence on syphilis,
+  df 2.1, unequal county variances. Limits: complete-data intervals only (not the imputation pooling), unweighted,
+  normal errors. Seed 20261217; the manual computes it at build time from the cached run.
+- Not changed (Seth: no): the Barnard-Rubin small-sample factor stays omitted, as documented in M2.
+- Manual page 17, *Audit findings and decisions* (`scripts/manual_pages/p95_audit.py`): one line per finding with the
+  decision, the chapter, the record and the sources the audit cited; a note to contact Seth through
+  seth-meyer.github.io or a GitHub issue (no e-mail address on the public page).
+- Checked: configuration hashes, results, two-way results, indexes, robustness, imputation draws and back-test
+  forecasts identical after `--refresh`. Tests: 3 new in tests/test_audit_semantics.py.

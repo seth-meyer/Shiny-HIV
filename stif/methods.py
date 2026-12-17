@@ -86,8 +86,8 @@ def sections() -> dict[str, dict]:
         ("p", "$\\bar U$ is the mean CR2 variance, *B* the variance of the slopes across imputations and "
               "$\\nu_{com}$ the CR2 Satterthwaite df, which are the same in every imputation. These are Barnard and "
               "Rubin's degrees of freedom without their small-sample factor $(\\nu_{com}+1)/(\\nu_{com}+3)$, "
-              "which was derived for residual df and would cut Satterthwaite df of 2-10 by a third to a half even "
-              "where nothing is imputed; without it a design with no imputed county-year keeps its published-data "
+              "which was derived for residual df and would cut Satterthwaite df of 2-10 by 15 to 40 percent (the factor "
+              "is 0.60 at 2 and 0.85 at 10) even where nothing is imputed; without it a design with no imputed county-year keeps its published-data "
               "interval exactly. Indexes, regional means, R² and robustness slopes are averaged over imputations "
               "(exact for the indexes and the slopes, which are linear in the counts given the STI side). The "
               "imputation acts mainly in small counties, where counts are suppressed; there it removes the bias of "
@@ -227,7 +227,14 @@ def sections() -> dict[str, dict]:
               "counties and year effects one county's demeaned data mirror the other's, so $X_1^{\\prime}e_1=X_2^{\\prime}e_2$, "
               "while the normal equations give $X_1^{\\prime}e_1+X_2^{\\prime}e_2=0$; both are zero and "
               "$\\hat V\\equiv 0$; "
-              "CR2 and the wild bootstrap are left blank there (D-31)."),
+              "CR2 and the wild bootstrap are left blank there (D-31). CR2 removes the small-sample bias of the "
+              "cluster-robust variance under a working model of independent, equal-variance errors; the t test is an "
+              "approximation whose accuracy falls with $\\nu$, which is reported with each interval. $\\nu$ is small "
+              "when there are few counties or when one county holds most of the within-year variation of $x$ "
+              "(its leverage dominates *Q*). Pustejovsky and Tipton (2018) find the test close to nominal or "
+              "conservative from about 4-5 df but simulate no fewer than 15 clusters; a design-based simulation on "
+              "the California designs (scripts/audit_cr2_coverage.py, D-80) found coverage of 93-100% including "
+              "designs with $\\nu<4$, for complete data and unweighted runs."),
         ("h", "Wild cluster restricted bootstrap-t (Webb weights)"),
         ("eq", r"$y^{*}=\hat{\alpha}_t+\beta_0x+v_{g}\,\hat{u}^{r},\qquad v_g\in\{\pm\sqrt{3/2},\ \pm1,\ \pm\sqrt{1/2}\}"
                r"\ \mathrm{each\ w.p.}\ 1/6$"),

@@ -566,7 +566,7 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
                       f"the slope shrinks in {facts['fe_n_shrink']} of {facts['fe_n']} regressions (median ratio "
                       f"{facts['fe_median_ratio']:.2f}) and {facts['fe_n_negative']} turn negative. That is consistent "
                       "with differences between counties; it does not establish that there is no association within "
-                      "counties, which is estimated less precisely.")
+                      "counties (compare the two-way intervals below).")
         ff = si.twfe_facts(res)
         if ff:
             bl.append(f"**Two-way fixed effects (county and year):** the 95% interval excludes zero in {ff['n_sig']} of "
@@ -816,6 +816,14 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
                                           "Single-county regions get OLS without year fixed effects and no interval."]
                      + ([miss_all] if miss_all else []),
                      font_size=6.6, num=t2)
+        t2df = si.table2_df_num(res)
+        if t2df is not None:
+            b.table(t2df.display(), "Degrees of freedom and imputed share of each interval in the table above",
+                    notes=["CR2 Satterthwaite degrees of freedom; below about 4 the interval rests on little "
+                           "information, often one dominant county (Methods M6).",
+                           "λ: the share of the slope's variance that comes from the imputed counts (multiple "
+                           "imputation only)."],
+                    font_size=6.6, num=t2df)
         rb = []
         for hiv in ("hiv_diagnoses", "hiv_prevalence"):
             q = mm[(mm["hiv"] == hiv) & (mm["counties"] > 1) & mm["r2_partial"].notna()]

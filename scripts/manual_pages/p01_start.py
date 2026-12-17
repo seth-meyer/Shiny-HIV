@@ -514,8 +514,11 @@ pd.DataFrame([
   only the region's average is.
 - **CR2 inference.** A region has between {min(len(v) for v in c['run']['cfg'].regions.values())} and
   {max(len(v) for v in c['run']['cfg'].regions.values())} counties. Ordinary standard errors are too optimistic with so
-  few groups; CR2 (cluster-robust, with Satterthwaite degrees of freedom) corrects for that, so the intervals are
-  wider and more honest (D-55).
+  few groups; CR2 (cluster-robust, with Satterthwaite degrees of freedom) corrects that bias and uses a t
+  distribution whose degrees of freedom say how much information a design has: here {F['df_min']:.1f} to
+  {F['df_max']:.1f}, and below 4 in {F['n_df_lo']} of {F['n_designs']} designs (D-55). It does not guarantee 95%
+  coverage. A simulation on this run's own designs (appendix, *Audit findings*, A20) found {F['cov_min']:.1%} to
+  {F['cov_max']:.1%}.
 - **Multiple imputation.** The alternative, *Exclude suppressed county-years*, drops the counties' 1-to-4-case years
   and keeps their zeros. Imputation keeps them with their uncertainty ({F['M']} filled-in versions, pooled by Rubin's
   rules; {F['n_imputed']} county-years were filled in). It carries the uncertainty about those counts into the intervals.

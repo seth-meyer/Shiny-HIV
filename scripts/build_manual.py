@@ -12,7 +12,7 @@ for 2010, Mono County in R4). Each panel shows what you get (drawn by the app's 
 functions, stif/figures.py, stif/sti_index.py, ..., so a map in the manual is the map the app draws) and what it
 means, then what it can and cannot tell you, the clicks in the app, a model sentence for a paper, and self-checks;
 teaching figures (dropdowns, sliders) and "Try it" cells let the reader practise. The pages are modules in
-scripts/manual_pages/ (p00_front ... p90_reference), written with the API in scripts/manual_pages/common.py (D-70).
+scripts/manual_pages/ (p00_front ... p95_audit), written with the API in scripts/manual_pages/common.py (D-70).
 
 Step 1 runs the slow parts once, exactly as the app's buttons do (stif/pipeline.py), and caches them in
 docs/manual_cache/ (git-ignored, like the notebook for now): the STI Index run, Index OLS and pooled OLS on that run, a
@@ -286,6 +286,19 @@ def facts(c: dict) -> dict:
             break
         holm += 1
     F["holm"], F["markov"] = holm, (0.05 * F["n_designs"] / F["n_sig"]) if F["n_sig"] else float("nan")
+    # CR2 degrees of freedom, two-way interval widths and simulated coverage (audit A20, D-80)
+    ok = m[m["counties"] > 1]
+    F["df_min"], F["df_max"], F["n_df_lo"] = float(ok["df"].min()), float(ok["df"].max()), int((ok["df"] < 4).sum())
+    tw_ = res["results_twfe"]
+    tw_ = tw_[tw_["sample"] == res["main_sample"]].merge(ok, on=["region", "hiv", "sti"], suffixes=("_tw", ""))
+    F["tw_wider"] = int(((tw_["ci_u_tw"] - tw_["ci_l_tw"]) > (tw_["ci_u"] - tw_["ci_l"])).sum())
+    F["tw_cmp"] = len(tw_)
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import audit_cr2_coverage
+    cov = audit_cr2_coverage.main(c, write=False)
+    F["cov_min"], F["cov_med"], F["cov_n"] = float(cov["coverage"].min()), float(cov["coverage"].median()), len(cov)
+    F["cov_max"] = float(cov["coverage"].max())
+    F["cov_lo_df_med"] = float(cov.loc[cov["df"] < 4, "coverage"].median())
     sig = (m["ci_l"] > 0) | (m["ci_u"] < 0)
     ex = m[sig].sort_values("p").iloc[0]
     F["ex_sig"] = f"{design(ex)}: slope {ex.slope:.2f}, 95% interval {iv(ex)}"
@@ -579,7 +592,7 @@ for what, key in [("STI Index run", "rec"), ("Index OLS", "ols_rec"), ("Pooled O
 # The manual: pages in reading order, one module each in scripts/manual_pages/ (D-70)
 # =====================================================================================================================
 PAGES = ["p00_front", "p01_start", "p05_index_basics", "p06_index_association", "p07_index_models", "p08_forecasts",
-         "p09_population", "p10_data", "p11_wrapup", "p90_reference"]
+         "p09_population", "p10_data", "p11_wrapup", "p90_reference", "p95_audit"]
 
 
 def build(c: dict, pages: list[str] | None = None) -> Manual:

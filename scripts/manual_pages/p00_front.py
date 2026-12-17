@@ -111,8 +111,8 @@ the base year is stated.
 
 - **Base year: {F['base']}.** An index of 1 means "equal to the region's average in {F['base']}". The app's own default
   is 2019.
-- **Inference: CR2** (cluster-robust standard errors with Satterthwaite degrees of freedom), suitable for the few
-  counties in a region.
+- **Inference: CR2** (cluster-robust standard errors with Satterthwaite degrees of freedom), designed for the few
+  counties in a region; each interval's degrees of freedom are reported, and some are below 4.
 - **Suppressed HIV counts: multiple imputation** ({F['M']} imputations; {F['n_imputed']} suppressed county-years filled
   in).
 - **Weighting: unweighted**: every county counts equally within its region.

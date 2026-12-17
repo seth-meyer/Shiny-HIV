@@ -353,7 +353,9 @@ def _page13(M, F, c, W):
            f"*\"The clearest was ...\"*: the best result is named as the best of {nd}, with its interval.",
            "*\"consistent with lasting differences between counties; the data do not establish ...\"*: the "
            "year-effects result compares counties; the two-way result is the one that speaks to change within "
-           "counties, and its wider intervals are why the sentence says *do not establish*, not *there is none*.",
+           "counties. A two-way interval that includes zero is why the sentence says *do not establish*, not *there is "
+           f"none* (here the two-way interval is wider in {F['tw_wider']} of {F['tw_cmp']} designs and narrower in the "
+           "rest).",
            "The leave-one-county-out sentence: tells the reader whether a few counties (large ones such as Los Angeles) "
            "carry the result.",
            "*\"predictive check ... median skill\"*: a modest number, reported as such, with the count of designs where it "
@@ -457,8 +459,8 @@ def _page13(M, F, c, W):
               "sti_index.summary_facts; Holm over the designs (manual); M6, M8"),
              ("CHK-02", "si.twfe_facts: n_sig_twfe == 0 and n_sig > 0", "None of the {n_sig} designs whose interval "
               "excluded zero with year effects keeps it with county and year effects. Describe them as consistent with "
-              "differences between counties; the data do not establish an association within counties (the two-way "
-              "intervals are wider). Report both slopes.", "sti_index.twfe_facts; D-60"),
+              "differences between counties; the data do not establish an association within counties. Report both "
+              "slopes and both intervals.", "sti_index.twfe_facts; D-60"),
              ("CHK-03", "cfg.sti_forecast in {ml, ols} and 2024 STI values included", "2024 STI values are model "
               "forecasts, not observations, and add no independent information; state which were forecast.",
               "sti_index.IndexConfig.sti_forecast; D-25, D-45; M5, M8")]
@@ -467,8 +469,8 @@ def _page13(M, F, c, W):
            "so the count is not a test; {n_holm} remain after Holm's correction. Report all {n_designs}.", "CHK-01"),
           ("Q-CHK-02", "Can I say the association holds over time?", "None of the {n_sig} designs whose interval "
            "excluded zero with year effects keeps it with county and year effects. Describe them as consistent with "
-           "differences between counties; the data do not establish an association within counties (the two-way "
-           "intervals are wider). Report both slopes.", "CHK-02"),
+           "differences between counties; the data do not establish an association within counties. Report both "
+           "slopes and both intervals.", "CHK-02"),
           ("Q-CHK-03", "Can I use the 2024 STI values as data?", "2024 STI values are model forecasts, not "
            "observations, and add no independent information; state which were forecast.", "CHK-03")]
     _add(M, rules, qa)

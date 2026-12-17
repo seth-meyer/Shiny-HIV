@@ -193,7 +193,7 @@ def panel_ui():
                 ui.panel_conditional("input.reg_view === 'slopes'", output_plotly("coefs")),
                 ui.panel_conditional("input.reg_view === 'scatter'", output_plotly("scatter"),
                                      ui.output_ui("scatter_note"), pooled_ols_block()),
-                ui.output_data_frame("table2"), ui.output_ui("method_note"), ui.output_ui("table_twfe"),
+                ui.output_data_frame("table2"), ui.output_ui("table2_df"), ui.output_ui("method_note"), ui.output_ui("table_twfe"),
                 ui.output_ui("robust")),
             index_ols_panel(),
             ui.nav_panel("Levels & map", ui.output_ui("status3"), ui.output_ui("table3"),
@@ -939,6 +939,19 @@ def panel_server(input, output, session, ctx):
         r = result()
         t = si.table2(r["res"])
         return render.DataGrid(t, width="100%")
+
+    @render.ui
+    def table2_df():
+        # audit A20 (D-80): degrees of freedom and imputed share beside every interval
+        res = result()["res"]
+        nt = si.table2_df_num(res)
+        if nt is None:
+            return None
+        return TagList(ui.h6("Degrees of freedom and imputed share", class_="mt-3"),
+                       ui.div(html_table(nt.display()), class_="stif-scroll"),
+                       caption("CR2 Satterthwaite degrees of freedom of each interval above; below about 4 the "
+                               "interval rests on little information, often one dominant county. λ: the share of the "
+                               "slope's variance that comes from the imputed counts (multiple imputation only)."))
 
     @render.ui
     def method_note():
