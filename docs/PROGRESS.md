@@ -212,6 +212,15 @@
 - [x] Minnesota's default run no longer crashes; verified over all states and 480 random region assignments
 - [x] Methods M2, manual chapter 10 and page 17 updated
 
+## v1.7.5 (2026-12-17): the auditor's residual notes R01–R06 (D-83)
+
+- [x] Methods M2: settings are scenarios, not bounds (R01); pooling order and non-linearity (R02); no congeniality
+      claim (R03)
+- [x] Dependence of the design count stated without an ordering; Markov and Holm kept (R04)
+- [x] λ labelled the between-imputation variance share, defined beside the table (R05)
+- [x] README reproduction claims match A22 (R06); website line likewise
+- [x] Test: pooled indexes are the mean of the completed-panel indexes
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -545,6 +554,8 @@
   and page 17) and the website. PR 9 (this deferral) merged. All 22 audit findings are settled;
   the audit's files stay in audits/. Scratch harnesses for the A04 sweep were in the session scratchpad and are not
   kept; the counts are in D-82 and the A04 mechanism note.
+- 2026-12-17 (later): the auditor's residual notes R01–R06 on the summary all held; fixed as wording in 1.7.5
+  (D-83, Seth: "Fix and release"). No number or hash changes.
 - Deferred (Seth, 2026-12-17: not needed now; each is a separate piece of work, none depends on another): the
   audit's suggested enhancements: the simulated funnel (A07), a calibrated rejection-count test (A06), a
   county-membership field (A13; would change records, so a hash decision), a smearing correction (A16; would change

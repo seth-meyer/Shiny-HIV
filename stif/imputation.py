@@ -12,8 +12,8 @@ Imputation model, one per region R and HIV measure h, fitted to all of the regio
         a_i   county effect: each county's own level
         d_t   year effect: the analysis model's year effects
         w^s   the region's chlamydia, gonorrhea and P&S syphilis indexes: the analysis model's regressors, so the
-              imputation model contains every variable of every regression that uses these counts (congenial,
-              Meng 1994)
+              imputation model keeps every variable of the regressions that use these counts (not a claim of
+              congeniality in Meng's 1994 sense: Xie and Meng 2017)
     Published counts are observed; a suppressed count is known only to lie in {1, 2, 3, 4}. Suppression depends on the
     count only through that interval, so the data are coarsened at random and the rule is ignorable once the model
     conditions on the interval (Heitjan and Rubin 1991). Treated as plain missing data instead, it would be missing

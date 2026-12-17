@@ -942,16 +942,17 @@ def panel_server(input, output, session, ctx):
 
     @render.ui
     def table2_df():
-        # audit A20 (D-80): degrees of freedom and imputed share beside every interval
+        # audit A20 (D-80, D-83): degrees of freedom and between-imputation variance share beside every interval
         res = result()["res"]
         nt = si.table2_df_num(res)
         if nt is None:
             return None
-        return TagList(ui.h6("Degrees of freedom and imputed share", class_="mt-3"),
+        return TagList(ui.h6("Degrees of freedom and between-imputation variance share (λ)", class_="mt-3"),
                        ui.div(html_table(nt.display()), class_="stif-scroll"),
                        caption("CR2 Satterthwaite degrees of freedom of each interval above; below about 4 the "
-                               "interval rests on little information, often one dominant county. λ: the share of the "
-                               "slope's variance that comes from the imputed counts (multiple imputation only)."))
+                               "interval rests on little information, often one dominant county. λ = (1 + 1/M)B / T: the between-imputation share of the slope's total variance (multiple "
+                               "imputation only). It is not the share of county-years imputed: many imputed county-years "
+                               "give a small λ when the imputations agree on the slope."))
 
     @render.ui
     def method_note():

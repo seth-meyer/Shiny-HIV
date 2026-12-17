@@ -251,9 +251,9 @@ def compute_mi(cfg: IndexConfig) -> dict | None:
     whole published-data pipeline (index, base, regressions, CR2, robustness, cross-sections) on each completed
     panel. Pooling: slopes, standard errors, intervals and p-values by Rubin's rules with Barnard-Rubin df (the
     complete-data df are CR2's Satterthwaite df, the same in every imputation because the design does not change);
-    R², robustness slopes, cross-sections and the county and regional indexes are averaged over imputations, which is
-    exact for anything linear in the counts (the indexes, the regional means and, given the fixed STI side, the
-    slopes). The wild bootstrap and the placebo test have no standard multiple-imputation pooling, so inference here
+    R², robustness slopes, cross-sections and the county and regional indexes are computed on each completed panel
+    and then averaged over imputations. That order matters: an index is divided by an imputed base-year average, so it
+    is not linear in the counts, and a slope is linear in its completed, normalised outcome, not in the counts. The wild bootstrap and the placebo test have no standard multiple-imputation pooling, so inference here
     is CR2 pooled by Rubin's rules; they remain available in exclude mode. Returns None when nothing is suppressed.
     """
     rates0 = index_rates(cfg, "exclude")
@@ -324,7 +324,7 @@ def compute_mi(cfg: IndexConfig) -> dict | None:
 
 def pool_results(F: pd.DataFrame, M: int) -> pd.DataFrame:
     """Rubin's rules per design: slope, CR2 standard error, Barnard-Rubin df, interval and p; R² averaged; lambda
-    (the share of the slope's variance due to the missing counts) and the Monte Carlo SE of the pooled slope."""
+    (the between-imputation share of the slope's total variance, not the share of counts imputed) and the Monte Carlo SE of the pooled slope."""
     rows = []
     for k, g in F.groupby(["sample", "hiv", "sti", "region"], sort=False):
         r = imp.rubin(g["slope"], g["se"] ** 2, g["df"].iat[0])
@@ -416,7 +416,7 @@ def mi_adjustments(res: dict) -> list[str]:
 def mi_table_num(res: dict) -> NumTable | None:
     """The imputation model behind each region x HIV measure: suppressed county-years imputed, the mean imputed
     count, the dispersion, the STI coefficients (log-rate change per index unit; median and 95% of draws) and the
-    largest share of a slope's variance that comes from the imputation (lambda, over the three STIs)."""
+    largest between-imputation share of a slope's total variance (lambda, over the three STIs)."""
     mi = res.get("mi") or {}
     dg = mi.get("diagnostics")
     if dg is None or dg.empty or "mean_imputed" not in dg:

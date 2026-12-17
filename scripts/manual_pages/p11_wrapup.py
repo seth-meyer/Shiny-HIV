@@ -424,9 +424,9 @@ def _page13(M, F, c, W):
     M.sub("Teaching figure: why the number of designs tested matters",
           "If there were no association at all and each design had a 5% chance of a false alarm, the chance of at least one "
           "design excluding zero would grow quickly with the number of designs tested. The curve assumes the designs are "
-          "independent, which they are not (they share counties and years). For *at least one* false alarm that "
-          "overstates the risk; for *many* false alarms it understates it, because overlapping designs tend to "
-          "exclude zero together. Either way the number tested must be reported. Drag the slider.")
+          "independent, which they are not (they share counties and years). How many false alarms overlapping "
+          "designs give depends on how they depend on each other, so the curve is a reference, not the risk "
+          "here. Either way the number tested must be reported. Drag the slider.")
     M.code("# Chance of at least one 'significant' design among n tested when nothing is going on (independent designs)\n"
            "# R: plotly::plot_ly(x = n, y = 1 - 0.95^n, type = 'scatter', mode = 'lines')\n"
            f"p13_nd = {nd}\n"
@@ -448,7 +448,8 @@ def _page13(M, F, c, W):
          f"gives the chance for that many designs. With one design the chance is 5%; with {nd} designs, if they were "
          f"independent, it would be {1 - 0.95 ** nd:.0%}. The {F['n_sig']} designs that excluded zero here compare with "
          f"the {W['expected']:.1f} expected by chance alone. That expectation holds however the designs overlap, but the "
-         f"count is not a test: overlapping designs exclude zero together, so without a model of the overlap the "
+         f"count is not a test: how many exclude zero by chance depends on how the designs depend on each other, so "
+         f"without a model of that dependence the "
          f"most it shows is that {F['n_sig']} by chance has a probability of at most {F['markov']:.0%}. Holm's "
          f"correction for the {nd} designs, valid under any overlap, leaves {F['holm']}. The checks grid above asks "
          f"what each of them is worth. *(Configuration {H}.)*")

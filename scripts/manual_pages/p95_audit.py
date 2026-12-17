@@ -1,7 +1,7 @@
 """
 scripts/manual_pages/p95_audit.py -- page 17: the independent methodological audit of this manual (2026-12-14), its
 22 findings, what was decided about each and where the change is. Brief by design: the full review, with every code
-trace and recomputation, is in the repository's audits/ folder; the decisions are D-78 to D-82 in docs/DECISIONS.md.
+trace and recomputation, is in the repository's audits/ folder; the decisions are D-78 to D-83 in docs/DECISIONS.md.
 Each finding keeps the sources the audit cited for it.
 
 # R: knitr::kable(audit_register)
@@ -38,6 +38,9 @@ SST = ("Santos Silva & Tenreyro (2010), *Econ. Lett.* 107, "
 CGZ = ("Correia, Guimarães & Zylkin (2026), *Econometric Rev.* 45, "
        "[doi:10.1080/07474938.2026.2673989](https://doi.org/10.1080/07474938.2026.2673989)")
 MARSCH = "Marschner (2011), *R Journal* 3, [doi:10.32614/RJ-2011-012](https://doi.org/10.32614/RJ-2011-012)"
+XM = ("Xie & Meng (2017), *Stat. Sinica* 27, "
+      "[doi:10.5705/ss.2014.067](https://doi.org/10.5705/ss.2014.067)")
+BR = "Barnard & Rubin (1999), *Biometrika* 86, [doi:10.1093/biomet/86.4.948](https://doi.org/10.1093/biomet/86.4.948)"
 NIST = "NIST (2015), FIPS 180-4, [Secure Hash Standard](https://www.nist.gov/publications/secure-hash-standard)"
 
 # (id, finding, decision, where in this manual, record, sources)
@@ -94,6 +97,25 @@ REGISTER = [
      "Website names what the R and Python scripts reproduce.", "12; website", "D-79", [NASEM, NIST]),
 ]
 
+# The auditor's residual notes on the summary of 2026-12-17 (audits/... Residual notes 12-17-26.md): D-83, 1.7.5.
+# (id, note, fix, where, sources)
+RESIDUAL = [
+    ("R01", "Methods M2 still said the 1 / 2.5 / 4 settings bracket the results (A03).",
+     "Scenarios: they bracket a rate or a mean of rates, not a slope or an index.", "Methods M2; PDF", [LOVELL]),
+    ("R02", "Indexes are not linear in the counts: each is divided by an imputed base-year average.",
+     "M2 says each completed panel is analysed first, then averaged; a test confirms it.", "Methods M2", [RUBIN]),
+    ("R03", "Sharing variables does not make the imputation model congenial with every analysis.",
+     "The congeniality claim is withdrawn; M2 says only that the model keeps the analyses' variables.",
+     "Methods M2", [MENG, XM]),
+    ("R04", "Overlap alone does not make many false alarms more likely, or one less likely (A06).",
+     "The count's distribution depends on how the designs depend on each other; Markov and Holm kept.",
+     "1, 6, 13", [HOLM]),
+    ("R05", "Lambda is the between-imputation share of the variance, not the share imputed (A20).",
+     "Relabelled and defined beside the table.", "7, 10; app; PDF", [BR]),
+    ("R06", "The README's reproduction claims went beyond the A22 decision.",
+     "README and website: a hash identifies a record; what each script reproduces.", "README; website", [NASEM]),
+]
+
 
 def build(M, F, c):
     cov = f"{F['cov_min']:.1%} to {F['cov_max']:.1%} across {F['cov_n']} cases"
@@ -103,8 +125,10 @@ An independent methodological audit of this manual (2026-12-14) raised 22 findin
 against the code or recomputed before a decision, and every decision was made by the project's author. Releases 1.7.1
 to 1.7.3 changed only what the manual and the app *say*. Release 1.7.4 (A04) changes how an imputation model is fitted,
 but only for models that had failed to converge or could not be fitted; no other estimator, default, sample or
-published number changed, and the configuration hashes of the California examples are the same throughout. The full review, with the
-code traces and recomputations behind each line, is in the repository's `audits/` folder; the decisions are D-78 to D-82
+published number changed, and the configuration hashes of the California examples are the same throughout.
+Release 1.7.5 corrects the wording behind six residual notes the auditor sent on the summary of these decisions
+(R01 to R06, below). The full review, with the
+code traces and recomputations behind each line, is in the repository's `audits/` folder; the decisions are D-78 to D-83
 in `docs/DECISIONS.md`. The sources are the ones the audit cited for each finding, and for A04 also the three behind
 its fix.
 
@@ -118,3 +142,8 @@ its fix.
         d = d.format(cov=cov)
         rows.append(f"| {i} | {f} | {d} | {where} | {rec} | {'; '.join(src)} |")
     M.md(head + "\n".join(rows))
+    M.md("**Residual notes (release 1.7.5, D-83).** After reading a summary of the decisions above, the auditor "
+         "sent six further notes. All six held when checked, and all are about wording; no number changed.")
+    rhead = "| | Note | Fix | Chapter | Sources |\n|---|---|---|---|---|\n"
+    M.md(rhead + "\n".join(f"| {i} | {n} | {fx} | {where} | {'; '.join(src)} |"
+                            for i, n, fx, where, src in RESIDUAL))

@@ -229,6 +229,13 @@ Each row: what the Python in this project does, and the R you would write for th
 | The county that dominates a design | `fig_wrapup.dominant_county(res, region, hiv, sti)` | `d |> group_by(year) |> mutate(xd = x - mean(x)) |> group_by(county) |> summarise(s = sum(xd^2)) |> mutate(share = s / sum(s))` |
 | CR2 coverage by simulation | `scripts/audit_cr2_coverage.py` (design fixed, one matrix product per replicate) | `replicate(R, clubSandwich::coef_test(lm(y_sim ~ x + factor(year)), vcov = "CR2", test = "Satterthwaite"))` |
 
+## v1.7.5 (2026-12-17): residual audit notes (D-83)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Pool indexes: analysis first, then average | `compute_mi`: `county_index` per completed panel, `np.nanmean` over the stack | `purrr::map_dfr(1:M, ~ county_index(complete(rates, draws, .x))) \|> dplyr::summarise(w = mean(w), .by = c(fips, disease, year))` |
+| Between-imputation variance share | `rubin()`: `lam = (1 + 1/M) * B / T` | `mice::pool(fit)$pooled$lambda` |
+
 ## v1.7.4 (2026-12-17): imputation model checks and fix (D-81, D-82)
 
 | Step | Python (this project) | R |

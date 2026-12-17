@@ -782,7 +782,7 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
             b.p(f"Suppressed HIV counts are multiply imputed ({res['mi']['M']} imputations), so inference is CR2 with "
                 "Satterthwaite degrees of freedom on each completed panel, pooled by Rubin's rules: the pooled slope is "
                 "the mean over imputations, its variance adds the between-imputation variance to the mean CR2 variance, "
-                "and the degrees of freedom fall with the share of the variance that comes from the imputation "
+                "and the degrees of freedom fall with λ, the between-imputation share of that variance "
                 "(Barnard-Rubin). A design with nothing imputed keeps its published-data interval exactly. The wild "
                 "bootstrap and the placebo test have no standard pooling rule for multiple imputation and are used in "
                 "exclude mode.")
@@ -821,11 +821,12 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
                      font_size=6.6, num=t2)
         t2df = si.table2_df_num(res)
         if t2df is not None:
-            b.table(t2df.display(), "Degrees of freedom and imputed share of each interval in the table above",
+            b.table(t2df.display(), "Degrees of freedom and between-imputation variance share (λ) of each interval in the table above",
                     notes=["CR2 Satterthwaite degrees of freedom; below about 4 the interval rests on little "
                            "information, often one dominant county (Methods M6).",
-                           "λ: the share of the slope's variance that comes from the imputed counts (multiple "
-                           "imputation only)."],
+                           "λ = (1 + 1/M)B / T: the between-imputation share of the slope's total variance (multiple "
+                           "imputation only). It is not the share of county-years imputed: many imputed county-years "
+                           "give a small λ when the imputations agree on the slope."],
                     font_size=6.6, num=t2df)
         rb = []
         for hiv in ("hiv_diagnoses", "hiv_prevalence"):
@@ -1016,8 +1017,9 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
           b.p(f"Mode used: **{SUPPRESSION_MODES[cfg.mode]}**." + (
             " Suppressed rates are excluded, not treated as zero, so estimates lean on counties with enough cases to "
             "report." if cfg.mode == "exclude" else
-            f" {nbound} suppressed HIV county-years enter at the bound; rerun with the other bounds to bracket the "
-            "results (the true counts lie between 1 and 4)."))
+            f" {nbound} suppressed HIV county-years enter at the bound; rerun with the other bounds for the "
+            "other scenarios (the true counts lie between 1 and 4). They bracket a rate or a mean of rates, not a "
+            "slope or an index (audit A03)."))
 
     # ---- Limits ---------------------------------------------------------------------------------------------------
     if "limits" in sections:

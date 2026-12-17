@@ -94,7 +94,7 @@ rose.
   accounts for: {r['r2_partial']:.0%} for the clearest design.
 - With {F['n_designs']} designs, about {chance:.1f} would exclude zero by chance alone even if there were no association at
   all ({F['n_designs']} x 0.05; that expectation holds however the designs overlap). {F['n_sig']} of {F['n_designs']}
-  exclude zero here. That is not a test: the designs overlap (they share counties, years and each region's HIV series), and overlapping designs tend to exclude zero together, so a large count by chance is far more likely than for independent tests. Without a model of the overlap, the count
+  exclude zero here. That is not a test: the designs overlap (they share counties, years and each region's HIV series), so their tests are not independent, and how many exclude zero by chance depends on how they depend on each other. Without a model of that dependence, the count
   only shows that so many by chance has a probability of at most {F['markov']:.0%}. Holm's correction for the
   {F['n_designs']} designs, valid however they overlap, leaves {F['holm']} of the {F['n_sig']}. Read the pattern across
   designs, not one interval picked out.""")
@@ -168,7 +168,8 @@ si.table2(res)'''],
           "flips the sign of this slope; large and small counties tell different stories here.", "D-13"),
          ("IDX-REG-09", "count of designs with ci_l > 0 or ci_u < 0 (summary_facts n_sig) compared with 0.05 x n_designs "
           "(multiple comparisons)", "{n_sig} of {n_designs} intervals exclude zero; about {chance} would by chance "
-          "alone, but overlapping designs exclude zero together, so the count is not a test ({n_holm} remain after "
+          "alone, but the designs overlap, and how many exclude zero by chance depends on how they depend on each "
+          "other, so the count is not a test ({n_holm} remain after "
           "Holm's correction). Read the pattern across designs, not a single interval.",
           "sti_index.summary_facts; manual page 6"),
          ("IDX-REG-10", f"results: 3 <= counties < {F['k']} (the manual's small-region line, k = {F['k']}; as IDX-RGN-03)", "This slope "
@@ -200,8 +201,8 @@ si.table2(res)'''],
           "counties, not an effect. Slopes from different regions are in different units (each region's own base "
           "rates), so compare their sizes only after converting each to rates this way.", "IDX-REG-11"),
          ("Q-IDX-62", "Several of my intervals exclude zero; is that real or luck?", "{n_sig} of {n_designs} intervals "
-          "exclude zero; about {chance} would by chance alone, but overlapping designs exclude zero together, so the count "
-          "is not a test ({n_holm} after Holm's correction). Read the pattern across designs, not a single "
+          "exclude zero; about {chance} would by chance alone, but the designs overlap, and how many exclude zero by "
+          "chance depends on how they depend on each other, so the count is not a test ({n_holm} after Holm's correction). Read the pattern across designs, not a single "
           "interval.", "IDX-REG-09"),
          ("Q-IDX-63", "Why is my interval so wide?", "Its degrees of freedom are {df}. They are small when the "
           "region has few counties ({counties} here) or when one county holds most of the variation in the STI index "
@@ -242,8 +243,9 @@ si.table2(res)'''],
                 "association?",
                 f"No: the data cannot tell a positive from a negative association. California example: {F['ex_null']}."),
                (f"{F['n_sig']} of {F['n_designs']} intervals exclude zero. How many would by chance alone?",
-                f"About {chance:.1f} ({F['n_designs']} x 5%) on average, however the designs overlap. But overlapping "
-                "designs tend to exclude zero together, so the count is not a test: at most it says that so many by "
+                f"About {chance:.1f} ({F['n_designs']} x 5%) on average, however the designs overlap. But the designs "
+                "overlap, and how many exclude zero by chance depends on how they depend on each other, so the "
+                "count is not a test: at most it says that so many by "
                 f"chance has a probability of no more than {F['markov']:.0%}. Holm's correction, valid under any "
                 f"overlap, leaves {F['holm']}. Report all {F['n_designs']}.")])
 
