@@ -186,7 +186,8 @@ si.table2(res)'''],
          ("Q-IDX-61", "What does the slope mean in cases per 100,000?", "Slopes are in index points, so multiply by the "
           "region's base HIV rate and divide by its base STI rate: {per} more {sti} cases per 100,000 goes with an HIV "
           "{measure} rate {rate_diff} per 100,000 higher, relative to {base_year}. It is a difference between "
-          "counties, not an effect.", "IDX-REG-11"),
+          "counties, not an effect. Slopes from different regions are in different units (each region's own base "
+          "rates), so compare their sizes only after converting each to rates this way.", "IDX-REG-11"),
          ("Q-IDX-62", "Several of my intervals exclude zero; is that real or luck?", "{n_sig} of {n_designs} intervals "
           "exclude zero; about {chance} would by chance alone, but overlapping designs exclude zero together, so the count "
           "is not a test ({n_holm} after Holm's correction). Read the pattern across designs, not a single "
@@ -337,47 +338,49 @@ si.table2(res, "results_twfe")''',
         "association are being separated. **Between counties**: some counties have both a high STI index and a high "
         "HIV index year after year (large urban counties, for example). **Within a county**: a county's HIV index "
         "moves up and down with its own STI index. The year-effects slope mixes both; the county-and-year slope keeps "
-        "only the second. If the association vanishes once county effects are added, it was about *which counties* "
-        "have high rates, not about counties *changing together*.",
+        "only the second. If the association fades once county effects are added, that is *consistent with* an "
+        "association about *which counties* have high rates rather than counties *changing together*; but the "
+        "two-way slope rests only on change within counties, which is smaller and noisier, so a fade can also mean "
+        "too little within-county change to detect one. Report both slopes and their intervals.",
         f"The picture changes. With county and year effects {F['tw_sig']} of {F['tw_n']} intervals exclude zero "
         f"(year effects only: {F['tw_sig_year']}); {F['tw_same']} keep their sign; the median slope ratio is "
         f"{F['tw_ratio']:.2f}. For example, {F['ex_flip']}."
-        + (" In California, the HIV-STI association in this run is mostly about which counties have higher rates, "
-           "not about counties changing over time." if F["tw_sig"] < F["n_sig"] / 2 else "")
+        + (" In California, the HIV-STI association in this run is consistent with differences between counties "
+           "that last; the data do not establish an association within counties over time." if F["tw_sig"] < F["n_sig"] / 2 else "")
         + f" For the clearest design ({nm}) the slope goes from {r['slope']:.2f} to {r['slope_tw']:.2f}. "
         f"Indexes are relative to {b}.",
         ["None of its own: it follows **Inference** and the weighting of the run."],
         [("IDX-TWFE-01", "sign(results_twfe.slope) != sign(results.slope)", "In {region}, the {sti} slope for HIV "
           "{measure} changes sign when county fixed effects are added ({slope} to {slope_twfe}, 95% interval "
           "{twfe_ci_l} to {twfe_ci_u}). If that interval includes zero, this is not a reversal: there is no clear "
-          "association within counties over time, and the year-effects slope reflects lasting differences between "
-          "counties.", "stif/sti_index.py twfe_regressions; D-60"),
+          "association within counties over time, and the year-effects slope is consistent with lasting differences "
+          "between counties.", "stif/sti_index.py twfe_regressions; D-60"),
          ("IDX-TWFE-02", "results interval excludes 0 and results_twfe interval includes 0", "In {region}, the {sti} "
-          "association with HIV {measure} holds between counties in the same year but not within counties over "
-          "time.", "si.twfe_facts; D-60"),
+          "association with HIV {measure} excludes zero with year effects but not with county and year effects. That is consistent with lasting differences between counties, but it does not establish that there is no association within counties: the two-way slope uses only change within each county, which is smaller and noisier, so its interval is usually wider. Report both slopes and intervals.", "si.twfe_facts; D-60"),
          ("IDX-TWFE-03", "results interval includes 0 and results_twfe interval excludes 0", "In {region}, the {sti} "
-          "association with HIV {measure} shows up within counties over time but not between counties in the same "
-          "year.", "si.twfe_facts; D-60")],
+          "association with HIV {measure} excludes zero with county and year effects but not with year effects only: change within counties over time goes with change in the STI index, while the comparison between counties in the same year is not clear.", "si.twfe_facts; D-60")],
         [("Q-IDX-11", "Why does the two-way table disagree with Table 2?", "In {region}, the {sti} association with "
-          "HIV {measure} holds between counties in the same year but not within counties over time.",
+          "HIV {measure} excludes zero with year effects but not with county and year effects. That is consistent with lasting differences between counties, but it does not establish that there is no association within counties: the two-way slope uses only change within each county, which is smaller and noisier, so its interval is usually wider. Report both slopes and intervals.",
           "IDX-TWFE-02, IDX-TWFE-01"),
-         ("Q-IDX-65", "The association disappears with county effects. Is it spurious?", "Not necessarily: it means "
-          "the link is between counties (places with lasting high STI and high HIV), not within a county over time. "
-          "The app does not say why; it only separates the two.", "IDX-TWFE-02")],
+         ("Q-IDX-65", "The association disappears with county effects. Is it spurious?", "Not necessarily: it is "
+          "consistent with a link between counties (places with lasting high STI and high HIV). It does not show "
+          "that there is none within a county over time: the two-way interval is wider, because it uses only change "
+          "within counties. The app does not say why; it only separates the two.", "IDX-TWFE-02")],
         "Exact weighted two-way residual maker for unbalanced panels; CR2 with Moore-Penrose square roots for the "
         "nested county effects. Methods M6, *Two-way fixed effects*.",
         steps=["Open **Regressions**; the table of county-and-year slopes sits under Table 2 after **Compute index**.",
                "Compare each design's row with its row in Table 2."],
         can=["Say whether the association survives when only change within counties is used.",
-             "Say whether the pattern is mostly between-county."],
+             "Say whether the pattern is consistent with mostly between-county differences."],
         cannot=["Say why a slope changed (lasting county traits, reporting, size).",
                 "Treat the within-county slope as an effect: counties still differ in what changes alongside the STI."],
         report=f"With county and year fixed effects {F['tw_sig']} of {F['tw_n']} intervals excluded zero, against "
-               f"{F['tw_sig_year']} with year effects only (indexes relative to {b}), so the association is mainly "
-               "between counties rather than within counties over time.",
+               f"{F['tw_sig_year']} with year effects only (indexes relative to {b}): consistent with an association "
+               "mainly between counties; the data do not establish one within counties over time.",
         check=[("Year effects: positive. County and year effects: about zero. What kind of association is it?",
-                "Between counties more than within them: counties with persistently high STI also have high HIV, but a "
-                "county's HIV does not rise and fall with its own STI."),
+                "Consistent with an association between counties more than within them: counties with persistently "
+                "high STI also have high HIV, while a county's HIV shows no clear rise and fall with its own STI. "
+                "That is not proof of none: the within-county slope is estimated less precisely."),
                ("What does the county effect remove?", "Every difference between counties that stays fixed over the years.")])
 
     # ---------------------------------------------------------------------------------------------------------------

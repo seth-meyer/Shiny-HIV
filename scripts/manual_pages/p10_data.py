@@ -140,7 +140,7 @@ its rate; leaving it out is also wrong, for the next reason.
 counts come from small counties. In California in 2023 the {dd['sup']} suppressed counties had a median population of
 {dd['med_sup']:,.0f}, against {dd['med_pos']:,.0f} for the counties that published a count above zero. If you drop
 the suppressed years, a small county keeps its zero years (published) and loses its years with a few cases: its
-published history looks healthier than it was. Over all years, {dx['sup']} of {dx['n']:,} HIV-diagnosis county-years
+published history shows lower diagnosis counts than it had. Over all years, {dx['sup']} of {dx['n']:,} HIV-diagnosis county-years
 ({dx['sup'] / dx['n']:.0%}) and {pv['sup']} of {pv['n']:,} HIV-prevalence county-years ({pv['sup'] / pv['n']:.0%})
 are suppressed. {dx['counties_any']} of California's {F['n_counties']} counties have at least one suppressed
 diagnosis year.
@@ -237,7 +237,8 @@ or impute from, so STI cells stay missing in every mode and the setting does not
         [("Q-DATA-01", "Does a pink county mean zero cases?", "No. {county}'s {year} HIV count is suppressed: between "
           "1 and 4 cases.", "DATA-MAP-01"),
          ("Q-DATA-04", "What is the difference between pink and amber?", "Amber is a published zero: no cases. Pink "
-          "is a hidden count of 1 to 4 cases. A county moving from amber to pink had its first cases.",
+          "is a hidden count of 1 to 4 cases. A county moving from amber to pink had a reported count that became "
+          "positive (1 to 4) after a zero.",
           "DATA-MAP-01, DATA-MAP-04"),
          ("Q-DATA-05", "Why does my STI map show no pink counties?", "STI cells have no small-count suppression. A "
           "missing STI cell is a whole jurisdiction that did not report, so it is grey (not available) or has no "
@@ -315,7 +316,7 @@ status_explorer(cfg.mode)'''],
                f"{dd['s_to_s']:.0%} of the time.",
         check=[("A county's HIV count was published as zero last year. Is it more likely to be suppressed or published "
                 "next year?", f"The table gives {dd['z_to_s']:.0%} for suppressed next year; most published zeros "
-                "stay zero. A move from zero to suppressed means the county's first cases."),
+                "stay zero. A move from zero to suppressed means the reported count became positive (1 to 4)."),
                ("Why should the STI chart show almost no suppression?",
                 "STI cells are suppressed only when a whole jurisdiction does not report, not when a count is small "
                 "(D-04).")])
@@ -408,7 +409,7 @@ pd.DataFrame(rows)''',
         [("Q-DATA-03", "Which suppression setting should I use?", "Suppressed HIV counts are drawn {M} times from a "
           "model, within 1-4 cases, and every result is pooled by Rubin's rules.", "DATA-TOG-01"),
          ("Q-DATA-07", "Why not simply exclude the suppressed counties?", "Excluding drops the years with 1-4 cases "
-          "and keeps the zero years, so small counties look healthier than they were. The default draws the hidden "
+          "and keeps the zero years, so small counties show lower diagnosis counts than they had. The default draws the hidden "
           "counts instead (D-44).", "DATA-TOG-01")],
         "Methods M2, *Multiple imputation of censored counts* and *Exclude and the bound modes*.",
         steps=["Open the **Data & suppression** tab and set **Measure** to HIV diagnoses or HIV prevalence (STI "
@@ -454,8 +455,8 @@ bounds_explorer(res, "hiv_diagnoses")''',
         f"{ex['run']} in a row). In {ex['year']} its hidden count gives a rate of {ex['lo']:.1f} per 100,000 if it "
         f"was 1 case and {ex['hi']:.1f} if it was 4, and the STI Index uses {ex['imp']:.1f}. Across its suppressed "
         f"years the bar is {ex['width_mean']:.1f} per 100,000 wide on average: the published values around it cannot "
-        f"tell you where in the bar the truth lies. Every one of the {P['n_imp']} imputed county-years of HIV "
-        f"diagnoses in the run lies inside its bar ({P['n_inside']} of {P['n_imp']}).",
+        f"tell you where in the bar the truth lies. Every one of the {P['n_imp']} imputed HIV county-years in the run "
+        f"(diagnoses and prevalence together) lies inside its bar ({P['n_inside']} of {P['n_imp']}).",
         ["**Suppressed HIV county-years** → *Include at the lower bound (1 case)* and *Include at the upper bound (4 "
          "cases)* draw the bottom and top of each bar in every tab; *Multiply impute* uses the diamonds."],
         [("DATA-BND-01", "state_frame(lower), state_frame(upper), county_index.is_imputed", "{county}'s {year} HIV "
@@ -497,8 +498,8 @@ bounds_explorer(res, "hiv_diagnoses")''',
                ("Why is the bar longer for smaller counties?", "The bar is 1 and 4 cases over the county's "
                 "population. The same number of cases divided by a smaller population is a larger rate, and the gap "
                 "between 4 and 1 case grows with it."),
-               ("Is the diamond ever outside the bar?", f"No: {P['n_inside']} of {P['n_imp']} imputed county-years "
-                "of HIV diagnoses lie inside, because each draw is a count from 1 to 4.")])
+               ("Is the diamond ever outside the bar?", f"No: {P['n_inside']} of {P['n_imp']} imputed HIV county-years "
+                "(diagnoses and prevalence) lie inside, because each draw is a count from 1 to 4.")])
 
     M.panel(
         "What the imputation draws look like",
@@ -541,7 +542,8 @@ draws_explorer(res, "hiv_diagnoses")''',
         cannot=["Validate the model: the draws are what the model thinks, and published counts cannot test them "
                 "because they are hidden.",
                 "Be quoted as an observed count for a county-year."],
-        report=f"Suppressed HIV diagnosis counts (1-4 cases; {F['n_imputed']} county-years in this run) were multiply "
+        report=f"Suppressed HIV counts (1-4 cases; {F['n_imputed']} county-years in this run: {F['n_imp_dx']} of HIV "
+               f"diagnoses and {F['n_imp_pv']} of HIV prevalence) were multiply "
                f"imputed {F['M']} times from a negative binomial model with county and year effects and the regional "
                "STI indexes (2024 STI values forecast), and results were pooled by Rubin's rules; results are "
                "conditional on that model.",
@@ -576,7 +578,7 @@ imputed_explorer(res)''',
         "base-year average.",
         ["**Suppressed HIV county-years** → *Multiply impute (negative binomial, Rubin's rules)*; with any other "
          "setting nothing is imputed and every line is 0."],
-        [("DATA-REG-01", "region_index.n_imputed / (n_obs + n_imputed) >= 0.5", "More than half of the county values "
+        [("DATA-REG-01", "region_index.n_imputed / (n_obs + n_imputed) >= 0.5", "At least half of the county values "
           "in {region}'s {year} {measure} index are imputed ({n_imputed} of {n}); its trend is mostly model-based.",
           "res['region_index']; stif/sti_index.py (compute_mi); D-44"),
          ("DATA-REG-02", "region_index.n_imputed == 0", "Every county rate in {region}'s {year} {measure} index is "

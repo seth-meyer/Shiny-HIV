@@ -562,9 +562,11 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
                 bl.append(f"**Explanatory power ({LABEL[hiv]}):** partial R² ranges from {lo:.2f} to {hi:.2f} across "
                           "regions and STIs.")
         if facts.get("fe_n"):
-            bl.append(f"**Between counties, not over time:** with county fixed effects in place of year fixed effects "
+            bl.append(f"**County fixed effects:** with county fixed effects in place of year fixed effects "
                       f"the slope shrinks in {facts['fe_n_shrink']} of {facts['fe_n']} regressions (median ratio "
-                      f"{facts['fe_median_ratio']:.2f}) and {facts['fe_n_negative']} turn negative.")
+                      f"{facts['fe_median_ratio']:.2f}) and {facts['fe_n_negative']} turn negative. That is consistent "
+                      "with differences between counties; it does not establish that there is no association within "
+                      "counties, which is estimated less precisely.")
         ff = si.twfe_facts(res)
         if ff:
             bl.append(f"**Two-way fixed effects (county and year):** the 95% interval excludes zero in {ff['n_sig']} of "

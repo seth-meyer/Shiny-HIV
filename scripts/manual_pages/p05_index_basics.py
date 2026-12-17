@@ -113,7 +113,8 @@ def build(M, F, c):
 
 Why is Los Angeles's index about {la0['w']:.0f} even in {by}, the base year? Because the **1 belongs to the region's
 average, not to each county**. Los Angeles's rate was far above the average of its region's counties in {by}, so
-its index is already well above 1 in the base year; the rest of the region's counties sit below 1 to balance it.
+its index is already well above 1 in the base year, so the other counties' indexes average below 1 (some of them
+can still be above 1).
 From {by} to 2023 its index rose by a factor of {la1['w'] / la0['w']:.2f} ({la1['w']:.2f} / {la0['w']:.2f}), which is
 how much its rate rose.""")
     M.code(f'''# The index explorer: pick a region and measure; bars are each county's {by} rate, the black line is the region's

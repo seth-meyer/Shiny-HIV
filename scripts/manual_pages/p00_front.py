@@ -25,7 +25,7 @@ def build(M, F, c):
     M.md(f"""
 # Shiny-HIV user manual
 
-**Shiny-HIV {version}** · manual built {today} · California examples computed {F['built']} · data release: {c['data_release']}
+**Shiny-HIV {version}** · manual built {today} · California examples computed {F['built']} · data: {c['data_release']}
 
 **Live app:** {APP_URL}
 

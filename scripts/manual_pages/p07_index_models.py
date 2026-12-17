@@ -449,8 +449,11 @@ performance_bars_fig(cache)'''],
         [f"**Index-performance forecast years** → {ey}."],
         [("IDX-PERF-01", "pc: skill <= 0", "In {region}, last year's {sti} index did not improve one-year-ahead HIV "
           "{measure} predictions over persistence (skill {skill}).", "sti_index.predictive_check; M7"),
-         ("IDX-PERF-02", "pc: skill(population-weighted) > skill(unweighted)", "Population weighting improved the "
-          "prediction for {region}, HIV {measure} on {sti}.", "D-13; M7"),
+         ("IDX-PERF-02", "pc: skill(population-weighted) > skill(unweighted)", "For {region}, HIV {measure} on "
+          "{sti}, the population-weighted skill is higher than the unweighted one ({skill_weighted} against "
+          "{skill_unweighted}). The two score different targets (the weighted one counts large counties for more), "
+          "so this does not say weighting improved the prediction; it says the STI index adds more when large "
+          "counties count for more.", "D-13; M7"),
          ("IDX-PERF-03", "pc: 0 < skill < 0.10 (threshold proposed here)", "In {region}, last year's {sti} index improved "
           "the one-year-ahead HIV {measure} prediction only slightly (skill {skill}): the typical error is about "
           "{skill_pct} smaller than persistence's. This is a prediction check, not evidence about cause.",

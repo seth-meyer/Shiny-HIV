@@ -330,10 +330,12 @@ moran_years_fig(mi["state"], mi["regions"], {**labels, "State": "The whole state
         f"Across the whole state, HIV prevalence clusters strongly (2023: I = {mm['I']:.3f}, p = {mm['p']:.3f}; p < 0.05 "
         f"in {mm['n_sig_years']} of {mm['n_years']} years). Within the preset regions, 2023: {mm['regions']}. "
         f"Hot spots within regions: {mm['hh'] or 'none'}. "
-        + ("No region reaches p < 0.05, so most of the clustering is between regions, which the regions already "
-           "capture. " if mm["region_sig"] == 0 else
+        + ("No region reaches p < 0.05. That is consistent with most of the clustering being between regions, "
+           "which the regions already capture, but it does not establish it: each region has few counties, so its "
+           "test has little power. " if mm["region_sig"] == 0 else
            f"Only {and_list(q['r_sig'])} reaches p < 0.05 in 2023, and across all region-years {q['gy_sig']} of {q['gy']} "
-           "do; most of the state-wide clustering is therefore between regions, which the regions already capture. ")
+           "do. That is consistent with most of the state-wide clustering being between regions, which the regions "
+           "already capture; it does not establish it, because a region's test has little power with few counties. ")
         + f"(Imported run: configuration {F['h_ix']}.)",
         ["**Import STI Index results** → switches to the run's state and its regions (D-47).",
          "**Variable** → HIV prevalence; **Moran's I across** → *The whole state* or *Within each region*; "
@@ -343,12 +345,16 @@ moran_years_fig(mi["state"], mi["regions"], {**labels, "State": "The whole state
           "near each other in {year} (Moran's I {I}, p {p}).", "stif/moran.py; D-47"),
          ("POP-MI-02", "moran.by_year: group-year missing (n < MIN_COUNTIES = 5)", "{group} has too few counties with "
           "a value in {year} to compute Moran's I.", "stif/moran.py; D-47"),
-         ("POP-MI-03", "moran.by_year: p_sim >= 0.05", "In {group} in {year} the counties' {variable} is not more "
-          "alike among neighbours than chance would give (Moran's I {I}, p {p}). This does not show the values are "
-          "unrelated: with few counties the test has little power.", "stif/moran.py; D-47"),
-         ("POP-MI-04", "moran.by_year state p_sim < 0.05 and every region p_sim >= 0.05 in the same year", "The "
-          "state-wide clustering in {year} is mostly between the regions; within each region the counties are not "
-          "clearly alike, which is the pattern the regional design assumes.", "stif/moran.py; D-47; Methods M4"),
+         ("POP-MI-03", "moran.by_year: p_sim >= 0.05", "In {group} in {year} there is no clear evidence that the "
+          "counties' {variable} is more alike among neighbours than chance would give (Moran's I {I}, p {p}). This "
+          "does not show the values are unrelated: with few counties the test has little power.",
+          "stif/moran.py; D-47"),
+         ("POP-MI-04", "moran.by_year state p_sim < 0.05 and I > 0, and every region with a test has p_sim >= 0.05 "
+          "in the same year (a region with too few counties has no test, POP-MI-02, and is named as untested)",
+          "The state-wide clustering in {year} is consistent with clustering mostly between the regions, which is the "
+          "pattern the regional design assumes; it does not establish it. No region's test is clear, but each rests "
+          "on few counties and has little power. Name any region with too few counties to be tested (POP-MI-02).",
+          "stif/moran.py; D-47; Methods M4"),
          ("POP-MI-05", "moran.lisa: cluster in {HH, LL}", "{county} is a {HH hot spot / LL cold spot} for {variable} in "
           "{year} within {region}. With {n} counties tested about {0.05 n} reach p < 0.05 by chance.",
           "stif/moran.py; D-47"),
@@ -363,7 +369,9 @@ moran_years_fig(mi["state"], mi["regions"], {**labels, "State": "The whole state
           "White: no neighbour inside its region has a value that year. Light grey-brown: no value (suppressed, "
           "unpublished, or not assigned to a region).", "POP-MI-02, POP-MI-03"),
          ("Q-POP-08", "Why does the state show clustering but my regions do not?", "The regions group neighbouring "
-          "counties. Within them, neighbours may no longer be alike; compare the two scopes.", "POP-MI-04")],
+          "counties, so much of the state's clustering can sit between them. It can also be that a region's test, "
+          "with few counties, is too weak to detect clustering within it: no clear clustering is not evidence of "
+          "none. Compare the two scopes.", "POP-MI-04")],
         "Published values only; W restricted to pairs inside a region (row-standardised there). Global I with 499 "
         "permutations (seed = year) and the normal z; LISA by conditional permutation (499 draws). Methods M4; D-47.",
         steps=["Run the index on the **STI Index** tab, then open **Population Dashboard** → **Moran's I**.",

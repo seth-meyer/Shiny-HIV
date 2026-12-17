@@ -214,3 +214,9 @@ Each row: what the Python in this project does, and the R you would write for th
 |---|---|---|
 | Holm count over the designs | `build_manual.facts`: step-down loop over sorted p, `p_(i) <= 0.05 / (m - i)` | `sum(p.adjust(p, method = "holm") < 0.05)` |
 | Funnel outliers expected by chance, given publication | `fig_start.chance_outside(rate0, pop)` | `sum(sapply(mu, \(m) { k <- 0:qpois(1 - 1e-12, m); p <- dpois(k, m); sum(p * out * shown) / sum(p * shown) }))` |
+
+## v1.7.2 (2026-12-17): the manual names its data release (D-79)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Is the local data the published release? | `build_manual.release_label()`: SHA-256 of every file in the release manifest | `all(mapply(\(f, h) digest::digest(file = file.path("data", f), algo = "sha256") == h, names(m$files), sapply(m$files, `[[`, "sha256")))` |
