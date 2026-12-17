@@ -541,8 +541,12 @@
   Verified on every state's default regions and the 59 random assignments that produced separation. California's
   numbers and hashes unchanged.
 
-**Next action:** Decide which of the audit's deferred enhancements to take up, if any: the simulated funnel, a
-calibrated rejection-count test, a county-membership field, a smearing correction, the R imputation path.
+- Deferred (Seth, 2026-12-17: not needed now; each is a separate piece of work, none depends on another): the
+  audit's suggested enhancements: the simulated funnel (A07), a calibrated rejection-count test (A06), a
+  county-membership field (A13; would change records, so a hash decision), a smearing correction (A16; would change
+  forecasts, so a hash decision), and the R imputation path (A22; needs R for the parity tests).
+
+**Next action:** Seth's read of the Data Reconstruction Kit and of the manual (pending since 2026-12-12).
 
 ## Open questions for Seth
 
