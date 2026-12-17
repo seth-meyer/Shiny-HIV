@@ -125,6 +125,31 @@ def stale(built: dict | None, now: dict) -> list[str]:
 # =====================================================================================================================
 # Step 1: the California examples, run headless exactly as the app's buttons run them
 # =====================================================================================================================
+def release_label() -> str:
+    """Name the data the examples were computed from (audit A01). Remote mode reads the release itself. A local data
+    folder is named as the pinned release only when every data file's SHA-256 matches that release's manifest
+    (Data Reconstruction Kit/release_manifest_<release>.json) and no file is missing; otherwise it says it is not.
+    # R: all(digest::digest(file = f, algo = "sha256") == manifest$files[[basename(f)]]$sha256)"""
+    from stif import data
+    from stif.config import DATA_DIR, DATA_RELEASE
+    if data.STORE.remote:
+        return data.STORE.label()
+    mpath = ROOT / "Data Reconstruction Kit" / f"release_manifest_{DATA_RELEASE}.json"
+    if not mpath.exists():
+        return f"local data folder (no manifest for release {DATA_RELEASE} to compare with)"
+    m = json.loads(mpath.read_text())
+    root = DATA_DIR if data.STORE.settings.local_root is None else Path(data.STORE.settings.local_root)
+
+    def sha(path: Path) -> str | None:
+        return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+    bad = sorted(k for k, v in m["files"].items() if sha(root / k) != v["sha256"])
+    if not bad:
+        return (f"data release {m['dataset']} {m['release']} (local copy; all {len(m['files'])} files match its "
+                "manifest by SHA-256)")
+    return (f"local data folder ({len(bad)} of {len(m['files'])} files differ from release {m['release']}'s "
+            "manifest)")
+
+
 def refresh() -> dict:
     """Run and cache every example the manual shows; return the facts the prose quotes.
 
@@ -183,7 +208,7 @@ def refresh() -> dict:
     cached = {"run": run, "rec": rec, "ols_cfg": ols_cfg, "ols_res": ols_res, "ols_rec": ols_rec,
               "pooled_cfg": pooled_cfg, "pooled_res": pooled_res, "pooled_rec": pooled_rec,
               "frun": frun, "fctx": ctx, "frec": frec, "moran": moran,
-              "built": time.strftime("%Y-%m-%d %H:%M"), "data_release": data.STORE.label(),
+              "built": time.strftime("%Y-%m-%d %H:%M"), "data_release": release_label(),
               "provenance": built_from}
     with open(CACHE / "california.pkl", "wb") as fh:
         pickle.dump(cached, fh, protocol=pickle.HIGHEST_PROTOCOL)
@@ -271,6 +296,9 @@ def facts(c: dict) -> dict:
     mi = res.get("mi") or {}
     F["M"] = int(mi.get("M") or 0)
     F["n_imputed"] = int(mi["diagnostics"]["n_suppressed"].sum()) if F["M"] else 0
+    # the imputed county-years split by HIV measure: the total counts diagnoses and prevalence together (audit A18)
+    by_hiv = mi["diagnostics"].groupby("hiv")["n_suppressed"].sum() if F["M"] else {}
+    F["n_imp_dx"], F["n_imp_pv"] = (int(by_hiv.get(h, 0)) for h in ("hiv_diagnoses", "hiv_prevalence"))
     tf = si.twfe_facts(res)
     F.update({"tw_n": tf["n"], "tw_same": tf["same_sign"], "tw_sig": tf["n_sig"], "tw_sig_year": tf["n_sig_year"],
               "tw_ratio": tf["median_ratio"]})

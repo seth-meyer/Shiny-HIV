@@ -29,7 +29,8 @@ support, and I re-derived each one.
 > **Status 2026-12-17 (after the review with Seth).** Implemented as wording only in release 1.7.1 (D-78): A03, A04
 > (three items; convergence flag by separate prompt), A05, A06 (option b: Markov bound and Holm count), A07 (option b:
 > selection-adjusted benchmark, about 4.4 of 46), A09, A10, A13, A15, A16, A17. A20 sent to a separate review by prompt.
-> Still to decide: A01, A02, A08, A11, A12, A14 (beyond the winner rule), A18, A19, A21, A22.
+> Round two, release 1.7.2 (D-79): A01, A02, A08, A11, A12, A18, A19, A21, A22 implemented; A14 settled in round
+> one. Every item's decision: `Shiny HIV Manual Audit 12-14-26 - Response 12-17-26.md`.
 
 Disposition terms follow the audit: confirmed / partial / not reproduced / rejected / deferred. Type: D documentation,
 S software, M methodological choice, E enhancement.

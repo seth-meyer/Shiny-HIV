@@ -89,7 +89,7 @@ The same settings, if you ever switch to the GitHub integration instead (Publish
    Re-export it whenever `uv.lock` changes.
 4. Variables: `DATA_MODE=remote`, `DATA_BASE_URL=<public data origin>`, `SHINY_HIV_REPORT_ARCHIVE=off`.
 5. "Automatically publish on push" is on by default: every push to `main` redeploys.
-6. After the first deploy, check: the sidebar footer reads `Shiny-HIV 1.7.1 · data release shiny-hiv v1.0.0`; an STI Index
+6. After the first deploy, check: the sidebar footer reads `Shiny-HIV 1.7.2 · data release shiny-hiv v1.0.0`; an STI Index
    run and its PDF work; the PDF's record lists the data release; two browsers at once work independently.
 7. Resources (content settings): Connect Cloud starts up to 10 worker processes per app by default (20 connections
    each), and every worker loads and memoises its own copy of the data: about 390 MB per worker as measured here.

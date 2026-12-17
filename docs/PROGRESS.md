@@ -188,6 +188,13 @@
 - [x] Deployed (app and manual, checked live at 1.7.1); website project page updated to 1.7.1. Standing step
       added to docs/DEPLOYMENT.md: every release updates website-source in the same sitting
 
+## v1.7.2 (2026-12-17): the audit's remaining ten findings settled (D-79; hashes unchanged)
+
+- [x] A02, A21: fixed-effects wording ("consistent with ... does not establish") in chapters 6 and 13 and the PDF
+- [x] A08, A11, A12, A19: Moran's I, weighted skill, cross-region slopes, base-year example
+- [x] A18: imputed county-years by measure; wording; A01: the manual names its data release when checksums match
+- [x] A22 and A01 on the website; audit response in audits/
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -504,8 +511,11 @@
   `--refresh`: configuration hashes, results, draws and back-test forecasts unchanged. Committed, pushed and deployed
   (app and manual) at Seth's request; the website landing page still says 1.6.0 (website-source, not this repo).
 
-**Next action:** Decide the ten remaining audit items (A01, A02, A08, A11, A12, A14, A18, A19, A21, A22) with Seth,
-implement them, write the audit response in audits/, and release the second round.
+- 2026-12-17 (later): the ten remaining items decided and implemented (D-79, release 1.7.2); the audit response
+  covers all 22 (audits/). Committed, pushed, merged and deployed (app, manual, website) at Seth's request.
+
+**Next action:** Run the two referred reviews in their own sessions: the A04 convergence flag and the A20 inference
+review (prompts in audits/), starting with A20, since its outcome may change manual wording.
 
 ## Open questions for Seth
 

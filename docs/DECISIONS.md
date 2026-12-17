@@ -1190,3 +1190,27 @@ A04, A05, A06 (b), A07 (b), A09, A10, A13, A15, A16, A17; A20 to a separate revi
   4d52e36ee18e, 1482a1fa8a0e), results, TWFE results, county and region indexes, robustness, imputation draws and
   back-test forecasts as before; only `stif/forecast.py` and `stif/methods.py` changed in the provenance record
   besides the release number. New tests: tests/test_audit_semantics.py (7).
+
+**D-79 (2026-12-17) The remaining ten audit findings are settled in wording; the audit has its response. Release
+1.7.2 (Seth: "Implement all proposed fixes, including website change and update").**
+- Why: the second round of the 2026-12-14 methodological audit (D-78 was the first). As before, wording only: the
+  four configuration hashes, results, two-way results, indexes, robustness, imputation draws and back-test forecasts
+  are identical after `build_manual.py --refresh`.
+- A01: the manual's header names the data release when every local file matches the release manifest by SHA-256
+  (`build_manual.release_label`; "all 11 files match"), and says how many differ otherwise. The website's project page
+  quotes the current release, and docs/DEPLOYMENT.md now makes updating it part of every release.
+- A02 (chapters 6, 13; `stif/reports.py` PDF bullet): an association that fades with county fixed effects is
+  *consistent with* lasting differences between counties; the data do not establish an association within counties,
+  whose two-way interval is wider. IDX-TWFE-01/02/03, Q-IDX-11, Q-IDX-65, CHK-02, the write-ups and the self-check
+  follow. A21 (chapter 13): the checks grid is a tally of four different questions, not a grade.
+- A08 (chapter 9): POP-MI-04 requires I > 0, names untested regions and says "consistent with ..., does not
+  establish"; POP-MI-03 "no clear evidence that". A11 (chapter 7): IDX-PERF-02 says the weighted and unweighted
+  skills score different targets. A12 (chapter 6): compare slopes across regions only in rates. A19 (chapter 5): the
+  other counties' indexes *average* below 1.
+- A18 (chapter 10): imputed county-years split by measure (233 diagnoses, 46 prevalence of 279); "first cases" and
+  "healthier" replaced; DATA-REG-01 says "at least half" to match its >= 0.5 test. A14 was settled in D-78.
+- A22: the website says the R script reproduces forecasts and the exclude or bound-setting index runs, and stops in
+  the default imputation mode (its imputation path is open question 4); the Python script reproduces every run.
+- Response to the audit, every item: audits/Shiny HIV Manual Audit 12-14-26 - Response 12-17-26.md. Still open: A04's
+  convergence flag and A20's inference review (separate sessions, prompts in audits/), and the deferred enhancements
+  listed there.

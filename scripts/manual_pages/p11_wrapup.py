@@ -333,8 +333,9 @@ def _page13(M, F, c, W):
             f"was positive in {F['n_positive']} of {nd} designs (region, HIV measure and STI) and its 95% interval "
             f"excluded zero in {F['n_sig']} ({F['n_sig_hiv_diagnoses']} for HIV diagnoses, {F['n_sig_hiv_prevalence']} "
             f"for HIV prevalence). The clearest was {F['ex_sig']}. When county fixed effects were added, "
-            f"{tw_txt}, and {F['tw_same']} of {F['tw_n']} slopes kept their sign, so these associations mainly "
-            f"reflect lasting differences between counties rather than changes within counties over time. {loo_txt} "
+            f"{tw_txt}, and {F['tw_same']} of {F['tw_n']} slopes kept their sign. These associations are consistent "
+            f"with lasting differences between counties; the data do not establish an association within counties over "
+            f"time. {loo_txt} "
             f"As a predictive check, the lagged STI index improved one-year-ahead HIV predictions over carrying last "
             f"year forward by a small median skill of {F['perf']['unw']:+.3f} ({F['perf']['years']}), and did not do so in "
             f"{F['perf']['neg_unw']} of {F['perf']['n_unw']} designs. These are descriptive associations between "
@@ -350,8 +351,9 @@ def _page13(M, F, c, W):
            f"*\"positive in {F['n_positive']} of {nd} designs ... excluded zero in {F['n_sig']}\"*: says how many designs "
            "were tested and how many were clear, instead of reporting only the clearest.",
            f"*\"The clearest was ...\"*: the best result is named as the best of {nd}, with its interval.",
-           "*\"mainly reflect lasting differences between counties\"*: the year-effects result compares counties; the "
-           "two-way result is the one that speaks to change within counties.",
+           "*\"consistent with lasting differences between counties; the data do not establish ...\"*: the "
+           "year-effects result compares counties; the two-way result is the one that speaks to change within "
+           "counties, and its wider intervals are why the sentence says *do not establish*, not *there is none*.",
            "The leave-one-county-out sentence: tells the reader whether a few counties (large ones such as Los Angeles) "
            "carry the result.",
            "*\"predictive check ... median skill\"*: a modest number, reported as such, with the count of designs where it "
@@ -403,13 +405,18 @@ def _page13(M, F, c, W):
            "p13_checks = design_checks(res, pc)\n"
            "checks_grid(p13_checks, cfg, cfg.base_year)")
     pc_ = W["pass_counts"]
-    M.md(f"**How to read it.** Darker squares pass more checks. **What this means for California.** "
+    M.md(f"**How to read it.** Darker squares pass more checks. The count is a tally of four *different* questions "
+         f"(is the interval clear of zero, does it survive county effects, does it survive dropping a county, does it "
+         f"predict), not a grade: the checks are not equally strict, they are not independent, and passing three is "
+         f"not three times the evidence of passing one. Read which checks a design passes. "
+         f"**What this means for California.** "
          f"{W['n_all4']} of {nd} designs pass all four; the most any design passes is {W['best']} "
          f"({W['n_best']} designs). By number of checks passed: "
          + ", ".join(f"{v} designs pass {k} check{'' if k == 1 else 's'}" for k, v in pc_.items())
          + f". Check 1 is passed by {F['n_sig']} designs, check 2 by {F['tw_sig']}, check 3 by {W['n_loo_ok']} and check "
-         f"4 by {W['n_skill']}. A result that passes only the first check is a between-county pattern in a single "
-         f"specification: describe it as that, not as a finding about change over time. *(Configuration {H}.)*")
+         f"4 by {W['n_skill']}. A result that passes only the first check is an association in a single specification "
+         f"that is consistent with differences between counties: describe it as that, not as a finding about change "
+         f"over time. *(Configuration {H}.)*")
 
     # ---- multiple testing pane ------------------------------------------------------------------------------------
     M.sub("Teaching figure: why the number of designs tested matters",
@@ -449,8 +456,9 @@ def _page13(M, F, c, W):
               "so the count is not a test; {n_holm} remain after Holm's correction. Report all {n_designs}.",
               "sti_index.summary_facts; Holm over the designs (manual); M6, M8"),
              ("CHK-02", "si.twfe_facts: n_sig_twfe == 0 and n_sig > 0", "None of the {n_sig} designs whose interval "
-              "excluded zero with year effects keeps it with county and year effects; describe them as differences "
-              "between counties, not changes within counties.", "sti_index.twfe_facts; D-60"),
+              "excluded zero with year effects keeps it with county and year effects. Describe them as consistent with "
+              "differences between counties; the data do not establish an association within counties (the two-way "
+              "intervals are wider). Report both slopes.", "sti_index.twfe_facts; D-60"),
              ("CHK-03", "cfg.sti_forecast in {ml, ols} and 2024 STI values included", "2024 STI values are model "
               "forecasts, not observations, and add no independent information; state which were forecast.",
               "sti_index.IndexConfig.sti_forecast; D-25, D-45; M5, M8")]
@@ -458,8 +466,9 @@ def _page13(M, F, c, W):
            "at 5% about {expected} would do so by chance alone if there were no association. The designs overlap, "
            "so the count is not a test; {n_holm} remain after Holm's correction. Report all {n_designs}.", "CHK-01"),
           ("Q-CHK-02", "Can I say the association holds over time?", "None of the {n_sig} designs whose interval "
-           "excluded zero with year effects keeps it with county and year effects; describe them as differences "
-           "between counties, not changes within counties.", "CHK-02"),
+           "excluded zero with year effects keeps it with county and year effects. Describe them as consistent with "
+           "differences between counties; the data do not establish an association within counties (the two-way "
+           "intervals are wider). Report both slopes.", "CHK-02"),
           ("Q-CHK-03", "Can I use the 2024 STI values as data?", "2024 STI values are model forecasts, not "
            "observations, and add no independent information; state which were forecast.", "CHK-03")]
     _add(M, rules, qa)
@@ -473,6 +482,7 @@ def _page13(M, F, c, W):
               f"average of the county indexes relative to the base-year average; a single county can be far from 1."),
              ("Which two numbers must appear next to every index you report?", f"The base year ({base}) and the base it is "
               f"relative to (the region's own average, or the statewide average)."),
-             ("The grid above shows a design passing one check. How do you describe it?", "As a result that passes only "
-              "one of the four checks, i.e. a between-county association in one specification, with the number of designs "
+             ("The grid above shows a design passing one check. How do you describe it?", "By which check it passes "
+              "and which it does not, not by the count: for example, an interval that excludes zero with year effects "
+              "only, consistent with differences between counties in one specification, with the number of designs "
               "tested and the other checks stated.")])

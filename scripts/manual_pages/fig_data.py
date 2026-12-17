@@ -267,7 +267,7 @@ def county_history(name: str, measure: str, res: dict, mode: str = "impute") -> 
     lines.append(f"Of the {n_in} years that enter {nm}'s {LABEL[measure]} index in this run, {n_imp} ({share:.0%}) "
                  "are imputed means; the rest are published values.")
     if share >= 0.5:
-        lines.append("More than half of its index rests on imputation: read its individual trend as a model-based "
+        lines.append("At least half of its index rests on imputation: read its individual trend as a model-based "
                      "estimate, and look at the regional index instead.")
     elif share > 0:
         lines.append("Part of its index rests on imputation; the published years carry the rest.")

@@ -178,14 +178,12 @@ def sentences(res, cfg, region, hiv, sti) -> list[tuple[str, str]]:
                         f"are added ({a.slope:.2f} to {t.slope:.2f}, 95% interval {t.ci_l:.2f} to {t.ci_u:.2f}). "
                         + ("That interval excludes zero: within counties over time the association runs the other way."
                            if ex_t else "That interval includes zero, so this is not a reversal: there is no clear "
-                           "association within counties over time, and the year-effects slope reflects lasting "
-                           "differences between counties.")))
+                           "association within counties over time, and the year-effects slope is consistent with "
+                           "lasting differences between counties.")))
         if ex_a and not ex_t:
-            out.append(("IDX-TWFE-02", f"In {reg}, the {st} association with HIV {meas} holds between counties in the "
-                        "same year but not within counties over time."))
+            out.append(("IDX-TWFE-02", f"In {reg}, the {st} association with HIV {meas} excludes zero with year effects but not with county and year effects. That is consistent with lasting differences between counties, but it does not establish that there is no association within counties: the two-way slope uses only change within each county, which is smaller and noisier, so its interval is usually wider. Report both slopes and intervals."))
         elif ex_t and not ex_a:
-            out.append(("IDX-TWFE-03", f"In {reg}, the {st} association with HIV {meas} shows up within counties over "
-                        "time but not between counties in the same year."))
+            out.append(("IDX-TWFE-03", f"In {reg}, the {st} association with HIV {meas} excludes zero with county and year effects but not with year effects only: change within counties over time goes with change in the STI index, while the comparison between counties in the same year is not clear."))
     if b is not None and np.isfinite(b.loo_min) and b.loo_min < 0 < b.loo_max:
         out.append(("IDX-ROB-01", f"In {reg}, dropping one county ({b.loo_county} is the most influential) can flip the "
                     f"sign of the {st} slope for HIV {meas}; the result rests on few counties."))
