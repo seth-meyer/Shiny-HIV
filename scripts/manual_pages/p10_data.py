@@ -599,8 +599,9 @@ imputed_explorer(res)''',
           "{base_year}, because every county index is divided by the region's {base_year} average.",
           "res['region_index']; sti_index.county_index; D-44")],
         [("Q-DATA-12", "Is my region's HIV trend reliable?", "Read the imputed share for the region and the measure: "
-          "a trend that rests mostly on imputed county values is model-based; its regressions report lambda, the "
-          "share of a slope's variance that comes from the hidden counts. A high imputed share does not by itself "
+          "a trend that rests mostly on imputed county values is model-based; its regressions report λ, the "
+          "between-imputation share of a slope's variance, which is a different measure: many imputed values give "
+          "a small λ when the imputations agree on the slope. A high imputed share does not by itself "
           "mean a wider interval. A trend with no imputed values in a year rests on published rates for that year, and on "
           "imputed values only through the region's base-year average.",
           "DATA-REG-01, DATA-REG-02")],
@@ -619,7 +620,7 @@ imputed_explorer(res)''',
         check=[("The Trends figure shows two regional HIV lines with the same shape. One region has 50% imputed "
                 "values, the other none. Do you trust them equally?", "Not equally. The first rests half on a model; "
                 "the second on published rates, apart from any imputed counties in its base-year average. Read the "
-                "first with its regression lambda and degrees of freedom in mind."),
+                "first with its regression λ (between-imputation variance share) and degrees of freedom in mind."),
                ("Can the imputed share exceed what the 1-4 range allows?", "No: each imputed value is a count of 1 "
                 "to 4 over the county's population, so its influence on the average is bounded.")])
 

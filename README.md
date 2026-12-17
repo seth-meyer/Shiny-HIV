@@ -3,7 +3,7 @@
 **County-level HIV and STI analytics for any U.S. state, in one Shiny for Python app.** Forecast next year's HIV
 diagnoses, chlamydia, gonorrhea or syphilis county by county; draw four regions on the map and ask whether a region's
 HIV burden moves with its STI rates; find spatial clusters; see who lives there and which community organisations serve
-them; and take every result away as a PDF report that anyone can rebuild from its configuration hash.
+them; and take every result away as a PDF report whose configuration hash identifies the run that made it.
 
 [**Open the live app**](https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/) ·
 [**User manual**](https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/) ·
@@ -132,21 +132,26 @@ tracked through year-to-year transitions and summarised as county profiles. By d
 **multiply imputed** (a negative binomial model censored to 1-4, 50 completed data sets, combined by Rubin's rules);
 excluding them, or entering them at 1, 2.5 or 4 cases, is one click in the sidebar and applies to every tab.
 
-### Reports anyone can rebuild
+### Reports you can trace and rerun
 
 ![Four pages of a Georgia HIV diagnoses forecast report: the configuration summary, the county forecast charts, the local Moran cluster map and a page of the mathematical appendix](docs/images/report-pages.png)
 
 The Forecasts and STI Index tabs (and Index OLS on its own) build **PDF reports**, section by section if you like, with
 the full mathematical appendix. Every report records its state, counties, regional assignments, base year, weighting, model specification,
 evaluation period and suppression setting. A 12-character **configuration hash**, printed in each page footer,
-fingerprints the settings and the content of every data file:
+fingerprints the settings and the content of every data file. The hash identifies a configuration record; it is
+not a reproduction package. Rebuilding a report needs the inputs and artifacts the hash points to: the data release
+(`parquet_data.zip`) and, in the default multiple-imputation mode, the imputations that come with the report.
 
 * paste a hash into the sidebar and the app **restores** that run's settings;
 * **Report Assets (.zip)** is the same report as Quarto source (`report.qmd`, rendered with Typst), every figure as PNG
   and the numbers behind every table as CSV;
 * **Reproduction code (.zip)** writes standalone Python and R scripts from the report's configuration. They import
-  nothing from this app and rebuild its tables and figures from `parquet_data.zip`: the Python scripts exactly, the R
-  scripts to rounding.
+  nothing from this app and rebuild its tables and figures from `parquet_data.zip`. The Python scripts reproduce every
+  run exactly, in the default mode by pooling the imputations that come with the report (`imputations.csv`) rather
+  than drawing new ones. The R scripts reproduce forecast runs, and STI Index runs that exclude suppressed counts or
+  set them to 1, 2.5 or 4 cases, to rounding; their imputation path is deferred, so in the default mode they stop and
+  say so.
 
 ## How it works
 
@@ -266,8 +271,9 @@ uv run python scripts/make_data_zip.py --out ~/PATH/parquet_data.zip            
 Every PDF, from the app or the script, is archived in `reports/` with a JSON record of its configuration and a line in
 `reports/report_log.jsonl` (the app's **Report log** tab lists them). Because the hash fingerprints every data file by
 its content, the same settings on the same files give the same hash on any computer and in any time zone. To send a
-reproducible report: the PDF, the code zip and `parquet_data.zip`; the recipient unzips both side by side and runs
-`python reproduce_index_CA.py` or `Rscript reproduce_index_CA.R`.
+reproducible report: the PDF, the code zip (which carries `imputations.csv` in the default mode) and
+`parquet_data.zip`; the recipient unzips both side by side and runs `python reproduce_index_CA.py`, or
+`Rscript reproduce_index_CA.R` outside the default imputation mode.
 
 ## Project layout
 

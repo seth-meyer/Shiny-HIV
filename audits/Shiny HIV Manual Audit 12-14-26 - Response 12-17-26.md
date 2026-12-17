@@ -217,3 +217,10 @@ release has the following parts:
 - **Hashes:** runs the fix does not touch, all of California included, keep their numbers and hashes.
 
 Minnesota's default run, which crashed, now completes.
+
+
+**Residual notes R01–R06 settled (D-83, release 1.7.5).** The auditor's six notes on the summary all held when
+checked; Seth: "Fix and release." All are wording and labels: M2's bracketing, linearity and congeniality claims
+(R01–R03), the dependence ordering in D-78 and the manual (R04), the λ label (R05) and the README's reproduction
+claims (R06). A new test confirms the pooling order. No number or configuration hash changes. Details in the
+residual-notes file.

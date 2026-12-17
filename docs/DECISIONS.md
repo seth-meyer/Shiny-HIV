@@ -1331,3 +1331,32 @@ it for every state. Defaults aren't good enough when the regions are customizabl
   nothing of them.
 - Tests: 4 more in tests/test_audit_semantics.py (Newton converges where Fisher scoring cycles, and the score is
   zero there; converging fits untouched; the positives rule; only changed runs carry the hashed key).
+
+**D-83 (2026-12-17) The auditor's residual notes R01–R06: wording corrected; no estimator, number or hash changes
+(release 1.7.5).** After the summary of 2026-12-17 the auditor sent six residual notes against commit 5b0cba0
+(audits/... Residual notes 12-17-26.md). Each was checked against the code; all six hold. Seth: "Fix and release."
+- R01 (A03): Methods M2 still said the 1 / 2.5 / 4 settings "bracket the results". Now: scenarios, which bracket a
+  rate or a mean of rates but not a slope or an index; the PDF's suppression note says the same.
+- R02: M2 (and the compute_mi docstring, as D-44 had it) said indexes and slopes are "linear in the counts". False:
+  every HIV index is divided by an imputed base-year average, and a mean of ratios is not a ratio of means (the
+  auditor's 1.5 against 4/3). The code already computes each completed panel's indexes and slopes first and then
+  averages; M2 now says so and why the order matters. New test: the pooled county index equals the mean of the
+  completed-panel indexes, and in California differs from the index of the mean counts (largest gap above 1e-3).
+- R03: M2 claimed the imputation model is "congenial with every analysis" because it contains their variables.
+  Withdrawn: sharing variables does not make a negative binomial congenial with normalised, weighted,
+  fixed-effects, CR2 analyses (Meng 1994; Xie and Meng 2017, Statistica Sinica 27). M2 and the module docstring now
+  say the model keeps the analyses' variables, and claim no congeniality.
+- R04 (A06): D-78 said overlap makes "at least one" false alarm less likely and "many" more likely than for
+  independent tests. Overlap alone establishes neither: the distribution of the count depends on how the designs
+  depend on each other. D-78's sentence is withdrawn; the manual (chapters 1, 6, 13 and the rule IDX-REG-09) now
+  says only that, and keeps the Markov bound (at most 12%) and Holm's count, which hold under any dependence.
+- R05 (A20): the D-80 table called lambda the "imputed share". It is (1 + 1/M)B / T, the between-imputation share
+  of the total variance (Barnard and Rubin 1999), not the share of county-years imputed. Relabelled
+  "between-imputation variance share (λ)" in the app, the PDF and the manual, with the definition beside the table;
+  the share of county-years imputed stays a separate measure (chapter 10).
+- R06 (A22): the README said anyone can rebuild a report from its hash. Now: the hash identifies a configuration
+  record; rebuilding needs the data release and, in the default mode, the bundled imputations; the Python scripts
+  reproduce every run, the R scripts all but the default imputation mode (deferred). The website's "rerun it in R or
+  Python" says the same.
+- Numbers: none change (wording and labels only; the new test reads existing results). Configuration hashes
+  unchanged.

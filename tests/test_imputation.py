@@ -249,3 +249,24 @@ def test_imputations_do_not_depend_on_eigenvector_signs(monkeypatch):
         _flipping_eigh(m)
         b, _ = imp.impute_frame(d, 4, np.random.default_rng(7), burn=30, thin=3)
     assert np.array_equal(a, b)
+
+
+@needs_data
+def test_indexes_are_computed_per_completed_panel_then_averaged(ca_mi):
+    """Audit residual note R02 (D-83): an HIV index is divided by an imputed base-year average, so it is not linear
+    in the counts. The pooled county index must be the mean of the completed-panel indexes (analysis first, pooling
+    second), and in California that differs from the index of the mean counts.
+    # R: stopifnot(all.equal(pooled$w, dplyr::summarise(per_m, w = mean(w), .by = c(fips, disease, year))$w))"""
+    from stif import sti_index as si
+    assert 0.5 * (20 / 10 + 20 / 20) == 1.5 and 20 / ((10 + 20) / 2) == 4 / 3   # the auditor's counterexample
+    mi = ca_mi[0]
+    per_m = mi["mi"]["county_hiv"].groupby(["fips", "disease", "year"])["w"].mean().rename("w_mean").reset_index()
+    pooled = mi["county_index"].merge(per_m, on=["fips", "disease", "year"])
+    assert len(pooled) > 1000
+    assert np.allclose(pooled["w"], pooled["w_mean"], rtol=1e-12, equal_nan=True)
+    P = mi["weights"] if mi["cfg"].weighted else None
+    at_mean = si.county_index(mi["cfg"], mi["rates"], P)        # the index of the mean imputed counts
+    both = pooled.merge(at_mean[["fips", "disease", "year", "w"]], on=["fips", "disease", "year"],
+                        suffixes=("", "_at_mean")).dropna(subset=["w", "w_at_mean"])
+    gap = (both["w"] - both["w_at_mean"]).abs()
+    assert gap.max() > 1e-3                                        # the order matters in this run

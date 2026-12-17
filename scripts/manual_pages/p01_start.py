@@ -339,7 +339,7 @@ real.
 **Many comparisons.** The STI Index tab runs **{F['n_designs']} designs**: four regions, two HIV measures and three STIs
 (each pairing is one design). If there were truly no association in any of them and each were judged at the 5% level, about
 {0.05 * F['n_designs']:.1f} intervals would exclude zero by chance. In the California example {F['n_sig']} of the
-{F['n_designs']} intervals exclude zero. That is not a formal test: the designs overlap (they share counties, years and each region's HIV series), and overlapping designs tend to exclude zero together, so a large count by chance is far more likely than for independent tests. A correction valid however the
+{F['n_designs']} intervals exclude zero. That is not a formal test: the designs overlap (they share counties, years and each region's HIV series), so their tests are not independent, and how many exclude zero by chance depends on how they depend on each other. A correction valid however the
 designs overlap (Holm's, over the {F['n_designs']}) leaves {F['holm']}. Read the pattern across designs, not a single interval picked out
 of the {F['n_designs']}.  The STI Index pages and the **Methods** tab describe the checks the app adds.
 
