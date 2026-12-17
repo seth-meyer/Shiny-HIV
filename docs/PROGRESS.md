@@ -204,6 +204,14 @@
 - [x] `scripts/audit_cr2_coverage.py`: design-based coverage of CR2 on the California designs (93.5-99.9%)
 - [x] Manual page 17: audit findings and decisions, with the audit's sources and a contact note
 
+## v1.7.4 (2026-12-17): every imputation model converges; checks and adjustments shown (D-81, D-82)
+
+- [x] Convergence and separation checks on every imputation model; warnings in app and PDF (D-81)
+- [x] Separated published zeros left out; Newton fallback with step-halving; year effects need as many positive
+      county-years as parameters (D-82); hashed `model_adjustments` key only on runs the fix changed
+- [x] Minnesota's default run no longer crashes; verified over all states and 480 random region assignments
+- [x] Methods M2, manual chapter 10 and page 17 updated
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -523,8 +531,18 @@
 - 2026-12-17 (later): the ten remaining items decided and implemented (D-79, release 1.7.2); the audit response
   covers all 22 (audits/). Committed, pushed, merged and deployed (app, manual, website) at Seth's request.
 
-**Next action:** Run the two referred reviews in their own sessions: the A04 convergence flag and the A20 inference
-review (prompts in audits/), starting with A20, since its outcome may change manual wording.
+- 2026-12-17 (later): A20 settled and manual page 17 (audit findings and decisions) added (D-80, release 1.7.3, PR 7);
+  live on app, manual and website.
+
+- 2026-12-17 (evening): A04 settled (D-81, D-82, release 1.7.4). Minnesota's default run crashed and 14 of 320 default
+  imputation models had fits that never converged. Two mechanisms: separation (a year in which every fitted county of
+  the region is a published zero) and Fisher-scoring cycles at large dispersion. Fix: separated zeros left out, Newton
+  fallback, year effects only with enough positive county-years; every model checked and adjustments reported.
+  Verified on every state's default regions and the 59 random assignments that produced separation. California's
+  numbers and hashes unchanged.
+
+**Next action:** Decide which of the audit's deferred enhancements to take up, if any: the simulated funnel, a
+calibrated rejection-count test, a county-membership field, a smearing correction, the R imputation path.
 
 ## Open questions for Seth
 

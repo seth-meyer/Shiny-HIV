@@ -14,6 +14,7 @@ import numpy as np
 
 from . import assets, codegen, data
 from . import forecast as fc
+from . import imputation as imp
 from . import index_ols as io
 from . import pooled_ols as po
 from . import records, reports
@@ -113,7 +114,10 @@ def run_index(cfg: si.IndexConfig) -> dict:
     if sf.uses_ml(cfg):
         watchdog.beat("2024 STI forecasts by region: Ridge, LASSO and elastic net")
         sf.ml_forecasts(cfg.state, sf.region_key(cfg))          # cached: si.compute() reads the same forecasts
-    res = si.compute(cfg)
+    try:
+        res = si.compute(cfg)
+    except imp.ImputationError as exc:          # an imputation model with no finite fit, explained (D-81)
+        raise RunError(str(exc)) from exc
     r = res.get("results")
     if r is None or len(r) == 0:
         raise RunError(_no_overlap_message(cfg, res))

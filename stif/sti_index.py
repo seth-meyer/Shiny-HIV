@@ -378,6 +378,41 @@ def pool_robustness(R: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def mi_warnings(res: dict) -> list[str]:
+    """One plain sentence for each imputation model whose fit is not to be trusted (audit A04, D-81): final-draw IRLS
+    fits that did not converge even with the Newton fallback (D-82), or a covariance with a negative eigenvalue beyond
+    rounding. Empty when every model is clean, and for runs made before D-81 (no such diagnostics). What D-82 changed
+    in a model is in mi_adjustments.
+    # R: subset(diagnostics, fits_unconverged > 0 | v_indefinite > 0)"""
+    dg = (res.get("mi") or {}).get("diagnostics")
+    if dg is None or dg.empty or "fits_unconverged" not in dg:
+        return []
+    cfg, out = res["cfg"], []
+    for _, q in dg[dg["n_suppressed"] > 0].iterrows():
+        bad = []
+        if q["fits_unconverged"] > 0:
+            bad.append(f"{int(q['fits_unconverged'])} of {int(q['fits'])} final model fits did not converge")
+        if q["v_indefinite"] > 0:
+            bad.append(f"{int(q['v_indefinite'])} coefficient covariances were not positive semi-definite")
+        if bad:
+            out.append(f"{cfg.region_label(q['region'])}, {LABEL[q['hiv']]}: " + "; ".join(bad) + ". The "
+                       f"{int(q['n_suppressed'])} imputed county-years of this model are less reliable than the "
+                       "others; compare with 'Exclude suppressed counts'.")
+    return out
+
+
+def mi_adjustments(res: dict) -> list[str]:
+    """One sentence per imputation model that D-82 changed: separated published zeros left out, Newton fallbacks, a
+    linear trend in place of year effects. Information, not a warning: each makes the model fit as it should.
+    # R: subset(diagnostics, n_separated > 0 | fits_newton + grid_newton > 0 | trend_by_positives)"""
+    dg = (res.get("mi") or {}).get("diagnostics")
+    if dg is None or dg.empty or "fits_newton" not in dg:
+        return []
+    cfg = res["cfg"]
+    return [f"{cfg.region_label(q['region'])}, {LABEL[q['hiv']]}: " + "; ".join(ph) + "."
+            for _, q in dg[dg["n_suppressed"] > 0].iterrows() if (ph := imp.adjustment_phrases(q))]
+
+
 def mi_table_num(res: dict) -> NumTable | None:
     """The imputation model behind each region x HIV measure: suppressed county-years imputed, the mean imputed
     count, the dispersion, the STI coefficients (log-rate change per index unit; median and 95% of draws) and the
@@ -393,7 +428,8 @@ def mi_table_num(res: dict) -> NumTable | None:
         lam = rs.loc[(rs["region"] == q["region"]) & (rs["hiv"] == q["hiv"]), "mi_lambda"]
         row = {"Region": cfg.region_label(q["region"]), "HIV measure": LABEL[q["hiv"]],
                "Imputed": int(q["n_suppressed"]), "Mean count": q["mean_imputed"], "Dispersion": q["alpha"],
-               "Max lambda": float(lam.max()) if lam.notna().any() else np.nan}
+               "Max lambda": float(lam.max()) if lam.notna().any() else np.nan,
+               "Unconverged": q.get("fits_unconverged", np.nan), "Zeros left out": q.get("n_separated", np.nan)}
         for s in STIS:
             for k in ("median", "lo", "hi"):
                 row[f"{s} {k}"] = q.get(f"g_{s}_{k}", np.nan)
@@ -406,6 +442,8 @@ def mi_table_num(res: dict) -> NumTable | None:
     cols += [(f"g {LABEL[s].split(' ')[0].lower()}", "ci", f"{s} median", f"{s} lo", f"{s} hi", 3, "-")
              for s in STIS]
     cols.append(("Max λ", "fixed", "Max lambda", 2))
+    if "fits_unconverged" in dg:                                     # D-81; runs made before it lack the columns
+        cols += [("Unconverged", "fixed", "Unconverged", 0), ("Zeros left out", "fixed", "Zeros left out", 0)]
     return NumTable(pd.DataFrame(rows), cols)
 
 
