@@ -89,7 +89,7 @@ $$
 \mathrm{Elastic\ net}:\ \min_{\beta}\ \frac{1}{2n}\|z-X\beta\|_2^2+\alpha\left(\rho\|\beta\|_1+\frac{1-\rho}{2}\|\beta\|_2^2\right)
 $$
 
-Regressors are median-imputed (a missing-value indicator is added for each regressor with missing training values), then standardised. Each model is pooled across the training-pool counties and refit for every forecast year *T* on target years before *T* (rolling origin); the first forecast needs 5 lag years and 3 training years. The penalty α (and the elastic-net mix ρ ∈ {0.2, 0.5, 0.8}) is chosen by 5-fold cross-validation with whole years held out. For Ridge the whole α path comes from one SVD per fold, $X_c=UDV^{\prime}$:
+Regressors are median-imputed (a missing-value indicator is added for each regressor with missing training values), then standardised. Each model is pooled across the training-pool counties and refit for every forecast year *T* on target years before *T* (rolling origin); the first forecast needs 5 lag years and 3 training years. The penalty α (and the elastic-net mix ρ ∈ {0.2, 0.5, 0.8}) is chosen by 5-fold cross-validation over the years before *T*, with whole years held out (the folds are not in time order). For Ridge the whole α path comes from one SVD per fold, $X_c=UDV^{\prime}$:
 
 $$
 \hat{\beta}(\alpha)=V\,\mathrm{diag}\left(\frac{d_k}{d_k^{2}+\alpha}\right)U^{\prime}(z-\bar{z})
@@ -101,7 +101,7 @@ $$
 \left[\ \exp(\hat{z}_{iT}+q^{(b)}_{0.025})-1,\ \exp(\hat{z}_{iT}+q^{(b)}_{0.975})-1\ \right]
 $$
 
-The 95% interval adds quantiles *q* of out-of-fold residuals taken within 4 county-population bins *b* (small counties are noisier), floored at zero. The naive benchmark repeats the latest observed year. Back-test metrics on published actuals: RMSE of $\hat z - z$, MAE per 100,000 and interval coverage; skill = 1 - RMSE / RMSE(naive). The preferred model has the lowest county RMSE (the pool's when the county has under 3 back-test years); RMSEs within 2% tie, and ties go to the model with fewer non-zero coefficients.
+The 95% interval adds quantiles *q* of out-of-fold residuals taken within 4 county-population bins *b* (small counties are noisier), floored at zero. The naive benchmark repeats the latest observed year. Back-test metrics on published actuals: RMSE of $\hat z - z$, MAE per 100,000 and interval coverage; skill = 1 - RMSE / RMSE(naive). The preferred model has the lowest county RMSE (the pool's when the county has under 3 back-test years); RMSEs within 2% tie, and ties go to the model with fewer non-zero coefficients. The same back-test chooses the model and reports its metrics, so the preferred model's RMSE, skill and coverage are selected, not held out; and because the folds are not in time order, the out-of-fold residuals are errors at held-out years between training years, typically somewhat smaller than one-year-ahead errors. The point forecast is $\exp(\hat z)-1$ with no retransformation correction, so it estimates a median-type value of *y*, not its mean.
 
 $$
 \hat{y}^{\mathrm{basket}}_{T}=\sum_{i\in B}\pi_{i}\,\hat{y}_{iT},\qquad \pi_{i}=P_{iT}\,/\sum_{l\in B}P_{lT}

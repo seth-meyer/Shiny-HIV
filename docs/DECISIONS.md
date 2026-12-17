@@ -1142,3 +1142,51 @@ and settings (Seth: "add the build provenance guard to build_manual.py").**
   each kind of change is named; a stale cache is refused, a current one loaded); the fingerprint and refusal tests
   fail with the docstring stripping or the refusal switched off.
 
+
+**D-78 (2026-12-17) The manual's wording is corrected where the 2026-12-14 methodological audit found it said more
+than the analysis supports; no estimator, default, sample or published number changes (Seth, item by item: A03,
+A04, A05, A06 (b), A07 (b), A09, A10, A13, A15, A16, A17; A20 to a separate review). Release 1.7.1.**
+- Why: an independent audit (audits/Shiny HIV Manual Audit 12-14-26.md; review in audits/Shiny HIV Manual
+  Audit 12-14-26 - Phase A review 12-17-26.md) found statements that hold only under assumptions the manual did not state. Each was checked against
+  the code or recomputed before it was accepted; the audit's own rule applied: approving a wording correction is
+  not approving a change to an estimator, default, sample or result.
+- A03, A09 (chapter 10): the bound settings are two **scenarios**, not bounds: a rate or a mean of rates is bracketed
+  by them, a slope or an index need not be (toy counterexample in tests). A published county's rate is fixed in every
+  mode but its **index** is not: the region's base-year average includes the suppressed counties (Los Angeles 2010:
+  2.88 at 1 case, 2.79 imputed, 2.66 excluded, 2.44 at 4 cases); for a never-suppressed county the 4-case setting
+  gives the lowest index. DATA-PRO-03, DATA-REG-02, Q-DATA-12 and the "Robust" self-check corrected.
+- A04 (chapter 10): what the imputation model assumes: its 2024 STI inputs are forecasts (D-45); results are
+  conditional on the model; two sampler approximations (grid for log alpha, refreshed every MI_REFRESH iterations;
+  normal approximation for beta; M2, D-76). The missing convergence flag in `nb_irls` goes to a separate session
+  (audits/Prompt A04 - imputation convergence flag.md).
+- A05 (chapters 5, 6): a 2024 forecast STI value uses no HIV data but is not independent of HIV, and the 2024-
+  inclusive standard errors ignore forecast error; the write-up now quotes the 2008-2023 fit each run already makes
+  (CA: 10 of 24 in both; median slope change 0.004, at most 0.035).
+- A06 (chapters 3, 6, 13; option b): the 24 designs overlap, which makes "at least one" false alarm less likely than
+  for independent tests but "many" more likely, so a count of designs excluding zero is not a test. The manual now
+  says so, gives the bound valid under any overlap (Markov: 0.05 x 24 / 10 = 12%) and the number left after Holm's
+  correction over the designs (CA: 1 of 10). Computed in `build_manual.facts`; reported beside the results, not a
+  new default or a change to the app.
+- A07 (chapter 3; option b): the funnel benchmark is not 5% x 46 = 2.3. With whole-number counts and CDC showing an
+  HIV count only when it is 0 or at least 5, about 4.4 of the 46 published counties would lie outside by chance
+  (`fig_start.chance_outside`: exact Poisson for the drawn limits, conditional on publication; pooled rate taken as
+  known, no over-dispersion). 25 lie outside, 11 of them among the 15 counties of 500,000+, which always publish:
+  the conclusion stands, the benchmark is corrected.
+- A10 (chapter 3): how a denominator is found when a year cannot supply it (implied, interpolated, carried, state
+  share; `scripts/build_population.py`).
+- A13 (chapter 5): a jump in a region's index "may come from" which counties are counted, not "comes in part".
+- A15, A16, A17 (chapters 5, 8; Methods M3; the Forecasts tab's verdict): cross-validation is over the years before
+  the origin with whole years held out, not in time order (a perturbation test confirms no later year reaches an
+  earlier origin); the preferred model is the lowest back-test RMSE of the penalised models, ties within 2% to the
+  fewest inputs, naive a benchmark only, and its RMSE is the one that chose it (a little optimistic); exp(RMSE) - 1 is
+  a rough factor on (1 + rate), not a percentage error (the app's verdict said "typical error"; `forecast.py`);
+  intervals are nominal 95%, observed 93% held out in CA; scored county-years are the published ones (352 of 464;
+  107 suppressed, median population 40,657 against 247,660 scored); the point forecast exp(z) - 1 is median-type.
+- A20: inference wording ("wider intervals", CR2 df as low as 1.45, few clusters) goes to a separate review
+  (audits/Prompt A20 - inference review.md); unchanged here.
+- Not yet decided: A01, A02, A08, A11, A12, A14 (beyond the winner rule above), A18, A19, A21, A22; a second
+  release follows. Response to the audit: audits/ (written when all 22 are decided).
+- Checked: `build_manual.py --refresh` gives the same four configuration hashes (1b5fb1097a49, 8e88dba5717e,
+  4d52e36ee18e, 1482a1fa8a0e), results, TWFE results, county and region indexes, robustness, imputation draws and
+  back-test forecasts as before; only `stif/forecast.py` and `stif/methods.py` changed in the provenance record
+  besides the release number. New tests: tests/test_audit_semantics.py (7).

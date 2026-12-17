@@ -93,8 +93,11 @@ rose.
 - **Partial R²** is the share of the HIV index's differences between counties (within a year) that the STI index
   accounts for: {r['r2_partial']:.0%} for the clearest design.
 - With {F['n_designs']} designs, about {chance:.1f} would exclude zero by chance alone even if there were no association at
-  all ({F['n_designs']} x 0.05; the designs are correlated, so this is a rough guide). {F['n_sig']} of {F['n_designs']}
-  exclude zero here, many more than that. Read the pattern across designs, not one interval picked out.""")
+  all ({F['n_designs']} x 0.05; that expectation holds however the designs overlap). {F['n_sig']} of {F['n_designs']}
+  exclude zero here. That is not a test: the designs overlap (they share counties, years and each region's HIV series), and overlapping designs tend to exclude zero together, so a large count by chance is far more likely than for independent tests. Without a model of the overlap, the count
+  only shows that so many by chance has a probability of at most {F['markov']:.0%}. Holm's correction for the
+  {F['n_designs']} designs, valid however they overlap, leaves {F['holm']} of the {F['n_sig']}. Read the pattern across
+  designs, not one interval picked out.""")
 
     # ---------------------------------------------------------------------------------------------------------------
     M.md("**Pane 1: the design explorer.** Pick any of the designs from the dropdown. The points are county-years (HIV "
@@ -127,8 +130,9 @@ si.table2(res)'''],
         f"{F['n_sig_hiv_diagnoses']} of {F['n_hiv_diagnoses']} for HIV diagnoses, {F['n_sig_hiv_prevalence']} of "
         f"{F['n_hiv_prevalence']} for prevalence. The clearest is {F['ex_sig']}; in rates, {PER} more {sl} cases per "
         f"100,000 goes with an {hl} rate {r['rate_diff']:.1f} per 100,000 higher. \n\nA large slope can still be "
-        f"uncertain: {F['ex_null']}. About {chance:.1f} of {F['n_designs']} intervals would exclude zero by chance alone, so "
-        f"{F['n_sig']} is more than chance explains. \n\nImputation: {F['M']} completed datasets stand in for the "
+        f"uncertain: {F['ex_null']}. About {chance:.1f} of {F['n_designs']} intervals would exclude zero by chance alone, but "
+        f"the designs overlap, so the {F['n_sig']} is not a test; after Holm's correction for the {F['n_designs']} "
+        f"designs, {F['holm']} remain{'s' if F['holm'] == 1 else ''}. \n\nImputation: {F['M']} completed datasets stand in for the "
         f"{F['n_imputed']} suppressed county-years. The share of a slope's uncertainty that comes from imputing "
         f"(*mi_lambda*) is at most {F['max_lambda']}; where it is large, the suppressed counts matter to the answer. "
         f"Relative to {b}, all of this is about differences between counties within a year.",
@@ -184,7 +188,8 @@ si.table2(res)'''],
           "{measure} rate {rate_diff} per 100,000 higher, relative to {base_year}. It is a difference between "
           "counties, not an effect.", "IDX-REG-11"),
          ("Q-IDX-62", "Several of my intervals exclude zero; is that real or luck?", "{n_sig} of {n_designs} intervals "
-          "exclude zero; about {chance} would by chance alone. Read the pattern across designs, not a single "
+          "exclude zero; about {chance} would by chance alone, but overlapping designs exclude zero together, so the count "
+          "is not a test ({n_holm} after Holm's correction). Read the pattern across designs, not a single "
           "interval.", "IDX-REG-09"),
          ("Q-IDX-63", "Why is my interval so wide?", "This slope comes from only {counties} counties, so its interval "
           "is wide and its degrees of freedom small; the app's CR2 intervals widen honestly with few counties.",
@@ -210,7 +215,11 @@ si.table2(res)'''],
         report=f"Relative to {b}, in {reg}, county-years with a higher {sl} index than the region's other counties in the "
                f"same year had a higher HIV {hl[4:]} index (slope {r['slope']:.2f}, 95% CR2 interval {r['ci_l']:.2f} to "
                f"{r['ci_u']:.2f}; {int(r['counties'])} counties); {F['n_sig']} of {F['n_designs']} regional designs had "
-               "intervals excluding zero. These are associations, not effects.",
+               "intervals excluding zero"
+               + (f" (the 2024 STI values are forecasts; over {F['alt_sample']}, with published STI values only, "
+                  f"{F['alt_n_sig']} of {F['n_designs']}, and the slopes change by a median of {F['chg24_med']:.3f}, "
+                  f"at most {F['chg24_max']:.3f})" if F.get("alt_sample") else "")
+               + ". These are associations, not effects.",
         check=[(f"{nm} has slope {r['slope']:.2f}, 95% interval [{r['ci_l']:.2f}, {r['ci_u']:.2f}]. What does "
                 f"{r['slope']:.2f} mean?",
                 f"A county whose {sl} index is one point (one {reg} {b} mean {sl} rate) above the region's other "
@@ -220,8 +229,10 @@ si.table2(res)'''],
                 "association?",
                 f"No: the data cannot tell a positive from a negative association. California example: {F['ex_null']}."),
                (f"{F['n_sig']} of {F['n_designs']} intervals exclude zero. How many would by chance alone?",
-                f"About {chance:.1f} ({F['n_designs']} x 5%), so the pattern is more than chance, though the designs are "
-                "correlated.")])
+                f"About {chance:.1f} ({F['n_designs']} x 5%) on average, however the designs overlap. But overlapping "
+                "designs tend to exclude zero together, so the count is not a test: at most it says that so many by "
+                f"chance has a probability of no more than {F['markov']:.0%}. Holm's correction, valid under any "
+                f"overlap, leaves {F['holm']}. Report all {F['n_designs']}.")])
 
     # ---------------------------------------------------------------------------------------------------------------
     M.panel(

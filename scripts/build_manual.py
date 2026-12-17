@@ -244,8 +244,23 @@ def facts(c: dict) -> dict:
     F.update({k: sm[k] for k in ("n_designs", "n_positive", "n_sig", "n_sig_hiv_diagnoses", "n_sig_hiv_prevalence",
                                  "n_hiv_diagnoses", "n_hiv_prevalence", "fe_n_shrink", "fe_n", "fe_n_negative")})
     F["fe_median_ratio"] = sm["fe_median_ratio"]
+    # the observed-STI window beside the main sample: the same 24 designs without the forecast 2024 STI values (A05)
+    alt = [s_ for s_ in res["samples"] if s_ != res["main_sample"]]
+    if alt:
+        a_ = res["results"]
+        a_ = a_[(a_["sample"] == alt[0]) & (a_["counties"] > 1)]
+        F.update({"alt_sample": alt[0], "alt_n_sig": int(((a_["ci_l"] > 0) | (a_["ci_u"] < 0)).sum()),
+                  "chg24_med": sm["slope_change_2024_median"], "chg24_max": sm["slope_change_2024_max"]})
     m = res["results"]
     m = m[m["sample"] == res["main_sample"]].copy()
+    # Holm's step-down correction over the main sample's designs: valid however the designs overlap (audit A06)
+    pv = np.sort(m.loc[m["counties"] > 1, "p"].dropna().to_numpy())
+    holm = 0
+    for i_, p_ in enumerate(pv):
+        if p_ > 0.05 / (len(pv) - i_):
+            break
+        holm += 1
+    F["holm"], F["markov"] = holm, (0.05 * F["n_designs"] / F["n_sig"]) if F["n_sig"] else float("nan")
     sig = (m["ci_l"] > 0) | (m["ci_u"] < 0)
     ex = m[sig].sort_values("p").iloc[0]
     F["ex_sig"] = f"{design(ex)}: slope {ex.slope:.2f}, 95% interval {iv(ex)}"

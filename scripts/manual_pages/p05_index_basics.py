@@ -236,8 +236,11 @@ sf.table_num(res).display()'''],
         "choose, it runs a **back-test**: it pretends each past year is the future, forecasts it using only earlier "
         "years, and compares the forecast with the published value. The **RMSE** (root mean squared error) is the "
         "typical size of the miss, measured on the log(1 + rate) scale; lower is better. The **naive forecast** "
-        "simply repeats the last published value (2023 for 2024); a model is only worth using if its RMSE beats it. "
-        "The model with the lowest RMSE wins and gives the 2024 values (D-45). Those values then enter the "
+        "simply repeats the last published value (2023 for 2024). It is a benchmark, not a candidate: the winner is "
+        "the one of the three models with the lowest back-test RMSE (a model within 2% of the lowest that uses fewer "
+        "inputs wins a tie), even where it does not beat the naive forecast, and it gives the 2024 values (D-24, "
+        "D-45). The RMSE that picked the winner is also the one reported, so the winner's RMSE is a little "
+        "optimistic. Those values then enter the "
         "regressions as the 2024 year, with the other years' published rates (D-45).",
         f"Of the {F['n_winners']} region-STI designs, the back-test picked {F['model_counts']}. "
         + (f"The winner does not beat the naive last-value forecast in {and_list(F['naive_wins'])}: there, the "
@@ -260,12 +263,15 @@ sf.table_num(res).display()'''],
          ("Q-IDX-16", "What does RMSE mean here?", "It is the typical size of the forecast's miss in past years, on "
           "the log(1 + rate) scale. Lower is better; the winner has the lowest RMSE among the models.",
           "IDX-WIN-01")],
-        "Forecasts carry no HIV term, so a 2024 STI value holds no HIV information (D-45). The regressions' standard "
-        "errors ignore forecast error. Methods M5, *2024 STI values*.",
+        "Forecasts use no HIV data (D-45): a 2024 STI value is built from earlier STI rates only. Those rates are "
+        "themselves correlated with HIV, so the forecast is not independent of HIV, but no HIV value enters it. Every "
+        "2024-inclusive slope, interval and p-value treats the forecast values as if they were data: the regressions' "
+        "standard errors ignore forecast error. Each run also fits 2008-2023 (published STI values only); page 6 "
+        "reports both. Methods M5, *2024 STI values*.",
         steps=["Leave **Include forecast 2024 STI values** on and **2024 STI forecast** at *Ridge, LASSO or elastic net, "
                "chosen per region by back-test*.", "Press **Compute index**; the grid above the tabs lists the winners.",
                "Open **Trends** and read the table under the chart for each model's RMSE."],
-        can=["See which model was chosen for each region and STI, and by how much it beat repeating 2023.",
+        can=["See which model was chosen for each region and STI, and whether it beat repeating 2023.",
              "Tell which 2024 points rest on a weak forecast."],
         cannot=["Treat 2024 STI values as observed.", "Learn anything about 2024 HIV from them (they carry no HIV term)."],
         report="STI rates for 2024 were forecast region by region with the model that had the lowest rolling-origin "
@@ -310,7 +316,9 @@ si.table1(res)'''],
           "of funding or policy.", "Methods M5, M8"),
          ("IDX-TRD-02", "region_index: n_obs + n_imputed in year t != in base_year (same region and measure)",
           "In {region}, {measure} has a value for {n_t} counties in {year} against {n_base} in {base_year}; part of "
-          "the change in the index comes from which counties are counted, not only from rates.",
+          "the change in the index may come from which counties are counted, not only from rates (equal counts can "
+          "also hide different counties). Compare the counties present in both years before attributing a change "
+          "to either.",
           "stif/sti_index.py region_index; D-03"),
          ("IDX-TRD-03", "**needs new field**: the set of counties with a value differs between base_year and t "
           "(region_index keeps only the count)", "In {region}, {measure} counts different counties in {year} than in "
@@ -331,8 +339,8 @@ si.table1(res)'''],
           "{base_year} average. The index describes change relative to {base_year}. It does not measure the effect of "
           "funding or policy.", "IDX-TRD-01, IDX-TRD-06"),
          ("Q-IDX-05", "Why did the index jump in one year?", "In {region}, {measure} has a value for {n_t} counties in "
-          "{year} against {n_base} in {base_year}; part of the change in the index comes from which counties are "
-          "counted, not only from rates.", "IDX-TRD-02"),
+          "{year} against {n_base} in {base_year}; part of the change in the index may come from which counties are "
+          "counted, not only from rates. Compare the counties present in both years before attributing the jump.", "IDX-TRD-02"),
          ("Q-IDX-17", "If the base year is 1, why is Los Angeles's index about 3 in 2010?", "Only the region's "
           "average county is 1 in {base_year}. A county far above its region's average has an index well above 1 "
           "even in the base year.", "IDX-TRD-08"),

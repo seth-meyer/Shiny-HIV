@@ -177,6 +177,25 @@ population from CDC's own published counts and rates (population = 100,000 x cas
 population, so a rate the app shows is the rate CDC published (docs/METHODS.md, M1). The Census and the American
 Community Survey populations are offered in the **Population source** setting for weighting only.
 
+**How a denominator is found when a year cannot supply it.** The formula needs a published count and a published rate,
+both above zero, so a zero, a suppressed count or an unpublished year gives no denominator of its own. The data build
+(`scripts/build_population.py`; docs/DATA_DICTIONARY.md, column `method`) fills them in this order:
+
+1. **Implied** from the county's own published numbers that year. For the **total** population (STI rates) it is the
+   median over chlamydia, gonorrhea and syphilis. For the **13+** population (HIV rates) it comes from HIV
+   prevalence first, because prevalence counts and rates are larger, so the rate's one-decimal rounding matters
+   less; HIV diagnoses fill the county-years prevalence lacks.
+2. **Interpolated** log-linearly between the county's own implied years.
+3. **Carried** flat before the county's first and after its last implied year.
+4. **State share**, for a county whose HIV is never published: its total population times the state's median 13+
+   share (counties with a prevalence rate of at least 50 per 100,000 set the share).
+
+So the 13+ denominator that turns a suppressed count of 1 or 4 into a rate band is usually the county's prevalence
+denominator, for that year or interpolated. A published zero is never replaced: its rate is 0 whatever the
+denominator. Rates are published to one decimal, so an implied population carries that rounding; with a prevalence
+rate of 50 or more the error is at most about 0.1%. Alaska has no 13+ denominator at all (every county HIV value is
+suppressed), so its HIV rates cannot be bounded.
+
 **Worked example.** {ff['n_zero']} of California's {ff['n']} counties published a rate of zero for HIV diagnoses in {yr}.
 A county with a rate of 0 had zero diagnoses among people aged 13+ that year; it did not have "no HIV".
 """)
@@ -243,16 +262,20 @@ from manual_pages.fig_start import funnel_figure
 funnel_figure("hiv_diagnoses")
 """)
     M.md(f"""
-**How to read it.** Blue dots lie inside the limits: their rates are what chance alone would produce around the pooled
+**How to read it.** Blue dots lie inside the limits: their rates are consistent with chance alone around the pooled
 rate. Orange dots lie outside: their rates are further from the pooled rate than chance alone would usually put them. The
 funnel is wide on the left (small counties) and narrow on the right (large counties). Counties with a suppressed
 count are not on the figure, because a suppressed rate is unknown (the small counties with a published count are the
 ones that happened to have 0 or 5 or more cases).
 
 **In {yr}** (the pooled rate was {ff['rate0']:.1f} per 100,000): {ff['n_out']} of {ff['n']} counties lie outside the
-limits ({ff['n_above']} above, {ff['n_below']} below). If all counties had the same underlying rate, about 1 in 20
-would ({0.05 * ff['n']:.1f} counties). More counties than that lie outside, so California's counties differ by more than
-chance alone; the funnel cannot say why. With the limits as drawn, a county of {ff['small']:,} people could show a rate as high as {ff['hi_small']:.1f} per
+limits ({ff['n_above']} above, {ff['n_below']} below). If all counties had the same underlying rate, how many would?
+Not simply 1 in 20 ({0.05 * ff['n']:.1f} counties): counts are whole numbers, and CDC shows a count only when it is 0
+or at least 5, so the small counties on the figure are the ones whose counts happened to land away from the middle.
+Allowing for both, about {ff['exp_shown']:.1f} of these {ff['n']} published counties would lie outside by chance alone
+(treating the pooled rate as known and the counts as Poisson). {ff['n_out']} is far more, so California's counties
+differ by more than chance alone; the funnel cannot say why. Most of the excess is among the largest counties, which
+always publish: {ff['n_large_out']} of the {ff['n_large']} with 500,000 or more people aged 13+ lie outside. With the limits as drawn, a county of {ff['small']:,} people could show a rate as high as {ff['hi_small']:.1f} per
 100,000 with nothing unusual going on, while a county of {ff['big']:,} people could not go above {ff['hi_big']:.1f}.
 
 **What this means.** A rate from a small county is imprecise: its place in a ranking or on a map says as much about
@@ -316,8 +339,8 @@ real.
 **Many comparisons.** The STI Index tab runs **{F['n_designs']} designs**: four regions, two HIV measures and three STIs
 (each pairing is one design). If there were truly no association in any of them and each were judged at the 5% level, about
 {0.05 * F['n_designs']:.1f} intervals would exclude zero by chance. In the California example {F['n_sig']} of the
-{F['n_designs']} intervals exclude zero, more than chance alone would suggest; the designs overlap (they share counties
-and years), so this is a guide and not a formal test. Read the pattern across designs, not a single interval picked out
+{F['n_designs']} intervals exclude zero. That is not a formal test: the designs overlap (they share counties, years and each region's HIV series), and overlapping designs tend to exclude zero together, so a large count by chance is far more likely than for independent tests. A correction valid however the
+designs overlap (Holm's, over the {F['n_designs']}) leaves {F['holm']}. Read the pattern across designs, not a single interval picked out
 of the {F['n_designs']}.  The STI Index pages and the **Methods** tab describe the checks the app adds.
 
 **Fixed effects, in plain words.** A "fixed effect" is a way of comparing like with like. **Year effects** remove anything that
@@ -386,8 +409,9 @@ else:
         (f"In {yr}, {ff['n_out']} of {ff['n']} California counties lie outside the funnel's limits. Does that mean those "
          "counties are doing worse?",
          "No. It means their rates are further from the pooled rate than chance alone would usually put them: for any "
-         "reason, including real differences, different testing, reporting or population mix. About 1 in 20 would be "
-         "outside even with no differences. 'Outside' is not 'worse' (or 'better')."),
+         "reason, including real differences, different testing, reporting or population mix. Some would be outside "
+         f"even with no differences (about {ff['exp_shown']:.0f} of {ff['n']} here, allowing for suppression). "
+         "'Outside' is not 'worse' (or 'better')."),
         ("A county's HIV-diagnosis rate was 0 in one year. Is that evidence that HIV does not occur there?",
          "No. A published zero is a true count of zero diagnoses that year, but with a small population a rate of zero is "
          "what a modest underlying rate often produces. One more case would change it from zero to a positive rate."),

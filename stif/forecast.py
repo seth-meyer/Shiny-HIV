@@ -457,7 +457,7 @@ def choose_model(county_err, state_err, fits_next, models=MODELS):
     pick = min(tied, key=lambda m: (nz.get(m, np.inf), scores[m]))
     where = "this county" if use_county else "the training pool (too few county years)"
     reason = (f"**{pick}** has the lowest one-year-ahead error of the models run, for {where}: RMSE "
-              f"{scores[pick]:.3f} on the log scale, about {np.expm1(scores[pick]) * 100:.0f}% typical error.")
+              f"{scores[pick]:.3f} on the log scale (a factor of about {np.expm1(scores[pick]) * 100:.0f}% on 1 + rate).")
     if len(tied) > 1:
         reason += f" It ties with {', '.join(m for m in tied if m != pick)} and uses fewer coefficients."
     naive = basis.get(NAIVE, np.nan)

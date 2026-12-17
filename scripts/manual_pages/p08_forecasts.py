@@ -24,16 +24,20 @@ GLOSSARY = [
     ("Back-test (rolling origin)", "Forecasting each past year using only earlier years, then comparing with what was "
      "published (stif/forecast.py, run_backtest)."),
     ("Naive forecast", "Next year equals the last published value (the benchmark every model has to beat)."),
-    ("log(1 + rate)", "The scale the models work on: compresses large rates so that an error of 0.1 means roughly 10% "
-     "off, whatever the size of the county (for rates well above 1 per 100,000)."),
+    ("log(1 + rate)", "The scale the models work on: compresses large rates so that an error of 0.1 means (1 + rate) "
+     "is about 10% off, whatever the size of the county; that is close to 10% of the rate itself only for rates well "
+     "above 1 per 100,000."),
     ("RMSE (log)", "Typical forecast error on the log(1 + rate) scale: square the errors, average, take the square "
-     "root; lower is better. exp(RMSE) - 1 is about the typical percentage error."),
+     "root; lower is better. exp(RMSE) - 1 restates it as a factor on (1 + rate), e.g. 0.14 -> about 15%; it is a "
+     "rough guide, not a measured percentage error."),
     ("Skill", "1 - RMSE(model) / RMSE(naive). Above 0: the model beat last year's value; 0: a tie; below 0: it did "
      "worse."),
-    ("Out-of-fold residual", "A forecast error on a county-year that the model did not see when it made that "
-     "forecast (whole years are held out in turn). The 95% interval is built from them."),
-    ("95% forecast interval", "A range built from past out-of-fold errors, wider for smaller counties; the "
-     "published value should fall inside in about 19 county-years of 20."),
+    ("Out-of-fold residual", "An error on a county-year that the model did not see when it was fitted (whole "
+     "training years are held out in turn, in any order, so a held-out year can sit between training years). The "
+     "95% interval is built from them."),
+    ("95% forecast interval", "A range built from past out-of-fold errors, wider for smaller counties, designed to "
+     "hold the published value in about 19 county-years of 20 (nominal 95%); the back-test reports how often it "
+     "did."),
     ("Shrinkage (penalty)", "Pulling coefficients toward zero on purpose so that the model does not chase noise; "
      "the penalty strength is chosen by cross-validation."),
     ("Ridge", "Shrinks every coefficient a little; none becomes exactly zero."),
@@ -89,6 +93,16 @@ def _facts(c: dict) -> dict:
     }
     fx["la_skill"] = 1 - fx["la"][pick] / fx["la"][NAIVE]
     fx["pool_skill"] = 1 - fx["pool"][pick] / fx["pool"][NAIVE]
+    # the scored sample: forecasts the back-test made against those it could score (published targets only)
+    p_ = ctx["bt"]["preds"]
+    pm = p_[(p_["model"] == pick) & (p_["year"] >= first) & (p_["year"] <= yt) & p_["pred_log"].notna()]
+    pc = pm.merge(ctx["actual"][["fips", "year", "rate", "population"]], on=["fips", "year"], how="left")
+    fx["n_forecast"], fx["n_skipped"] = len(pc), int(pc["rate"].isna().sum())
+    fx["pop_scored_med"] = float(pc.loc[pc["rate"].notna(), "population"].median())
+    fx["pop_skipped_med"] = float(pc.loc[pc["rate"].isna(), "population"].median())
+    n_m = fx["n_forecast"] - fx["n_skipped"] - fx["n_scored"]
+    fx["masked_note"] = (f", and {n_m} because the naive forecast had no value to compare (every model is scored on "
+                         "the same county-years)" if n_m > 0 else "")
     fx["la_pct"] = float(np.expm1(fx["la"][pick]))
     fx["la_pct_naive"] = float(np.expm1(fx["la"][NAIVE]))
     return fx
@@ -125,7 +139,8 @@ years, and (in the default set-up) the other infections' rates in the last year.
 
 
 The models work on the **log(1 + rate)** scale. That scale squeezes large rates together, so that an error of 0.1 means
-roughly "10% off" whether the county has 3 or 30 cases per 100,000 (it is only approximate for rates close to 0). The
+that (1 + rate) is about "10% off" whether the county has 3 or 30 cases per 100,000; for rates close to 0 that is not
+10% of the rate itself. The
 forecast is turned back into a rate per 100,000 before it is shown.
 
 **The back-test: checking against the past, honestly.** A forecaster that is only judged on data it has already seen
@@ -164,10 +179,11 @@ is hard to beat. For {cty} in {nx} it forecasts {naive_f:.1f} per 100,000 and {p
 
 **RMSE: one number for "how far off".** For each scored county-year take the error (forecast minus published, both on
 the log(1 + rate) scale), square it, average the squares and take the square root: the *root mean squared error*,
-RMSE. It is a typical size of miss, in log units, and lower is better. Because of the log scale, exp(RMSE) - 1 is about
-the typical percentage miss: for {cty}, {pick}'s RMSE of {ctxn[pick]:.3f} is about {fx['la_pct']:.0%}, the naive
-forecast's {ctxn[NAIVE]:.3f} about {fx['la_pct_naive']:.0%}. (The percentage is only a guide: it is accurate for rates well
-above 1 per 100,000.)
+RMSE. It is a typical size of miss, in log units, and lower is better. Because of the log scale, exp(RMSE) - 1 turns it
+into a factor on (1 + rate): for {cty}, {pick}'s RMSE of {ctxn[pick]:.3f} gives about {fx['la_pct']:.0%}, the naive
+forecast's {ctxn[NAIVE]:.3f} about {fx['la_pct_naive']:.0%}. Read that as a rough size, not a measured percentage
+error: it is on (1 + rate), not the rate; misses above and below the published value do not convert symmetrically;
+and squaring gives large misses extra weight. (The app's verdict quotes the same figure.)
 
 **Skill versus naive.** *Skill* = 1 - RMSE(model) / RMSE(naive). A skill above 0 means the model's typical miss is
 smaller than the naive forecast's; 0 is a tie; negative means the model did worse than simply repeating last year.
@@ -176,15 +192,30 @@ smaller than the naive forecast's; 0 is a tie; negative means the model did wors
 
 **The 95% interval.** A forecast is a single best guess; the interval says how far off it has tended to be. The app
 makes each model forecast the county-years it was trained on while holding out whole years in turn (5-fold
-cross-validation by year). The resulting errors, called **out-of-fold residuals**, were never seen by the model
-that produced them, so they are honest. The 2.5th and 97.5th percentiles of these errors, taken **within four groups of
+cross-validation by year, using only the years before the forecast year). The resulting errors, called
+**out-of-fold residuals**, were never seen by the model that produced them. The folds are not in time order,
+though: a held-out year can sit between training years, so these errors are closer to filling a gap than to
+forecasting ahead, and they tend to be a little smaller than true one-year-ahead errors. The 2.5th and 97.5th percentiles of these errors, taken **within four groups of
 counties by population size**, are added to the forecast on the log scale and the result is converted back to a rate
 (never below 0). 
 
-So an interval is not "the true rate is in here with 95% probability"; it is "in the past, the
-published value fell inside intervals built this way about 95 times in 100". In this back-test the published value fell
-inside the {pick} interval in {fx['cover_pool']:.0%} of the {fx['n_scored']} scored county-years of the pool, and in
-{fx['la_cover']:.0%} of {cty}'s {fx['n_years']} years.
+So an interval is not "the true rate is in here with 95% probability"; it is a **nominal** 95% range: built to hold
+the published value about 95 times in 100 if past errors are a guide. How often it actually did is an empirical
+question, and the back-test answers it: the published value fell inside the {pick} interval in
+{fx['cover_pool']:.0%} of the {fx['n_scored']} scored county-years of the pool, and in {fx['la_cover']:.0%} of
+{cty}'s {fx['n_years']} years. Each back-test interval was built only from years before the year it was scored on,
+so that is a held-out check, though not a promise about next year.
+
+**Which county-years are scored, and how the preferred model is chosen.** Only published values can be scored. Of the
+{fx['n_forecast']} county-year forecasts {pick} made in the back-test, {fx['n_skipped']} could not be scored because
+CDC suppressed or did not publish the value{fx['masked_note']}; the scored county-years are mostly larger counties (median population
+aged 13+ {fx['pop_scored_med']:,.0f}, against {fx['pop_skipped_med']:,.0f} for the skipped ones). RMSE, skill and
+coverage therefore describe the counties whose values are published; how the models do on the hidden small counts
+is not measured. The **preferred model** (★) is the one of the models run with the lowest back-test RMSE for the
+county (a model within 2% of the lowest that uses fewer inputs wins a tie; the training pool decides if the county
+has fewer than 3 scored years). The naive forecast is a benchmark, never a candidate, so the preferred model can
+lose to it. Because the same back-test picks the model and then reports its RMSE, skill and coverage, the preferred
+model's numbers are slightly flattering; no separate held-out period checks them.
 
 **Why forecasts of small counties are poor.** A county with few cases has a rate that jumps with chance alone: one more
 person diagnosed can change the rate a lot, and last year's value is mostly noise. No model can predict that noise.
@@ -274,8 +305,8 @@ else:
     skill = 1 - r_m / r_n
     print(f"Scored years for {P8_COUNTY}: {p8_years[0]}-{p8_years[-1]} ({len(p8_years)} years; the model is refitted for each "
           f"and sees only earlier years)." + (f" Not scored (no published rate): {p8_skipped}." if p8_skipped else ""))
-    print(f"{P8_MODEL}: RMSE {r_m:.3f} on the log scale, typically about {np.expm1(r_m):.0%} off.")
-    print(f"Naive (last value): RMSE {r_n:.3f}, about {np.expm1(r_n):.0%} off.")
+    print(f"{P8_MODEL}: RMSE {r_m:.3f} on the log scale (a factor of about {np.expm1(r_m):.0%} on 1 + rate).")
+    print(f"Naive (last value): RMSE {r_n:.3f} (about {np.expm1(r_n):.0%} on 1 + rate).")
     print(f"Skill versus naive: {skill:+.2f}.", "The model beat the naive forecast in this county."
           if skill > 0.02 else "The two are within 2%: a tie." if abs(skill) <= 0.02 else
           "The model did worse than repeating last year. With so few years this can be chance, but it is the "
@@ -437,7 +468,8 @@ figures.basket_fig(p8_tot, p8_ctx["models"], p8_ctx["year_t"], f"{len(p8_ctx['ba
                "Read the lower chart for the selection as a whole."],
         can=[f"Show how a model's one-year-ahead forecasts would have compared with the published rates in each of "
              f"{fx['first']}-{yt}.",
-             "Give a range for next year's rate that has captured the published value about 19 times in 20 in the past."],
+             "Give a range for next year's rate built to hold the published value about 19 times in 20 (nominal 95%), "
+             "with the back-test's own coverage beside it."],
         cannot=["Explain why a rate changes: nothing in the forecast models the reason.",
                 "Promise next year's value: the interval is built from past errors and small counties' errors are large.",
                 "Forecast a county outside the training pool or without data."],
@@ -493,8 +525,8 @@ print(cache["fctx"]["reason"].replace("**", ""))'''],
           "that is a statement about this infection, county and period, not an error in the fit. Rates that change "
           "slowly are hard to beat with last year's value.", "FC-CMP-01, FC-CMP-05"),
          ("Q-FC-09", "What does an RMSE of 0.14 mean?", "{county}'s RMSE averages {n} yearly errors on the log(1 + "
-          "rate) scale; exp(RMSE) - 1, about 15%, is the typical percentage miss for rates well above 1 per "
-          "100,000. Compare with the naive RMSE, not with zero.", "FC-CMP-05")],
+          "rate) scale; exp(RMSE) - 1, about 15%, is a rough factor on (1 + rate), not a measured percentage miss. "
+          "Compare with the naive RMSE, not with zero.", "FC-CMP-05")],
         "Model choice: lowest county RMSE, ties within 2% to the sparser model (D-24). Methods M3.",
         after=f"""
 **What "the naive forecast beat the models for {cty}" means, and does not mean.**

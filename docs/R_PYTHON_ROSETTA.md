@@ -207,3 +207,10 @@ Each row: what the Python in this project does, and the R you would write for th
 | Fingerprint a module's code | `build_manual.code_fingerprints()`: SHA-256 of `ast.dump` of the syntax tree without docstrings | `digest::digest(deparse(parse(f, keep.source = FALSE)), algo = "sha256")` (comments and layout dropped) |
 | What a cache was built from | `build_manual.provenance()`: code, uv.lock, data files, settings | `list(code = ..., dependencies = digest::digest(file = "renv.lock", algo = "sha256"), data = ..., settings = ...)` |
 | Refuse a stale cache | `build_manual.load_cache()` with `build_manual.stale(built, now)` | `if (length(stale(c$provenance, provenance()))) stop(...)`; the `targets` package does this for a whole pipeline |
+
+## v1.7.1 (2026-12-17): manual wording after the methodological audit (D-78)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Holm count over the designs | `build_manual.facts`: step-down loop over sorted p, `p_(i) <= 0.05 / (m - i)` | `sum(p.adjust(p, method = "holm") < 0.05)` |
+| Funnel outliers expected by chance, given publication | `fig_start.chance_outside(rate0, pop)` | `sum(sapply(mu, \(m) { k <- 0:qpois(1 - 1e-12, m); p <- dpois(k, m); sum(p * out * shown) / sum(p * shown) }))` |

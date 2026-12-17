@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from manual_pages.fig_data import top_suppressed
 from stif import data
+from stif.config import MI_REFRESH
+from stif import sti_index as si
 from stif import suppression as sp
 
 GLOSSARY = [
@@ -90,6 +92,25 @@ def p10_facts(c: dict, F: dict) -> dict:
     out["reg_hi"] = (cfg.region_label(hi_r), float(g.loc[hi_r, "share"]))
     out["reg_lo"] = (cfg.region_label(lo_r), float(g.loc[lo_r, "share"]))
     out["n_R1_imputed"] = int(g.loc[hi_r, "n_imputed"])
+    # A county that is never suppressed still has an index that moves with the setting: the index divides by the
+    # region's base-year mean, and suppressed base-year counties enter that mean (sti_index.county_index; D-44).
+    # Los Angeles (published every year) under each setting, from the checkout's own county_index.
+    b, la = cfg.base_year, "06037"
+    P_w = res["weights"] if cfg.weighted else None
+
+    def la_row(x):
+        return x[(x["fips"] == la) & (x["disease"] == "hiv_diagnoses") & (x["year"] == b)].iloc[0]
+
+    r0 = la_row(ci)
+    idx = {"impute": float(r0["w"])}
+    for mode in ("exclude", "lower", "upper"):
+        idx[mode] = float(la_row(si.county_index(cfg, si.index_rates(cfg, mode), P_w))["w"])
+    bb = ci[(ci["disease"] == "hiv_diagnoses") & (ci["year"] == b)].groupby("region")["is_imputed"].agg(["sum", "size"])
+    out["base_dep"] = {"county": names[la], "region": cfg.region_label(r0["region"]), "rate": float(r0["rate"]),
+                       "idx": idx, "n_imp_base": int(bb.loc[r0["region"], "sum"]),
+                       "n_base": int(bb.loc[r0["region"], "size"]),
+                       "per_region": ", ".join(f"{cfg.region_label(r)} {int(v['sum'])} of {int(v['size'])}"
+                                               for r, v in bb.iterrows())}
     return out
 
 
@@ -99,6 +120,7 @@ def build(M, F, c):
     M.page(10, "Data & suppression", intro="", source="Data facts, not a run: no configuration hash.")
     dd, P = F["data"], p10_facts(c, F)
     dx, pv, ex = P["hiv_diagnoses"], P["hiv_prevalence"], P["ex"]
+    bd, by = P["base_dep"], c["run"]["cfg"].base_year
     ds = P["draw_share"]
     M.md(f"""
 Every county-year of every measure has one **observation status**: *published, > 0* (for HIV at least 5 cases),
@@ -133,14 +155,45 @@ diagnosis year.
 | *Include at the midpoint (2.5 cases)* | 2.5 cases | A single middle guess, not a measurement. |
 | *Include at the upper bound (4 cases)* | 4 cases | The highest rate the hidden count allows. |
 
-The bound settings show how far the hidden counts can push a result: if a conclusion holds at both the 1-case and
-the 4-case setting, the hidden counts are unlikely to overturn it (every hidden count at one extreme is the worst
-case for most summaries, though not a proof for every one). Published values are never changed in any mode.
+The bound settings are two **scenarios**, not bounds on every result. A county's rate, or a mean of rates over a fixed
+set of counties, rises with each hidden count, so for those the 1-case and 4-case settings are the extremes. A slope,
+an index or a skill score need not behave that way: different hidden counts can push it in different directions, and
+the two settings try only two of the possible combinations (every hidden count at 1, or every one at 4; with 10
+suppressed county-years there are 4^10, about a million). A conclusion that holds under both settings is stable in
+those two scenarios; it is not proved for every value the hidden counts could take.
+
+**Published rates, moving indexes.** Published values are never changed in any mode, but a published county's
+*index* can still move. The index divides the county's rate by its region's base-year average, and suppressed
+base-year counties enter that average: as 1 or 4 cases under the bound settings, as {F['M']} draws under imputation, and
+not at all under *Exclude*. {bd['county']} publishes its HIV diagnoses every year ({bd['rate']:.1f} per 100,000 in
+{by}), yet {bd['n_imp_base']} of the {bd['n_base']} counties in its region, {bd['region']}, are
+suppressed in {by}, so its {by} index is {bd['idx']['lower']:.2f} under
+*Include at the lower bound (1 case)*, {bd['idx']['impute']:.2f} under multiple imputation, {bd['idx']['exclude']:.2f}
+under *Exclude* and {bd['idx']['upper']:.2f} under *Include at the upper bound (4 cases)*. Two things follow. For a
+county that is never suppressed, the 4-case setting gives the **lowest** index and the 1-case setting the highest:
+the labels describe the hidden counts, not the direction of every result. And a published county's index stays the
+same under every setting only when no county in its region is suppressed in the base year (HIV diagnoses, {by},
+suppressed counties by region: {bd['per_region']}).
 
 **Multiple imputation in plain words.** Instead of one guess for each hidden count, the app draws a plausible count
 (1, 2, 3 or 4) from a statistical model that knows each county's usual level, the year, and the region's chlamydia,
 gonorrhea and syphilis indexes. It does this {F['M']} times, giving {F['M']} completed datasets that agree on every
 published number and differ only in the hidden counts. 
+
+**What the imputation model assumes.** Three things to know before quoting a result that uses it:
+
+- **Its STI inputs include the 2024 forecasts.** The model's chlamydia, gonorrhea and syphilis indexes for 2024 are the
+  forecast values (page 5, D-45), not published rates, so the 2024 HIV draws are built partly on forecasts.
+- **Results are conditional on the model.** The draws are what a negative binomial model with county effects, year
+  effects and the regional STI indexes implies for a count known to be 1-4. Because the STI indexes help fill the
+  hidden HIV counts, the imputed values are not independent evidence that HIV and STI indexes move together: the
+  evidence for that comes from the published counts, and the imputation carries what the model learned from them
+  into the hidden years. Omitting the STI indexes would not be more neutral; it would pull the imputed values
+  towards no association.
+- **Two approximations in the sampler.** The overdispersion parameter is drawn from a density refreshed every
+  {MI_REFRESH} iterations rather than every iteration, and the coefficients are drawn from a normal approximation
+  around the fitted values rather than their exact posterior. Both are standard shortcuts and are documented in
+  Methods M2 (D-76).
 
 The whole analysis is run on each completed dataset, and
 **Rubin's rules** combine the {F['M']} answers: the estimate is their average, and the standard error adds the
@@ -286,8 +339,9 @@ pd.DataFrame({"County": worst["fips"].map(NAMES), "Years": worst["n_years"], "Su
         "suppressed run* is the most years in a row the county was hidden.",
         f"{dd['always_pos']} counties always publish a positive count. {dd['top']} is the most suppressed: "
         f"{dd['top_n']} of {dd['top_years']} years. Counties like it enter the STI Index mostly through imputation. "
-        f"{dx['counties_never']} counties are never suppressed for HIV diagnoses, so their index never depends on the "
-        "suppression setting.",
+        f"{dx['counties_never']} counties are never suppressed for HIV diagnoses: their rates are the same under "
+        "every suppression setting, but their index moves with it whenever their region has a suppressed county in "
+        "the base year (see *Published rates, moving indexes* above).",
         [],
         [("DATA-PRO-01", "county_profile: share_suppressed >= 0.5", "{county} is suppressed in most years "
           "({n_suppressed} of {n_years}); its HIV index rests mostly on imputed counts.", "suppression.county_profile; "
@@ -296,7 +350,9 @@ pd.DataFrame({"County": worst["fips"].map(NAMES), "Years": worst["n_years"], "Su
           "year it appears: no published rate exists, and every value in its index is a model-based imputation.",
           "suppression.county_profile; D-44"),
          ("DATA-PRO-03", "county_profile: n_suppressed == 0", "{county}'s {measure} is never suppressed, so its "
-          "index does not depend on the suppression setting.", "suppression.county_profile; D-03")],
+          "rates are the same under every suppression setting. Its index is too only if no county in {region} is "
+          "suppressed in {base_year}; otherwise the index moves with the setting through the region's base-year "
+          "average.", "suppression.county_profile; sti_index.county_index; D-03, D-44")],
         [("Q-DATA-02", "Why is my county's HIV index so uncertain?", "{county} is suppressed in most years "
           "({n_suppressed} of {n_years}); its HIV index rests mostly on imputed counts.", "DATA-PRO-01")],
         "Methods M2.",
@@ -487,7 +543,8 @@ draws_explorer(res, "hiv_diagnoses")''',
                 "Be quoted as an observed count for a county-year."],
         report=f"Suppressed HIV diagnosis counts (1-4 cases; {F['n_imputed']} county-years in this run) were multiply "
                f"imputed {F['M']} times from a negative binomial model with county and year effects and the regional "
-               "STI indexes, and results were pooled by Rubin's rules.",
+               "STI indexes (2024 STI values forecast), and results were pooled by Rubin's rules; results are "
+               "conditional on that model.",
         check=[("A bar in the draws figure is half pale and half dark. What does that say?",
                 "The model cannot tell a low count from a high one for that year: the imputations disagree, and "
                 "that disagreement widens the intervals."),
@@ -506,24 +563,30 @@ from manual_pages.fig_data import imputed_explorer
 imputed_explorer(res)''',
         "Each line is a region. At a given year, the height is the fraction of that region's county values that are "
         "imputed (mean imputed rates); the rest are published. The regional index is the average of its county "
-        "indexes, so a line near 0 means the regional trend rests on published data, and a high line means a large "
-        "part of the average is model-based.",
+        "indexes, so a high line means a large part of the average is model-based. A line near 0 means the "
+        "regional trend rests on published rates in that year, but every county index is also divided by the "
+        "region's base-year average, which contains the region's imputed base-year counties (if any): the line "
+        "counts imputed numerators, not the base.",
         f"For HIV diagnoses, over 2008-2024, {P['reg_hi'][0]} has the largest imputed share, {P['reg_hi'][1]:.0%} of "
         f"its county values ({P['n_R1_imputed']} county-years), and {P['reg_lo'][0]} the smallest, "
         f"{P['reg_lo'][1]:.0%}. In other words {P['reg_hi'][0]}'s regional HIV diagnoses trend leans heavily on "
         "imputation and should be read with its wider intervals (the regression pages show them), while "
-        f"{P['reg_lo'][0]}'s hardly does. The imputed values are always between the 1-case and 4-case rates, so the "
-        "damage that hidden counts can do to a regional average is bounded.",
+        f"{P['reg_lo'][0]}'s hardly does. Each imputed rate lies between the 1-case and 4-case rates, so the hidden "
+        "counts' effect on a year's average of rates is bounded; their effect on the index also runs through the "
+        "base-year average.",
         ["**Suppressed HIV county-years** → *Multiply impute (negative binomial, Rubin's rules)*; with any other "
          "setting nothing is imputed and every line is 0."],
         [("DATA-REG-01", "region_index.n_imputed / (n_obs + n_imputed) >= 0.5", "More than half of the county values "
           "in {region}'s {year} {measure} index are imputed ({n_imputed} of {n}); its trend is mostly model-based.",
           "res['region_index']; stif/sti_index.py (compute_mi); D-44"),
-         ("DATA-REG-02", "region_index.n_imputed == 0", "Every county value in {region}'s {year} {measure} index is "
-          "published; imputation does not affect it.", "res['region_index']; D-44")],
+         ("DATA-REG-02", "region_index.n_imputed == 0", "Every county rate in {region}'s {year} {measure} index is "
+          "published. The index still depends on imputation if any of {region}'s counties is suppressed in "
+          "{base_year}, because every county index is divided by the region's {base_year} average.",
+          "res['region_index']; sti_index.county_index; D-44")],
         [("Q-DATA-12", "Is my region's HIV trend reliable?", "Read the imputed share for the region and the measure: "
           "a trend that rests mostly on imputed county values is model-based, and its regression intervals are "
-          "wider to show it. A trend with no imputed values rests wholly on published counts.",
+          "wider to show it. A trend with no imputed values in a year rests on published rates for that year, and on "
+          "imputed values only through the region's base-year average.",
           "DATA-REG-01, DATA-REG-02")],
         "Methods M2. `res['region_index']` carries `n_obs` (county values from published counts) and `n_imputed` "
         "(county values from imputed means) for each region, measure and year.",
@@ -539,7 +602,8 @@ imputed_explorer(res)''',
                f"diagnoses (2008-2024) were imputed, against {P['reg_lo'][1]:.0%} in {P['reg_lo'][0]}.",
         check=[("The Trends figure shows two regional HIV lines with the same shape. One region has 50% imputed "
                 "values, the other none. Do you trust them equally?", "Not equally. The first rests half on a model; "
-                "the second wholly on published counts. Read the first with its wider regression intervals in mind."),
+                "the second on published rates, apart from any imputed counties in its base-year average. Read the "
+                "first with its wider regression intervals in mind."),
                ("Can the imputed share exceed what the 1-4 range allows?", "No: each imputed value is a count of 1 "
                 "to 4 over the county's population, so its influence on the average is bounded.")])
 
@@ -564,7 +628,11 @@ print(county_history(P10_COUNTY, P10_MEASURE, res, cfg.mode))''')
               "Its published years anchor the model, so the index is not arbitrary, but it is not an observed trend."),
              ("A conclusion holds under *Include at the lower bound (1 case)* and *Include at the upper bound (4 "
               "cases)*. How strong is it with respect to suppression?",
-              "Robust: no value the hidden counts could take overturns it."),
+              "Stable in those two scenarios, and no more. A rate or a mean of rates is bracketed by them, but a "
+              "slope or an index need not be: hidden counts set to different values in different county-years can "
+              "move it in a direction neither setting shows, and for a published county the 4-case setting gives the "
+              "lowest index. Say the conclusion held under both bound settings, not that suppression cannot change "
+              "it."),
              ("Why does an STI measure show 'suppressed' counties at all, and does imputation apply?",
               "A suppressed STI cell is a whole jurisdiction that did not report (D-04). It is not a small count, "
               "has no bound, and is never imputed.")])
