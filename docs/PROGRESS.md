@@ -185,6 +185,8 @@
 - [x] Chapters 5, 8, Methods M3, Forecasts verdict: CV folds, winner rule, exp(RMSE) - 1 wording, nominal 95%,
       scored county-years (A15-A17); composition wording (A13)
 - [x] tests/test_audit_semantics.py (7); prompts for A04 (convergence flag) and A20 (inference) in audits/
+- [x] Deployed (app and manual, checked live at 1.7.1); website project page updated to 1.7.1. Standing step
+      added to docs/DEPLOYMENT.md: every release updates website-source in the same sitting
 
 ## Where we left off
 
