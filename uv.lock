@@ -2269,7 +2269,7 @@ wheels = [
 
 [[package]]
 name = "shiny-hiv"
-version = "1.7.2"
+version = "1.7.3"
 source = { virtual = "." }
 dependencies = [
     { name = "duckdb" },

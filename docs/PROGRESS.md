@@ -195,6 +195,15 @@
 - [x] A18: imputed county-years by measure; wording; A01: the manual names its data release when checksums match
 - [x] A22 and A01 on the website; audit response in audits/
 
+## v1.7.3 (2026-12-17): inference wording, df beside every interval, audit page (D-80; hashes unchanged)
+
+- [x] A20: "wider" and "honest" claims replaced by what the run reports (lambda, df); the false "two-way interval is
+      wider" (D-79) corrected; Methods M2 figure (15-40%) and an M6 sentence on what CR2 does not promise
+- [x] "Degrees of freedom and imputed share" table beside Table 2 (app, PDF, Report Assets); rule IDX-REG-12 (df < 4,
+      names the dominant county)
+- [x] `scripts/audit_cr2_coverage.py`: design-based coverage of CR2 on the California designs (93.5-99.9%)
+- [x] Manual page 17: audit findings and decisions, with the audit's sources and a contact note
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint

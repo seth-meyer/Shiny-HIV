@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
+from stif import sti_index as si
 from stif.config import LABEL, STIS
 from stif.reports import record_hash
 
@@ -137,6 +138,20 @@ def design_row(df, region, hiv, sti):
     return r.iloc[0] if len(r) else None
 
 
+def dominant_county(res, region, hiv, sti) -> tuple[str, float]:
+    """The county with the largest share of the region's within-year (year-demeaned) sum of squares of the STI index
+    over the main sample: the county whose residuals dominate the CR2 df when one county drives the design (A20).
+    # R: d |> group_by(year) |> mutate(xd = x - mean(x)) |> group_by(county) |> summarise(s = sum(xd^2)) |>
+    #    mutate(share = s / sum(s)) |> slice_max(share)"""
+    last = int(str(res["main_sample"]).split("-")[1])
+    d = si.get_panel(res["wide"], region, hiv, sti, last, None)
+    if d.empty:
+        return "", float("nan")
+    xd = d["x"] - d.groupby("year")["x"].transform("mean")
+    s = (xd ** 2).groupby(d["county"]).sum()
+    return (str(s.idxmax()), float(s.max() / s.sum())) if s.sum() > 0 else ("", float("nan"))
+
+
 def sentences(res, cfg, region, hiv, sti) -> list[tuple[str, str]]:
     """(rule id, sentence) for every interpretation rule that fires for one design: IDX-REG-01/02/03/05, IDX-RGN-02/03,
     IDX-TWFE-01/02/03 and IDX-ROB-01, with the values filled in. The templates are the ones on pages 5-6 and page 14.
@@ -168,6 +183,14 @@ def sentences(res, cfg, region, hiv, sti) -> list[tuple[str, str]]:
     elif 3 <= n_c < K_SMALL:
         out.append(("IDX-RGN-03", f"{reg} has only {n_c} counties, so its intervals rest on very few clusters and can "
                     "change a lot if one county is added or removed."))
+    if np.isfinite(a.get("df", np.nan)) and a.df < 4:
+        cty, sh = dominant_county(res, region, hiv, sti)
+        out.append(("IDX-REG-12", f"In {reg}, the interval for HIV {meas} on {st} has {a.df:.1f} degrees of freedom: it "
+                    f"rests on little information."
+                    + (f" {cty} holds {sh:.0%} of the region's within-year variation in the {st} index, so the "
+                       f"interval mostly reflects that county's residuals." if cty and sh >= 0.4 else
+                       " No single county dominates; the region has few counties.")
+                    + " Report the df with the interval."))
     if np.isfinite(a.mi_lambda) and a.mi_lambda > 0.5:
         out.append(("IDX-REG-05", f"More than half of the uncertainty in this slope comes from the suppressed counts "
                     f"that were imputed ({a.mi_lambda:.0%})."))
@@ -181,7 +204,7 @@ def sentences(res, cfg, region, hiv, sti) -> list[tuple[str, str]]:
                            "association within counties over time, and the year-effects slope is consistent with "
                            "lasting differences between counties.")))
         if ex_a and not ex_t:
-            out.append(("IDX-TWFE-02", f"In {reg}, the {st} association with HIV {meas} excludes zero with year effects but not with county and year effects. That is consistent with lasting differences between counties, but it does not establish that there is no association within counties: the two-way slope uses only change within each county, which is smaller and noisier, so its interval is usually wider. Report both slopes and intervals."))
+            out.append(("IDX-TWFE-02", f"In {reg}, the {st} association with HIV {meas} excludes zero with year effects but not with county and year effects. That is consistent with lasting differences between counties, but it does not establish that there is no association within counties: the two-way slope uses only change within each county, and its interval can be wider or narrower than the year-effects one. Compare the two intervals and report both."))
         elif ex_t and not ex_a:
             out.append(("IDX-TWFE-03", f"In {reg}, the {st} association with HIV {meas} excludes zero with county and year effects but not with year effects only: change within counties over time goes with change in the STI index, while the comparison between counties in the same year is not clear."))
     if b is not None and np.isfinite(b.loo_min) and b.loo_min < 0 < b.loo_max:

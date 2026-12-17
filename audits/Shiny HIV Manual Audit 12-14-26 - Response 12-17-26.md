@@ -165,3 +165,32 @@ still open (PROGRESS, question 4).
 - Deferred enhancements, each needing its own approval: a simulated funnel (A07), a calibrated global test of the
   rejection count (A06), a county-membership field for regional indexes (A13), a smearing correction (A16), and the R
   imputation path (A22).
+
+## Addendum 2026-12-17 (later): A20 settled, release 1.7.3 (D-80)
+
+**A20, decided.** Phase A review (subagent trace, every number rerun under Opus):
+- **"Wider" is not guaranteed.** Pooling widens a design's interval relative to the same design without the
+  between-imputation variance, by 0-50%. It does not make imputation-heavy designs wider than others: the rank
+  correlation of half-width with λ is −0.50.
+- **R2's df of 1.47 comes from San Francisco**, which holds 71% of the region's within-year gonorrhea-index
+  variation; dropping it gives df 8.0.
+- **Pustejovsky & Tipton (2018) simulate no fewer than 15 clusters**, so the literature gives no evidence for R4's
+  6 counties.
+
+*Decision (Seth: "I approve your suggestions"):*
+- The wording reports λ and df instead of promising wider or "honest" intervals.
+- A table of df and λ sits beside Table 2 in the app, the PDF and Report Assets.
+- A new rule, IDX-REG-12, flags df < 4 and names the dominant county.
+- Methods M2's figure is corrected to 15–40%, and M6 says what CR2 does not promise.
+- A design-based coverage simulation on the 24 California designs (`scripts/audit_cr2_coverage.py`) finds 93.5–99.9%
+  coverage, conservative below df 4. It covers complete data and unweighted runs only.
+- The Barnard–Rubin small-sample factor stays omitted (Seth: no).
+
+**Correction to D-79 (A02).** Round two said the two-way interval "is wider" because it uses only within-county
+change. In California it is wider in only 8 of 24 designs. The sentence is withdrawn: the manual and the PDF now say
+the two-way interval can be wider or narrower, and ask for both to be compared and reported.
+
+**Manual page 17**, *Audit findings and decisions*, now lists every finding with its decision, the chapter, the record
+and the sources the audit cited. It also asks readers with questions to contact Seth.
+
+**A04 (convergence flag).** Phase A trace in progress; see the next addendum.

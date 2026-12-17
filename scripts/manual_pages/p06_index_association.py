@@ -125,7 +125,10 @@ si.table2(res)'''],
         "with the region's other counties **in the same year**. An interval that does not cross zero is unlikely to "
         "come from chance alone. An empty grey circle marks a design with no estimate. Intervals use CR2: standard "
         "errors that allow each county's own years to be related and are corrected for having few counties (a region "
-        f"has as few as {F['smallest'][1]}), so the intervals are honest rather than too narrow.",
+        f"has as few as {F['smallest'][1]}). Each interval has its own degrees of freedom (in the app and the report, in a "
+        "table beside Table 2), from "
+        f"{F['df_min']:.1f} to {F['df_max']:.1f} here: the lower they are, the less information the interval rests "
+        "on.",
         f"All {F['n_positive']} of {F['n_designs']} slopes are positive, and {F['n_sig']} intervals exclude zero: "
         f"{F['n_sig_hiv_diagnoses']} of {F['n_hiv_diagnoses']} for HIV diagnoses, {F['n_sig_hiv_prevalence']} of "
         f"{F['n_hiv_prevalence']} for prevalence. The clearest is {F['ex_sig']}; in rates, {PER} more {sl} cases per "
@@ -165,13 +168,21 @@ si.table2(res)'''],
           "flips the sign of this slope; large and small counties tell different stories here.", "D-13"),
          ("IDX-REG-09", "count of designs with ci_l > 0 or ci_u < 0 (summary_facts n_sig) compared with 0.05 x n_designs "
           "(multiple comparisons)", "{n_sig} of {n_designs} intervals exclude zero; about {chance} would by chance "
-          "alone. Read the pattern across designs, not a single interval.", "sti_index.summary_facts; manual page 6"),
+          "alone, but overlapping designs exclude zero together, so the count is not a test ({n_holm} remain after "
+          "Holm's correction). Read the pattern across designs, not a single interval.",
+          "sti_index.summary_facts; manual page 6"),
          ("IDX-REG-10", f"results: 3 <= counties < {F['k']} (the manual's small-region line, k = {F['k']}; as IDX-RGN-03)", "This slope "
           "comes from only {counties} counties, so its interval is wide and its degrees of freedom small; do not "
           "lean on it.", "stif/inference.py; D-31; D-69"),
          ("IDX-REG-11", "results: slope, base rates of region_index (year = base year)", "In {region}, {per} more "
           "{sti} cases per 100,000 goes with an HIV {measure} rate {rate_diff} per 100,000 higher: {per} x slope x "
-          "base HIV rate / base STI rate, rates relative to {base_year}.", "sti_index.region_index; manual page 6")],
+          "base HIV rate / base STI rate, rates relative to {base_year}.", "sti_index.region_index; manual page 6"),
+         ("IDX-REG-12", "results: df < 4 (CR2 Satterthwaite; threshold from Pustejovsky and Tipton 2018)",
+          "In {region}, the interval for HIV {measure} on {sti} has {df} degrees of freedom: it rests on little "
+          "information. {county} holds {share} of the region's within-year variation in the {sti} index, so the "
+          "interval mostly reflects that county's residuals. Report the df with the interval, and the slope "
+          "without {county} beside it (Regressions, leave-one-county-out).",
+          "stif/inference.py cr2_inference; table2_df_num; D-80")],
         [("Q-IDX-06", "Is the HIV-STI link in my region significant?", "In {region}, counties with a higher {sti} "
           "index than the region's other counties in the same year also had a higher HIV {measure} index, more than "
           "chance alone would explain. The index describes change relative to {base_year}. It does not measure the "
@@ -192,8 +203,9 @@ si.table2(res)'''],
           "exclude zero; about {chance} would by chance alone, but overlapping designs exclude zero together, so the count "
           "is not a test ({n_holm} after Holm's correction). Read the pattern across designs, not a single "
           "interval.", "IDX-REG-09"),
-         ("Q-IDX-63", "Why is my interval so wide?", "This slope comes from only {counties} counties, so its interval "
-          "is wide and its degrees of freedom small; the app's CR2 intervals widen honestly with few counties.",
+         ("Q-IDX-63", "Why is my interval so wide?", "Its degrees of freedom are {df}. They are small when the "
+          "region has few counties ({counties} here) or when one county holds most of the variation in the STI index "
+          "(rule IDX-REG-12): the t distribution then has heavier tails and the interval widens.",
           "IDX-REG-10"),
          ("Q-IDX-64", "What does the imputation share mean?", "More than half of the uncertainty in a slope comes from "
           "the suppressed counts that were imputed when mi_lambda exceeds 0.5; below that, the suppressed counts "
@@ -356,15 +368,15 @@ si.table2(res, "results_twfe")''',
           "association within counties over time, and the year-effects slope is consistent with lasting differences "
           "between counties.", "stif/sti_index.py twfe_regressions; D-60"),
          ("IDX-TWFE-02", "results interval excludes 0 and results_twfe interval includes 0", "In {region}, the {sti} "
-          "association with HIV {measure} excludes zero with year effects but not with county and year effects. That is consistent with lasting differences between counties, but it does not establish that there is no association within counties: the two-way slope uses only change within each county, which is smaller and noisier, so its interval is usually wider. Report both slopes and intervals.", "si.twfe_facts; D-60"),
+          "association with HIV {measure} excludes zero with year effects but not with county and year effects. That is consistent with lasting differences between counties, but it does not establish that there is no association within counties: the two-way slope uses only change within each county, and its interval can be wider or narrower than the year-effects one. Compare the two intervals and report both.", "si.twfe_facts; D-60"),
          ("IDX-TWFE-03", "results interval includes 0 and results_twfe interval excludes 0", "In {region}, the {sti} "
           "association with HIV {measure} excludes zero with county and year effects but not with year effects only: change within counties over time goes with change in the STI index, while the comparison between counties in the same year is not clear.", "si.twfe_facts; D-60")],
         [("Q-IDX-11", "Why does the two-way table disagree with Table 2?", "In {region}, the {sti} association with "
-          "HIV {measure} excludes zero with year effects but not with county and year effects. That is consistent with lasting differences between counties, but it does not establish that there is no association within counties: the two-way slope uses only change within each county, which is smaller and noisier, so its interval is usually wider. Report both slopes and intervals.",
+          "HIV {measure} excludes zero with year effects but not with county and year effects. That is consistent with lasting differences between counties, but it does not establish that there is no association within counties: the two-way slope uses only change within each county, and its interval can be wider or narrower than the year-effects one. Compare the two intervals and report both.",
           "IDX-TWFE-02, IDX-TWFE-01"),
          ("Q-IDX-65", "The association disappears with county effects. Is it spurious?", "Not necessarily: it is "
           "consistent with a link between counties (places with lasting high STI and high HIV). It does not show "
-          "that there is none within a county over time: the two-way interval is wider, because it uses only change "
+          "that there is none within a county over time, and the two-way interval can be wider or narrower than the year-effects one (it uses only change "
           "within counties. The app does not say why; it only separates the two.", "IDX-TWFE-02")],
         "Exact weighted two-way residual maker for unbalanced panels; CR2 with Moore-Penrose square roots for the "
         "nested county effects. Methods M6, *Two-way fixed effects*.",
@@ -380,7 +392,7 @@ si.table2(res, "results_twfe")''',
         check=[("Year effects: positive. County and year effects: about zero. What kind of association is it?",
                 "Consistent with an association between counties more than within them: counties with persistently "
                 "high STI also have high HIV, while a county's HIV shows no clear rise and fall with its own STI. "
-                "That is not proof of none: the within-county slope is estimated less precisely."),
+                "That is not proof of none: compare the two intervals before saying more."),
                ("What does the county effect remove?", "Every difference between counties that stays fixed over the years.")])
 
     # ---------------------------------------------------------------------------------------------------------------

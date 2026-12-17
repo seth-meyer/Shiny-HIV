@@ -17,6 +17,8 @@ fails"):
 from __future__ import annotations
 
 import itertools
+import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -154,3 +156,47 @@ def test_funnel_chance_benchmark_small_counties_more_outside_when_shown():
     fs = _fig_start()
     exact, shown = fs.chance_outside(13.6, np.array([10_000.0, 20_000.0, 30_000.0]))
     assert shown > exact
+
+
+# ---- A20: degrees of freedom shown, low-df rule, coverage harness (D-80) ------------------------------------------
+_CACHE = Path(__file__).resolve().parents[1] / "docs" / "manual_cache" / "california.pkl"
+needs_cache = pytest.mark.skipif(not _CACHE.exists(), reason="manual cache not built")
+
+
+@pytest.fixture(scope="module")
+def ca_cache():
+    import pickle
+    return pickle.load(open(_CACHE, "rb"))
+
+
+@needs_cache
+def test_table2_df_shows_the_results_df_and_lambda(ca_cache):
+    from stif import sti_index as si
+    res = dict(ca_cache["run"]["res"], cfg=ca_cache["run"]["cfg"])
+    nt = si.table2_df_num(res)
+    m = res["results"][res["results"]["sample"] == res["main_sample"]]
+    r2 = m[(m.region == "R2") & (m.hiv == "hiv_diagnoses") & (m.sti == "gonorrhea")].iloc[0]
+    row = nt.data[(nt.data["HIV measure"] == "HIV diagnoses") & nt.data["Region (counties)"].str.startswith("R2")].iloc[0]
+    assert row["Gonorrhea df"] == pytest.approx(r2.df) and row["Gonorrhea lambda"] == pytest.approx(r2.mi_lambda)
+    no_df = dict(res, results=res["results"].assign(df=np.nan))                 # the wild bootstrap reports no df
+    assert si.table2_df_num(no_df) is None
+
+
+@needs_cache
+def test_low_df_rule_names_the_county_that_dominates_the_design(ca_cache):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from manual_pages import fig_wrapup as fw
+    res, cfg = ca_cache["run"]["res"], ca_cache["run"]["cfg"]
+    cty, share = fw.dominant_county(res, "R2", "hiv_diagnoses", "gonorrhea")
+    assert cty == "San Francisco County" and share > 0.7
+    rules = dict(fw.sentences(res, cfg, "R2", "hiv_diagnoses", "gonorrhea"))
+    assert "San Francisco County" in rules["IDX-REG-12"]
+    assert "IDX-REG-12" not in dict(fw.sentences(res, cfg, "R1", "hiv_prevalence", "syphilis"))   # df 10.9
+
+
+@needs_cache
+def test_coverage_harness_reproduces_the_apps_cr2_and_stays_near_nominal(ca_cache):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import audit_cr2_coverage as ac
+    t = ac.main(ca_cache, write=False)          # asserts its CR2 equals inference.cr2_inference on every design
+    assert len(t) == 144 and t["coverage"].between(0.9, 1.0).all()

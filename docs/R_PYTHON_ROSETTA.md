@@ -220,3 +220,11 @@ Each row: what the Python in this project does, and the R you would write for th
 | Step | Python (this project) | R |
 |---|---|---|
 | Is the local data the published release? | `build_manual.release_label()`: SHA-256 of every file in the release manifest | `all(mapply(\(f, h) digest::digest(file = file.path("data", f), algo = "sha256") == h, names(m$files), sapply(m$files, `[[`, "sha256")))` |
+
+## v1.7.3 (2026-12-17): df beside every interval; CR2 coverage on the real designs (D-80)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| df and lambda beside Table 2 | `sti_index.table2_df_num(res)` | `tidyr::pivot_wider(res, id_cols = c(hiv, region), names_from = sti, values_from = c(df, mi_lambda))` |
+| The county that dominates a design | `fig_wrapup.dominant_county(res, region, hiv, sti)` | `d |> group_by(year) |> mutate(xd = x - mean(x)) |> group_by(county) |> summarise(s = sum(xd^2)) |> mutate(share = s / sum(s))` |
+| CR2 coverage by simulation | `scripts/audit_cr2_coverage.py` (design fixed, one matrix product per replicate) | `replicate(R, clubSandwich::coef_test(lm(y_sim ~ x + factor(year)), vcov = "CR2", test = "Satterthwaite"))` |

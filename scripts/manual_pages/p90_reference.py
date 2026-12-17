@@ -30,7 +30,8 @@ GLOSSARY = [
     ("Two-way fixed effects", "Comparing each county with itself over time, net of shared year shifts (D-60)."),
     ("Slope", "How much the HIV index differs, on average, with one unit more of the STI index."),
     ("95% interval", "The range of slopes compatible with the data; one that excludes zero is unlikely by chance."),
-    ("CR2", "Cluster-robust standard errors that stay accurate with few counties (Satterthwaite df)."),
+    ("CR2", "Cluster-robust standard errors with a small-sample correction for few counties; the Satterthwaite df "
+            "reported with each interval says how much information it rests on."),
     ("Wild cluster bootstrap (WCB)", "A resampling test for few clusters; exclude and bound modes only (D-55)."),
     ("Placebo test", "Shuffles county HIV series to see which inference method keeps false positives near 5%."),
     ("Partial R²", "The share of the HIV index's within-year variation the STI index accounts for."),
