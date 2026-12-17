@@ -215,7 +215,19 @@ def imputation_block(cfg, res: dict) -> dict:
             "sampler_version": "D-76: grid dispersion, symmetric square root, finite truncated-NB weights",
             "pooling": "Rubin's rules; Barnard-Rubin df with nu_obs = nu_com (1 - lambda), nu_com = CR2 Satterthwaite df",
             "predictive_check_imputations": min(int(mi.get("M", 0)), MI_PREDICTIVE),
-            "note": mi.get("note", "")}
+            "note": mi.get("note", ""),
+            # D-82 (the D-56 rule): only a run whose numbers the fix changed carries this key, so every other hash stays
+            **({"model_adjustments": adj} if (adj := _mi_adjustments(dg)) else {})}
+
+
+def _mi_adjustments(dg) -> list[str]:
+    """D-82's changes, one line per changed model ("R2, HIV diagnoses: ..."); empty for a run they do not touch."""
+    from .config import LABEL
+    from .imputation import adjustment_phrases
+    if dg is None or not len(dg) or "fits_newton" not in dg:
+        return []
+    return [f"{q['region']}, {LABEL[q['hiv']]}: " + "; ".join(ph)
+            for _, q in dg[dg["n_suppressed"] > 0].iterrows() if (ph := adjustment_phrases(q))]
 
 
 def ml_record(ctx: dict, sections: list[str], index_cfg=None) -> dict:

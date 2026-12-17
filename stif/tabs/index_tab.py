@@ -972,7 +972,12 @@ def panel_server(input, output, session, ctx):
         elif mi.get("note"):
             txt += " " + mi["note"]
         miss = si.missing_note(res)
-        return TagList(alert("Empty grey circles at 0 mark designs with no estimate. " + miss, "warning") if miss
+        mw = si.mi_warnings(res)                                  # audit A04, D-81
+        ma = si.mi_adjustments(res)                               # D-82
+        if ma:
+            txt += " Imputation model adjustments (D-82): " + " ".join(ma)
+        return TagList(alert("Imputation model warning: " + " ".join(mw), "warning") if mw else None,
+                       alert("Empty grey circles at 0 mark designs with no estimate. " + miss, "warning") if miss
                        else None, caption(txt))
 
     @render.ui

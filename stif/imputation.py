@@ -42,7 +42,12 @@ curvature, the two steps that differed between computers at the bound. The eigen
 LAPACK gives the eigenvectors, which differ between Apple Accelerate and OpenBLAS; the symmetric square root does not,
 so the same seed gives the same imputations on any computer. Counties with no positive and no suppressed value (all
 published zeros) carry no information for the others and would push a_i to -infinity, so they are left out of the
-fit; they have nothing to impute. A small design (fewer than three rows per parameter) uses a linear year trend in
+fit; they have nothing to impute. So is any published zero that only a rate of zero fits (separation, D-82; see
+separated_rows): with year effects, every zero of a year in which all fitted counties are published zeros. Without
+that, the IRLS walked to the e^-30 clip and Z'WZ was singular to rounding (Minnesota R1, HIV diagnoses, crashed).
+A fit that Fisher scoring has not converged after 100 iterations restarts by Newton's method with step-halving
+(_nb_newton, D-82). A small design (fewer than three rows per parameter, or, D-82, fewer positive or suppressed county-years than
+parameters) uses a linear year trend in
 place of year effects. A covariate missing for some county-years is filled with its mean plus a missingness
 indicator; one missing everywhere (an undefined index, D-30) is dropped.
 
@@ -83,29 +88,84 @@ COARSE_MAXIT, GRID_TOL = 25, 1e-7
 # =====================================================================================================================
 # Negative binomial (NB2) regression with an offset
 # =====================================================================================================================
-def nb_irls(y, Z, off, alpha, beta0=None, tol=1e-9, maxit=100, cov=True):
+def nb_irls(y, Z, off, alpha, beta0=None, tol=1e-9, maxit=100, cov=True, info: dict | None = None):
     """NB2 regression with known alpha by IRLS (log link). Returns beta, (Z'WZ)^+ (None if not cov) and mu.
-    # R: glm(y ~ Z - 1 + offset(off), family = MASS::negative.binomial(1 / alpha))"""
+    Fisher scoring (the expected information, W = mu / (1 + alpha mu)). If it has not converged after maxit >= 100
+    iterations, the fit restarts from the same start by Newton-Raphson with step-halving (_nb_newton; D-82): every
+    fit that converges by Fisher scoring is unchanged. The covariance is the expected information's either way.
+    If `info` is a dict it receives converged (the last step below tol), iterations, step (the last step's largest
+    coefficient change) and newton (whether the fallback ran) (audit A04, D-81, D-82).
+    # R: f <- glm(y ~ Z - 1 + offset(off), family = MASS::negative.binomial(1 / alpha)); f$converged; f$iter;
+    #    if (!f$converged) f <- glm2::glm2(..., family = MASS::negative.binomial(1 / alpha)) (step-halving)"""
+    beta, done, it, step = _nb_fisher(y, Z, off, alpha, beta0, tol, maxit)
+    newton = False
+    if not done and maxit >= 100:
+        beta, done, it, step = _nb_newton(y, Z, off, alpha, beta0, tol, maxit)
+        newton = True
+    if info is not None:
+        info.update(converged=bool(done), iterations=it, step=float(step), newton=newton)
+    mu = np.exp(np.clip(Z @ beta + off, -30, 30))
+    if not cov:
+        return beta, None, mu
+    w = mu / (1 + alpha * mu)
+    return beta, np.linalg.pinv(Z.T @ (w[:, None] * Z)), mu
+
+
+def _start(y, Z, off, beta0):
     if beta0 is None:
-        beta = np.linalg.lstsq(Z, np.log(np.maximum(y, 0.5)) - off, rcond=None)[0]
-    else:
-        beta = beta0.copy()
-    for _ in range(maxit):
+        return np.linalg.lstsq(Z, np.log(np.maximum(y, 0.5)) - off, rcond=None)[0]
+    return beta0.copy()
+
+
+def _nb_fisher(y, Z, off, alpha, beta0, tol, maxit):
+    """Fisher scoring, as before D-82. Returns beta, converged, iterations, last step."""
+    beta = _start(y, Z, off, beta0)
+    done, it, step = False, 0, np.nan
+    for it in range(1, maxit + 1):
         eta = np.clip(Z @ beta + off, -30, 30)
         mu = np.exp(eta)
         w = mu / (1 + alpha * mu)
         z = eta - off + (y - mu) / mu
         sw = np.sqrt(w)
         new = np.linalg.lstsq(Z * sw[:, None], z * sw, rcond=None)[0]
-        done = np.max(np.abs(new - beta)) < tol
+        step = np.max(np.abs(new - beta))
+        done = step < tol
         beta = new
         if done:
             break
-    mu = np.exp(np.clip(Z @ beta + off, -30, 30))
-    if not cov:
-        return beta, None, mu
-    w = mu / (1 + alpha * mu)
-    return beta, np.linalg.pinv(Z.T @ (w[:, None] * Z)), mu
+    return beta, done, it, step
+
+
+def _nb_newton(y, Z, off, alpha, beta0, tol, maxit):
+    """Newton-Raphson on the observed information with step-halving (D-82). For NB2 with the log link a row's observed
+    information is mu (1 + alpha y) / (1 + alpha mu)^2, the expected one's (1 + alpha y) / (1 + alpha mu) times: at a
+    large alpha, with mu small and y = 1-4, Fisher scoring's step is up to ~17 times too long and can cycle for ever
+    (Campbell County, SD, alpha 8: the county effect alternates between -9.45 and -10.77). The log-likelihood is
+    strictly concave in beta, so Newton's step with halving whenever it lowers the likelihood converges (glm2,
+    Marschner 2011). Same fixed point as Fisher scoring. Returns beta, converged, iterations, last step.
+    # R: the same loop with w <- mu * (1 + alpha * y) / (1 + alpha * mu)^2"""
+    def ll(b):
+        return nb_loglik(y, np.exp(np.clip(Z @ b + off, -30, 30)), alpha)
+    beta = _start(y, Z, off, beta0)
+    lb = ll(beta)
+    done, it, step = False, 0, np.nan
+    for it in range(1, maxit + 1):
+        eta = np.clip(Z @ beta + off, -30, 30)
+        mu = np.exp(eta)
+        w = mu * (1 + alpha * y) / (1 + alpha * mu) ** 2
+        z = eta - off + (y - mu) * (1 + alpha * mu) / (mu * (1 + alpha * y))
+        sw = np.sqrt(w)
+        new = np.linalg.lstsq(Z * sw[:, None], z * sw, rcond=None)[0]
+        ln, k = ll(new), 0
+        while not ln >= lb - 1e-12 * abs(lb) and k < 30:
+            new = (beta + new) / 2
+            ln, k = ll(new), k + 1
+        step = np.max(np.abs(new - beta))
+        done = step < tol
+        beta, lb = new, ln
+        if done:
+            break
+    return beta, done, it, step
 
 
 def nb_loglik(y, mu, alpha) -> float:
@@ -130,7 +190,7 @@ def nb_fit(y, Z, off, beta0=None):
 
 
 def nb_log_marginal(y, Z, off, log_alpha: float, beta0=None, rank: int | None = None, tol: float = GRID_TOL,
-                    maxit: int = 100):
+                    maxit: int = 100, info: dict | None = None):
     """Cox-Reid adjusted profile log likelihood of a = log alpha, and beta_hat(alpha):
         l_CR(a) = l(beta_hat(a), a) - 1/2 log det(Z'W(a)Z),   W = mu / (1 + alpha mu)
     With a flat prior on beta, the likelihood integrated over beta is, by Laplace's method,
@@ -147,35 +207,46 @@ def nb_log_marginal(y, Z, off, log_alpha: float, beta0=None, rank: int | None = 
     #    ev <- eigen(crossprod(Z * sqrt(f$weights)), symmetric = TRUE, only.values = TRUE)$values
     #    as.numeric(logLik(f)) - 0.5 * sum(log(ev[seq_len(rank)]))"""
     alpha = float(np.exp(log_alpha))
-    b, _, mu = nb_irls(y, Z, off, alpha, beta0, tol=tol, maxit=maxit, cov=False)
+    b, _, mu = nb_irls(y, Z, off, alpha, beta0, tol=tol, maxit=maxit, cov=False, info=info)
     w = mu / (1 + alpha * mu)
     ev = np.linalg.eigvalsh(Z.T @ (w[:, None] * Z))
     ev = ev[len(ev) - (Z.shape[1] if rank is None else rank):]
     return nb_loglik(y, mu, alpha) - 0.5 * float(np.sum(np.log(ev))), b
 
 
-def log_alpha_density(y, Z, off, beta0=None, rank: int | None = None):
+def log_alpha_density(y, Z, off, beta0=None, rank: int | None = None, stats: dict | None = None):
     """The posterior of log alpha on a grid (D-76). GRID_COARSE nodes over LOG_ALPHA_RANGE find where the mass is
     (IRLS capped at COARSE_MAXIT iterations); GRID_FINE nodes then span the coarse nodes within GRID_DROP of the
     maximum and one coarse step either side.
     Returns the fine nodes g, l_CR(g) minus its maximum, and beta_hat at each node (rows). Each node's IRLS starts
     from the previous node's beta_hat, the first from beta0.
     # R: g0 <- seq(-12, 3, length.out = 16); l0 <- sapply(g0, l_cr); k <- range(which(l0 >= max(l0) - 25));
-    #    g <- seq(g0[max(k[1] - 1, 1)], g0[min(k[2] + 1, 16)], length.out = 41); l <- sapply(g, l_cr) - max(...)"""
-    def nodes(g, b, maxit=100):
+    #    g <- seq(g0[max(k[1] - 1, 1)], g0[min(k[2] + 1, 16)], length.out = 41); l <- sapply(g, l_cr) - max(...)
+    If `stats` is a dict, the fine pass adds to its grid_fits, grid_unconverged and lcr_nonfinite counts (D-81)."""
+    def nodes(g, b, maxit=100, count=False):
         ls, bs = [], []
         for a in g:
-            v, b = nb_log_marginal(y, Z, off, a, b, rank, maxit=maxit)
+            inf = {}
+            v, b = nb_log_marginal(y, Z, off, a, b, rank, maxit=maxit, info=inf)
             ls.append(v)
             bs.append(b)
+            if count and stats is not None:
+                stats["grid_fits"] = stats.get("grid_fits", 0) + 1
+                stats["grid_unconverged"] = stats.get("grid_unconverged", 0) + (not inf["converged"])
+                stats["grid_newton"] = stats.get("grid_newton", 0) + inf["newton"]
+                stats["lcr_nonfinite"] = stats.get("lcr_nonfinite", 0) + (not np.isfinite(v))
         return np.array(ls), np.array(bs)
 
     g0 = np.linspace(*LOG_ALPHA_RANGE, GRID_COARSE)
     l0, B0 = nodes(g0, beta0, COARSE_MAXIT)
+    if not np.isfinite(l0).all():          # no finite l_CR on the coarse grid: all NaN, the caller says why (D-81)
+        if stats is not None:
+            stats["lcr_nonfinite"] = stats.get("lcr_nonfinite", 0) + int((~np.isfinite(l0)).sum())
+        return g0, np.full(len(g0), np.nan), B0
     keep = np.flatnonzero(l0 >= l0.max() - GRID_DROP)
     i, j = max(keep[0] - 1, 0), min(keep[-1] + 1, GRID_COARSE - 1)
     g = np.linspace(g0[i], g0[j], GRID_FINE)
-    lg, B = nodes(g, B0[i])
+    lg, B = nodes(g, B0[i], count=True)
     return g, lg - lg.max(), B
 
 
@@ -240,7 +311,7 @@ def draw_truncated_nb(mu, alpha, rng) -> np.ndarray:
     return K[np.minimum((u[:, None] > np.cumsum(p, axis=1)).sum(axis=1), len(K) - 1)]
 
 
-def _mvn(b, V, rng):
+def _mvn(b, V, rng, info: dict | None = None):
     """b + V^(1/2) z, z ~ N(0, I), with the symmetric square root V^(1/2) = Q diag(sqrt lambda) Q' (eigenvalues below 0
     from rounding set to 0). Q diag(sqrt lambda) alone (before D-76) is also a square root, but which one depends on
     the signs LAPACK gives the eigenvectors (Apple Accelerate and OpenBLAS differ) and on the basis it picks within
@@ -248,6 +319,8 @@ def _mvn(b, V, rng):
     computer.
     # R: e <- eigen(V, symmetric = TRUE); b + e$vectors %*% (sqrt(pmax(e$values, 0)) * crossprod(e$vectors, z))"""
     vals, vecs = np.linalg.eigh((V + V.T) / 2)
+    if info is not None:                           # a negative eigenvalue beyond rounding: V is not a covariance (D-81)
+        info["indefinite"] = bool(vals[0] < -1e-8 * max(abs(vals[-1]), 1e-300))
     z = rng.standard_normal(len(b))
     return b + vecs @ (np.sqrt(np.clip(vals, 0, None)) * (vecs.T @ z))
 
@@ -295,7 +368,10 @@ def _design(d: pd.DataFrame) -> tuple[np.ndarray, list[str], dict]:
             info["indicators"].append(s)
     n_year = d["year"].nunique()
     k = sum(c.shape[1] for c in cols)
-    if len(d) >= 3 * (k + n_year - 1):
+    p = k + n_year - 1
+    n_pos = int((d["obs_status"] != "zero").sum()) if "obs_status" in d else len(d)
+    info["trend_by_positives"] = bool(len(d) >= 3 * p and n_pos < p)
+    if len(d) >= 3 * p and n_pos >= p:            # D-82: zeros alone cannot identify a year effect
         Y = pd.get_dummies(d["year"], drop_first=True).astype(float)
         cols.append(Y.to_numpy())
         names += [f"d_{c}" for c in Y.columns]
@@ -307,6 +383,43 @@ def _design(d: pd.DataFrame) -> tuple[np.ndarray, list[str], dict]:
     return np.column_stack(cols), names, info
 
 
+class ImputationError(RuntimeError):
+    """An imputation model with no finite fit. The message names the frame and the cause, for the user (D-81)."""
+
+
+def separated_rows(Z, pos, tol: float = 1e-7) -> np.ndarray:
+    """Rows with a published zero that the model can fit exactly only with a rate of zero (separation; Santos Silva
+    and Tenreyro 2010; Correia, Guimaraes and Zylkin 2026). Row i (y_i = 0) is separated when a direction b has
+        Z_j b = 0 for every row with y_j > 0,   Z_k b <= 0 for every row with y_k = 0,   Z_i b < 0.
+    Then l(beta + t b) rises with t without bound: the MLE does not exist, the IRLS walks along b until the e^-30
+    clip, Z'WZ is singular to rounding along b, and with a flat prior the posterior of beta is improper there. Here a
+    suppressed count is always >= 1, so `pos` is every positive or suppressed row and the check depends only on the
+    published zeros: it is the same in every iteration. The simplest case is a year in which every fitted county is a
+    published zero (its year effect goes to -infinity); the counties of which that is true are already left out of the
+    fit. Solved as a linear programme, repeated until no further row is separated:
+        max sum_{k: y_k = 0} -Z_k b   subject to   Z_pos b = 0,   -1 <= Z_k b <= 0.
+    # R: the same LP with lpSolve::lp("max", ...), writing b = b_plus - b_minus (lpSolve variables are >= 0)"""
+    Z = np.asarray(Z, float)
+    pos = np.asarray(pos, bool)
+    sep = np.zeros(len(Z), bool)
+    Zp = Z[pos]
+    while True:
+        zr = np.flatnonzero(~pos & ~sep)
+        if len(zr) == 0:
+            break
+        Z0 = Z[zr]
+        res = optimize.linprog(Z0.sum(0), A_ub=np.vstack([Z0, -Z0]), b_ub=np.r_[np.zeros(len(zr)), np.ones(len(zr))],
+                               A_eq=Zp if len(Zp) else None, b_eq=np.zeros(len(Zp)) if len(Zp) else None,
+                               bounds=[(None, None)] * Z.shape[1], method="highs")
+        if res.status != 0 or -res.fun < tol:
+            break
+        new = (Z0 @ res.x) < -tol
+        if not new.any():
+            break
+        sep[zr[new]] = True
+    return sep
+
+
 def impute_frame(d: pd.DataFrame, M: int, rng: np.random.Generator, burn: int = MI_BURN, thin: int = MI_THIN,
                  label: str = "imputation model"):
     """Data augmentation for one region x HIV measure. Returns draws (M x n_suppressed, int) in the order of the
@@ -314,8 +427,21 @@ def impute_frame(d: pd.DataFrame, M: int, rng: np.random.Generator, burn: int = 
     s_all = (d["obs_status"] == "suppressed").to_numpy()
     informative = d.groupby("fips")["obs_status"].transform(lambda v: (v != "zero").any()).to_numpy()
     f = d[informative].reset_index(drop=True)
-    s = (f["obs_status"] == "suppressed").to_numpy()
+    # D-82: published zeros that only a rate of zero fits (separation) carry no information for the rest and push a
+    # coefficient to -infinity; they are left out, as all-zero counties are, and the design is built again
     Z, names, info = _design(f)
+    sep_rows = []
+    for _ in range(5):
+        sep = separated_rows(Z, f["obs_status"].to_numpy() != "zero")
+        if not sep.any():
+            break
+        sep_rows.append(f.loc[sep, ["fips", "year"]])
+        f = f[~sep].reset_index(drop=True)
+        Z, names, info = _design(f)
+    if len(sep) != len(f):                           # five rounds without closure (not seen): what is left
+        sep = separated_rows(Z, f["obs_status"].to_numpy() != "zero")
+    dropped = pd.concat(sep_rows) if sep_rows else pd.DataFrame(columns=["fips", "year"])
+    s = (f["obs_status"] == "suppressed").to_numpy()
     off = np.log(f["population"].to_numpy(float))
     y = f["cases"].to_numpy(float).copy()
     y[s] = 2.0
@@ -323,17 +449,29 @@ def impute_frame(d: pd.DataFrame, M: int, rng: np.random.Generator, burn: int = 
     g_draws = {n: [] for n in names if n.startswith("g_")}
     al = []
     rank = int(np.linalg.matrix_rank(Z))
+    # Convergence diagnostics (audit A04, D-81); separation is removed above (D-82), so sep is all False here
+    st = {"fits": 0, "fits_unconverged": 0, "fits_newton": 0, "v_indefinite": 0, "grid_fits": 0,
+          "grid_unconverged": 0, "grid_newton": 0, "lcr_nonfinite": 0, "alpha_near_lo": 0, "alpha_near_hi": 0}
     b_hat = None
     n_it = burn + M * thin
     for it in range(n_it):
         watchdog.beat(f"multiple imputation: {label}, iteration {it + 1} of {n_it}")
         if it % MI_REFRESH == 0:
-            g, lg, B = log_alpha_density(y, Z, off, b_hat, rank)
+            g, lg, B = log_alpha_density(y, Z, off, b_hat, rank, stats=st)
+            if not np.isfinite(lg).all():
+                raise ImputationError(_no_fit_message(label, f, sep))
             b_hat = B[int(np.argmax(lg))]
         la_star = draw_on_grid(g, lg, rng)
         a_star = float(np.exp(la_star))
-        b2, V2, _ = nb_irls(y, Z, off, a_star, B[int(np.argmin(np.abs(g - la_star)))])
-        b_star = _mvn(b2, V2, rng)
+        fit, mv = {}, {}
+        b2, V2, _ = nb_irls(y, Z, off, a_star, B[int(np.argmin(np.abs(g - la_star)))], info=fit)
+        b_star = _mvn(b2, V2, rng, info=mv)
+        st["fits"] += 1
+        st["fits_unconverged"] += not fit["converged"]
+        st["fits_newton"] += fit["newton"]
+        st["v_indefinite"] += mv["indefinite"]
+        st["alpha_near_lo"] += la_star < LOG_ALPHA_RANGE[0] + 0.5
+        st["alpha_near_hi"] += la_star > LOG_ALPHA_RANGE[1] - 0.5
         mu = np.exp(np.clip(Z[s] @ b_star + off[s], -30, 30))
         y[s] = draw_truncated_nb(mu, a_star, rng)
         if it >= burn and (it - burn) % thin == thin - 1:
@@ -349,11 +487,43 @@ def impute_frame(d: pd.DataFrame, M: int, rng: np.random.Generator, burn: int = 
             "counties_fit": int(f["fips"].nunique()), "n_suppressed": int(s.sum()),
             "mean_imputed": float(out.mean()) if out.size else np.nan,
             "share_1_2_3_4": [float(v) for v in share], "alpha": float(np.median(al)),
-            "year_terms": info["year_terms"], "dropped": info["dropped"], "indicators": info["indicators"]}
+            "year_terms": info["year_terms"], "dropped": info["dropped"], "indicators": info["indicators"],
+            "n_positive_published": int((f["obs_status"] == "positive").sum()), "n_separated": int(len(dropped)),
+            "separated_years": sorted(int(v) for v in dropped["year"].unique()),
+            "trend_by_positives": info["trend_by_positives"], **{k: int(v) for k, v in st.items()}}
     for n, v in g_draws.items():
         diag[f"{n}_median"], diag[f"{n}_lo"], diag[f"{n}_hi"] = (float(np.median(v)), float(np.quantile(v, .025)),
                                                                  float(np.quantile(v, .975)))
     return out, diag
+
+
+def adjustment_phrases(q) -> list[str]:
+    """What D-82 changed in one model (a row of the diagnostics), in words; empty when nothing was changed. The record
+    of a run that has any carries them in a hashed key, so a run whose numbers D-82 changed gets a new hash (D-56).
+    # R: with(q, c(if (n_separated > 0) "...", if (fits_newton + grid_newton > 0) "...", if (trend_by_positives) "..."))"""
+    out = []
+    if q.get("n_separated", 0) > 0:
+        yrs = ", ".join(map(str, q["separated_years"]))
+        out.append(f"{int(q['n_separated'])} separated published zeros left out ({yrs})")
+    nn = int(q.get("fits_newton", 0) or 0) + int(q.get("grid_newton", 0) or 0)
+    if nn > 0:
+        out.append(f"Newton fallback in {nn} fits")
+    if bool(q.get("trend_by_positives", False)):
+        out.append("linear trend (fewer positive county-years than year-effect parameters)")
+    return out
+
+
+def _no_fit_message(label: str, f: pd.DataFrame, sep: np.ndarray) -> str:
+    """Why a frame has no finite imputation model, in plain words (D-81)."""
+    msg = f"The {label} cannot be fitted: its likelihood has no finite maximum. "
+    if sep.any():
+        yrs = sorted(int(v) for v in f.loc[sep, "year"].unique())
+        msg += (f"{int(sep.sum())} county-years with a published zero (in {', '.join(map(str, yrs))}) can be fitted "
+                "only by a rate of zero, which no finite coefficient gives (separation). ")
+    if not (f["obs_status"] == "positive").any():
+        msg += "No county-year in this region has a published positive count, so every case would be imputed. "
+    return msg + ("Use 'Exclude suppressed counts', or assign these counties to a region with published counts "
+                  "(audit A04, D-81).")
 
 
 def impute_state(cfg, ci: pd.DataFrame, M: int, rng: np.random.Generator):

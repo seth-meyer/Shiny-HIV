@@ -1250,3 +1250,84 @@ and decisions").**
   seth-meyer.github.io or a GitHub issue (no e-mail address on the public page).
 - Checked: configuration hashes, results, two-way results, indexes, robustness, imputation draws and back-test
   forecasts identical after `--refresh`. Tests: 3 new in tests/test_audit_semantics.py.
+
+**D-81 (2026-12-17) Every imputation model is checked for convergence and separation, and a failure is shown; a model
+with no finite fit stops the run with a message saying why (Seth: "Approve 1", option A + B + D of the A04 Phase A
+review; "Hold option 1 and release it with the fix": released with D-82 in 1.7.4, which changes its displays as
+D-82 says).**
+- Why: audit finding A04. Phase A (subagent; every claim rerun here) found the IRLS returns its last iterate at the
+  iteration cap without saying so. Over all states' default regions, 14 of 320 models have final fits that stop at the
+  cap (3 of them in all 400 draws: MT R2, ND R1, SD R2), and Minnesota's default run crashes with
+  `LinAlgError: SVD did not converge`.
+- Mechanism (traced on Minnesota R1, HIV diagnoses): every one of its 14 fitted counties is a published zero in 2008,
+  and no county-year in the region has a published positive count. A suppressed count is always 1-4, so the
+  completed data are positive exactly where a count is suppressed, and the direction "every county effect down,
+  every later year effect up" lowers only the 2008 rows: the likelihood rises along it without bound (separation;
+  Santos Silva and Tenreyro 2010). The IRLS walks along it to the e^-30 clip (county effects near -40, year effects
+  near +30), Z'WZ has an eigenvalue of 3e-15 (condition 1e17), the Cox-Reid term -1/2 log det is rounding noise, and
+  at one grid node the eigenvalue comes out <= 0: l_CR is NaN at every node, alpha* is NaN, and lstsq fails. With a
+  flat prior the posterior along that direction is improper. The same separation, short of a crash, gives
+  pinv(Z'WZ) eigenvalues of -1e7 (MT R2, ND R1, SD R2) and fits that never converge; and in SD R1, MT R4 and OR R3
+  it gives fits that report convergence because they stall at the clip, so a convergence flag alone does not find it.
+- Change, no number changed: `nb_irls(..., info=)` reports converged, iterations and the last step (loop unchanged);
+  `log_alpha_density(..., stats=)` counts the fine pass; `_mvn(..., info=)` reports an indefinite V; new
+  `separated_rows(Z, pos)`, a linear programme repeated until no further published zero is separated; `impute_frame`
+  adds `n_positive_published`, `n_separated`, `separated_years`, `fits`, `fits_unconverged`, `v_indefinite`,
+  `grid_fits`, `grid_unconverged`, `lcr_nonfinite`, `alpha_near_lo` and `alpha_near_hi` to its diagnostics. A
+  non-finite l_CR (fine or coarse pass; the coarse one used to end in an IndexError) raises `ImputationError` naming
+  the frame, the separated years and the remedies (Exclude mode, or other regions); `pipeline.run_index` turns it
+  into a `RunError`, which the app shows in plain words. `sti_index.mi_warnings` writes one sentence per flagged
+  model: above the results in the app, in the PDF's suppression bullet and under its imputation table, which gains
+  Unconverged and Separated columns. Manual chapter 10 says what is checked; page 17's A04 line records it.
+- Hashes: the diagnostics are not read by `records.imputation_block` or any hashed key, and the draws are
+  bit-identical (California: configuration hashes, results, two-way results, indexes, robustness, imputation draws
+  and back-test forecasts identical after `--refresh`; all 7 models pass, 0 of 2,800 final fits unconverged).
+- Tests: 4 new in tests/test_audit_semantics.py (convergence report leaves the fit unchanged; separation found
+  where a year is all published zeros, and the IRLS cannot converge there; the diagnostics name the year or the error
+  does; warnings only for flagged models).
+
+**D-82 (2026-12-17) Every imputation model can be fitted: separated published zeros are left out, a fit that Fisher
+scoring does not converge is redone by Newton's method with step-halving, and year effects need as many positive or
+suppressed county-years as parameters. Only runs the fix changes get a new hash. Release 1.7.4 (Seth: "Implement
+E1,2,3. Hold option 1 and release it with the fix", after asking for "the exact mechanism of failure and how to catch
+it for every state. Defaults aren't good enough when the regions are customizable").**
+- Mechanism (audits/... A04 mechanism and fix 12-17-26.md): (a) *separation*. A suppressed count is always 1-4, so a
+  published zero is separated when some direction raises the likelihood without bound by sending only zeros' rates
+  to 0. With year effects that is exactly a year in which every fitted county of the region is a published zero:
+  13 of 320 default models (Minnesota R1 2008: the crash), and all 93 separated models among 3,210 in 480 random
+  region assignments (2-6 regions, every state). A linear trend separated once, a one-county region; the LP finds
+  every case. (b) *Fisher-scoring cycles*: at large alpha a row's observed information is (1 + alpha y)/(1 + alpha mu)
+  times the expected one (about 17 in Campbell County, SD, alpha 8), and the IRLS step can alternate between two
+  points for ever (KS R2, MT R3, ND R2, OK R1, and most fits of separated models). (c) Too few positive county-years
+  for year effects (one random SD assignment: 9 against 17 parameters; alpha piled at the prior's bound).
+- E1: `impute_frame` drops the rows `separated_rows` finds and builds the design again (repeated until none is left).
+  Exact in the limit: a separated row's fitted mean is 0, the estimates of everything identified are unchanged
+  (Santos Silva and Tenreyro 2010; Correia, Guimaraes and Zylkin 2026, Econometric Reviews 45(9)), and no imputed
+  row is separated or moves along a separating direction. It generalises the existing rule for all-zero counties.
+- E2: `nb_irls` runs Fisher scoring as before; when that has not converged after maxit >= 100 iterations (draw-time
+  and fine-grid fits; the coarse pass stays capped at 25 by design), `_nb_newton` refits from the same start with the
+  observed information and step-halving (glm2, Marschner 2011). The NB2 log-likelihood is strictly concave in beta,
+  so this converges to the same fixed point. The covariance stays the expected information's (D-76).
+- E3: `_design` uses year effects only when rows >= 3 x parameters (as before) *and* positive or suppressed
+  county-years >= parameters; otherwise the linear trend. `trend_by_positives` records when E3 decided.
+- Hashes (the D-56 rule): every model with no separation, no Fisher failure and enough positives is untouched by
+  construction, so a run with none of these is bit-identical and keeps its hash (California: configuration hashes,
+  results and draws identical after `--refresh`). A run the fix changed gets `imputation.model_adjustments` (hashed),
+  one line per changed model, so its hash moves and its record says why. Restoring an older record of such a
+  configuration reports that key as the difference.
+- Display: D-81's separation warning becomes an adjustment note (`imputation.adjustment_phrases`,
+  `sti_index.mi_adjustments`): in the app's method note, the PDF's suppression bullet and under its imputation table,
+  whose "Separated" column is now "Zeros left out". `mi_warnings` warns only of fits that still fail.
+- Verified with the released code (scratch harness, `impute_state` with the app's seed):
+  every state's default regions (48 states, 320 models): no run stops, 0 of 128,000 final fits and no grid fit
+  unconverged, no indefinite covariance (before: Minnesota crashed, 2,062 final fits unconverged in 14 models, 431
+  indefinite covariances); 9 models leave out 125 separated zeros, 4 switch to a trend (MT R2, NE R2, SD R2, UT R3),
+  44 use the Newton fallback, mostly on the dispersion grid, where Fisher scoring had silently stopped unconverged
+  in 46 models. So 19 of 48 default configurations get a new hash; California and 28 others keep theirs. The 59
+  random assignments that produced separation (13 states, 533 models): no run stops and nothing unconverged (before:
+  1 crash, 19,549 unconverged final fits); all 59 are adjusted. Minnesota end to end: runs, no warning, its record
+  lists the adjustments. Methods M2, the module docstring, manual chapter 10 and
+  page 17 describe the fix; the reproduction templates read the app's imputations (imputations.csv), so rule 8 asks
+  nothing of them.
+- Tests: 4 more in tests/test_audit_semantics.py (Newton converges where Fisher scoring cycles, and the score is
+  zero there; converging fits untouched; the positives rule; only changed runs carry the hashed key).

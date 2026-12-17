@@ -200,3 +200,138 @@ def test_coverage_harness_reproduces_the_apps_cr2_and_stays_near_nominal(ca_cach
     import audit_cr2_coverage as ac
     t = ac.main(ca_cache, write=False)          # asserts its CR2 equals inference.cr2_inference on every design
     assert len(t) == 144 and t["coverage"].between(0.9, 1.0).all()
+
+
+# ---- A04: the imputation model reports convergence and separation, and draws are unchanged (D-81) ----------------
+def _frame(all_zero_year: int | None, seed: int = 1) -> pd.DataFrame:
+    """A synthetic region: 6 counties x 2008-2024, published zeros and positives, some suppressed (1-4)."""
+    r = np.random.default_rng(seed)
+    rows = []
+    for c in range(6):
+        pop = 20000 * (c + 1)
+        for yr in range(2008, 2025):
+            k = r.poisson(pop * 4e-5)
+            st = "zero" if k == 0 else ("suppressed" if k < 5 else "positive")
+            if yr == all_zero_year:
+                k, st = 0, "zero"
+            rows.append({"fips": f"9900{c}", "county": f"C{c}", "year": yr, "cases": np.nan if st == "suppressed"
+                         else float(k), "rate": np.nan, "obs_status": st, "population": float(pop),
+                         "x_chlamydia": r.normal(1, .3), "x_gonorrhea": r.normal(1, .4), "x_syphilis": r.normal(1, .5)})
+    return pd.DataFrame(rows)
+
+
+def test_irls_reports_convergence_without_changing_the_fit():
+    from stif import imputation as imp
+    d = _frame(None)
+    f = d[d.obs_status != "suppressed"]
+    Z, _, _ = imp._design(f)
+    y, off = f.cases.to_numpy(float), np.log(f.population.to_numpy(float))
+    info = {}
+    b1, V1, _ = imp.nb_irls(y, Z, off, 0.1)
+    b2, V2, _ = imp.nb_irls(y, Z, off, 0.1, info=info)
+    assert np.array_equal(b1, b2) and np.array_equal(V1, V2) and info["converged"] and info["iterations"] < 100
+
+
+def test_separation_is_found_where_a_year_is_all_published_zeros():
+    from stif import imputation as imp
+    for yr, expect in [(None, 0), (2008, 6), (2015, 6)]:
+        d = _frame(yr)
+        Z, _, _ = imp._design(d)
+        sep = imp.separated_rows(Z, d.obs_status.to_numpy() != "zero")
+        assert sep.sum() == expect
+        if expect:
+            assert set(d.loc[sep, "year"]) == {yr}
+    # the IRLS cannot converge there: the year effect walks to the e^-30 clip
+    d = _frame(2008)
+    Z, _, _ = imp._design(d)
+    y = d.cases.fillna(2.0).to_numpy(float)
+    info = {}
+    imp.nb_irls(y, Z, np.log(d.population.to_numpy(float)), 0.1, info=info)
+    assert not info["converged"]
+
+
+def test_imputation_diagnostics_name_the_separated_year():
+    from stif import imputation as imp
+    try:
+        _, diag = imp.impute_frame(_frame(2008), 2, np.random.default_rng(0), burn=4, thin=1)
+    except imp.ImputationError as e:            # the rounding can also leave no finite fit: then it must say why
+        assert "2008" in str(e) and "separation" in str(e)
+    else:                                       # D-82: the separated zeros are left out and every fit converges
+        assert diag["n_separated"] == 6 and diag["separated_years"] == [2008] and diag["fits"] == 6
+        assert diag["fits_unconverged"] == 0 and diag["v_indefinite"] == 0
+    _, diag = imp.impute_frame(_frame(None), 2, np.random.default_rng(0), burn=4, thin=1)
+    assert diag["n_separated"] == 0 and diag["fits_unconverged"] == 0 and diag["v_indefinite"] == 0
+
+
+def test_mi_warnings_speak_only_for_flagged_models():
+    from stif import sti_index as si
+
+    class Cfg:
+        @staticmethod
+        def region_label(r):
+            return r
+    dg = pd.DataFrame([{"region": "R1", "hiv": "hiv_diagnoses", "n_suppressed": 25, "fits": 400, "fits_unconverged": 400,
+                        "v_indefinite": 0, "n_separated": 14, "separated_years": [2008]},
+                       {"region": "R2", "hiv": "hiv_prevalence", "n_suppressed": 9, "fits": 400, "fits_unconverged": 0,
+                        "v_indefinite": 0, "n_separated": 0, "separated_years": []}])
+    w = si.mi_warnings({"cfg": Cfg, "mi": {"diagnostics": dg}})
+    assert len(w) == 1 and "400 of 400" in w[0] and "R1" in w[0]
+    assert si.mi_warnings({"cfg": Cfg, "mi": {"diagnostics": dg.drop(columns=["fits_unconverged"])}}) == []
+
+
+
+# ---- A04 fix (D-82): separated zeros left out, Newton fallback, year effects need positive county-years -----------
+def _cycling_case():
+    """Three counties x 13 years, three small counts among zeros, alpha = e^1.5: Fisher scoring does not converge."""
+    r = np.random.default_rng(13)
+    nc, ny = 3, 13
+    y = np.zeros(nc * ny)
+    y[r.choice(nc * ny, 3, replace=False)] = r.integers(1, 5, 3)
+    Z = np.column_stack([np.kron(np.eye(nc), np.ones((ny, 1))), r.normal(size=(nc * ny, 1))])
+    return y, Z, np.full(nc * ny, np.log(1e4) - 12), float(np.exp(1.5))
+
+
+def test_newton_fallback_converges_where_fisher_scoring_cycles():
+    from stif import imputation as imp
+    y, Z, off, a = _cycling_case()
+    _, fisher_ok, _, _ = imp._nb_fisher(y, Z, off, a, None, 1e-9, 100)
+    info = {}
+    b, _, mu = imp.nb_irls(y, Z, off, a, info=info)
+    assert not fisher_ok and info["newton"] and info["converged"]
+    score = Z.T @ ((y - mu) / (1 + a * mu))                      # the NB2 score is zero at the maximum
+    assert np.max(np.abs(score)) < 1e-6
+
+
+def test_newton_fallback_leaves_converging_fits_untouched():
+    from stif import imputation as imp
+    d = _frame(None)
+    f = d[d.obs_status != "suppressed"]
+    Z, _, _ = imp._design(f)
+    y, off = f.cases.to_numpy(float), np.log(f.population.to_numpy(float))
+    info = {}
+    b, _, _ = imp.nb_irls(y, Z, off, 0.1, info=info)
+    b0, ok, _, _ = imp._nb_fisher(y, Z, off, 0.1, None, 1e-9, 100)
+    assert ok and not info["newton"] and np.array_equal(b, b0)
+
+
+def test_year_effects_need_as_many_positive_county_years_as_parameters():
+    from stif import imputation as imp
+    d = _frame(None)
+    _, names, info = imp._design(d)
+    assert info["year_terms"] == "year effects" and not info["trend_by_positives"]
+    few = d.copy()                                                     # keep 5 positive county-years, the rest zeros
+    pos = np.flatnonzero(few.obs_status.to_numpy() != "zero")
+    few.loc[few.index[pos[5:]], ["obs_status", "cases"]] = ["zero", 0.0]
+    _, names, info = imp._design(few)
+    assert info["year_terms"] == "linear trend" and info["trend_by_positives"] and "trend" in names
+
+
+def test_only_runs_the_fix_changed_carry_the_hashed_adjustments_key():
+    from stif import records
+    clean = pd.DataFrame([{"region": "R1", "hiv": "hiv_diagnoses", "n_suppressed": 5, "n_separated": 0,
+                           "separated_years": [], "fits_newton": 0, "grid_newton": 0, "trend_by_positives": False}])
+    assert records._mi_adjustments(clean) == []
+    changed = clean.assign(n_separated=14, separated_years=[[2008]], fits_newton=3)
+    adj = records._mi_adjustments(changed)
+    assert len(adj) == 1 and "14 separated published zeros left out (2008)" in adj[0] and "Newton fallback in 3" in adj[0]
+    assert records._mi_adjustments(clean.drop(columns=["fits_newton"])) == []          # runs from before D-82

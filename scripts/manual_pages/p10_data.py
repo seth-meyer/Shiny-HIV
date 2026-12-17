@@ -194,6 +194,16 @@ published number and differ only in the hidden counts.
   {MI_REFRESH} iterations rather than every iteration, and the coefficients are drawn from a normal approximation
   around the fitted values rather than their exact posterior. Both are standard shortcuts and are documented in
   Methods M2 (D-76).
+- **Each model is checked, and fitted so that it can converge (D-81, D-82).** A published zero that only a rate of
+  zero can fit (*separation*: with year effects, every zero of a year in which all the region's fitted counties are
+  published zeros) is left out of the fit, as counties with only zeros already are; it carries no information about
+  the hidden counts. A region with fewer positive or suppressed county-years than model parameters gets a linear
+  trend in place of year effects. A fit that does not converge in 100 steps is redone by a method that always
+  converges for this model (Newton's, with step-halving). Separation depends on the region assignment, so custom
+  regions with few counties meet it more often (about one model in eight with 4-6 counties, in a test of 480 random
+  assignments). The PDF and the app say which models were adjusted, and warn if a fit still fails. In this run all
+  {F['mi_models']} models pass unadjusted: {F['mi_unconv']} of {F['mi_fits']:,} final fits unconverged,
+  {F['mi_sep']} zeros left out.
 
 The whole analysis is run on each completed dataset, and
 **Rubin's rules** combine the {F['M']} answers: the estimate is their average, and the standard error adds the

@@ -1,7 +1,7 @@
 """
 scripts/manual_pages/p95_audit.py -- page 17: the independent methodological audit of this manual (2026-12-14), its
 22 findings, what was decided about each and where the change is. Brief by design: the full review, with every code
-trace and recomputation, is in the repository's audits/ folder; the decisions are D-78 to D-80 in docs/DECISIONS.md.
+trace and recomputation, is in the repository's audits/ folder; the decisions are D-78 to D-82 in docs/DECISIONS.md.
 Each finding keeps the sources the audit cited for it.
 
 # R: knitr::kable(audit_register)
@@ -33,6 +33,11 @@ HK = ("Hyndman & Koehler (2006), *IJF* 22, "
       "[doi:10.1016/j.ijforecast.2006.03.001](https://doi.org/10.1016/j.ijforecast.2006.03.001)")
 PT = ("Pustejovsky & Tipton (2018), *JBES* 36, "
       "[doi:10.1080/07350015.2016.1247004](https://doi.org/10.1080/07350015.2016.1247004)")
+SST = ("Santos Silva & Tenreyro (2010), *Econ. Lett.* 107, "
+       "[doi:10.1016/j.econlet.2010.02.020](https://doi.org/10.1016/j.econlet.2010.02.020)")
+CGZ = ("Correia, Guimarães & Zylkin (2026), *Econometric Rev.* 45, "
+       "[doi:10.1080/07474938.2026.2673989](https://doi.org/10.1080/07474938.2026.2673989)")
+MARSCH = "Marschner (2011), *R Journal* 3, [doi:10.32614/RJ-2011-012](https://doi.org/10.32614/RJ-2011-012)"
 NIST = "NIST (2015), FIPS 180-4, [Secure Hash Standard](https://www.nist.gov/publications/secure-hash-standard)"
 
 # (id, finding, decision, where in this manual, record, sources)
@@ -46,8 +51,10 @@ REGISTER = [
     ("A03", "The 1-case and 4-case settings do not bound a slope or an index.",
      "Called scenarios, not bounds; they bracket a rate or a mean of rates only.", "10", "D-78", [LOVELL]),
     ("A04", "Imputation results are conditional on the model; the fit reports no convergence.",
-     "Assumptions stated (2024 STI forecasts as inputs; sampler approximations). Convergence check: {a04}.", "10",
-     "D-78{a04_rec}", [RUBIN, WRW, MENG]),
+     "Assumptions stated (2024 STI forecasts as inputs; sampler approximations). Every model is checked; "
+     "separated zeros are left out, a Newton fallback and a positives rule for year effects make every model "
+     "converge (Minnesota's default run had crashed).", "10; Methods M2", "D-78, D-81, D-82", [RUBIN, WRW, MENG, SST,
+                                                                                            CGZ, MARSCH]),
     ("A05", "Forecast 2024 STI values are generated regressors.",
      "Stated; each run's 2008-2023 fit is quoted beside the main result.", "5, 6", "D-78", [MT]),
     ("A06", "A count of designs excluding zero is not a test when designs overlap.",
@@ -90,15 +97,16 @@ REGISTER = [
 
 def build(M, F, c):
     cov = f"{F['cov_min']:.1%} to {F['cov_max']:.1%} across {F['cov_n']} cases"
-    a04 = F.get("a04_status", "in review")
     M.page(17, "Audit findings and decisions", source="")
     M.md(f"""
 An independent methodological audit of this manual (2026-12-14) raised 22 findings, A01 to A22. Each was checked
-against the code or recomputed before a decision, and every decision was made by the project's author. All changes are
-to what the manual and the app *say*: no estimator, default, sample or published number changed, and the configuration
-hashes of the California examples are the same before and after (releases 1.7.1 to 1.7.3). The full review, with the
-code traces and recomputations behind each line, is in the repository's `audits/` folder; the decisions are D-78 to D-80
-in `docs/DECISIONS.md`. The sources are the ones the audit cited for each finding.
+against the code or recomputed before a decision, and every decision was made by the project's author. Releases 1.7.1
+to 1.7.3 changed only what the manual and the app *say*. Release 1.7.4 (A04) changes how an imputation model is fitted,
+but only for models that had failed to converge or could not be fitted; no other estimator, default, sample or
+published number changed, and the configuration hashes of the California examples are the same throughout. The full review, with the
+code traces and recomputations behind each line, is in the repository's `audits/` folder; the decisions are D-78 to D-82
+in `docs/DECISIONS.md`. The sources are the ones the audit cited for each finding, and for A04 also the three behind
+its fix.
 
 > **Questions about a finding or a decision?** Contact Seth Meyer through
 > [seth-meyer.github.io](https://seth-meyer.github.io/) or open an issue at
@@ -107,7 +115,6 @@ in `docs/DECISIONS.md`. The sources are the ones the audit cited for each findin
     head = "| | Finding | Decision | Chapter | Record | Sources |\n|---|---|---|---|---|---|\n"
     rows = []
     for i, f, d, where, rec, src in REGISTER:
-        d = d.format(cov=cov, a04=a04)
-        rec = rec.format(a04_rec=F.get("a04_rec", ""))
+        d = d.format(cov=cov)
         rows.append(f"| {i} | {f} | {d} | {where} | {rec} | {'; '.join(src)} |")
     M.md(head + "\n".join(rows))

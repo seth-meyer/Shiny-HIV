@@ -194,3 +194,26 @@ the two-way interval can be wider or narrower, and ask for both to be compared a
 and the sources the audit cited. It also asks readers with questions to contact Seth.
 
 **A04 (convergence flag).** Phase A trace in progress; see the next addendum.
+
+## Addendum 2026-12-17 (later still): A04 convergence (D-81)
+
+Seth approved option 1: a convergence and separation check on every imputation model, with failures shown in the app
+and the PDF, and a plain-words stop when a model has no finite fit. It changes no number. For option 2, he asked for
+the exact mechanism and a global fix that holds for any region assignment. See *A04 mechanism and fix 12-17-26*.
+That document finds:
+- separation: a year in which every county of the region is a published zero;
+- Fisher-scoring cycles at large dispersion.
+
+It recommends dropping separated zeros, a Newton fallback, and optionally a positives-based rule for year effects.
+That recommendation is pending Seth's decision.
+
+**A04 settled (D-82, release 1.7.4).** Seth: "Implement E1,2,3. Hold option 1 and release it with the fix." The
+release has the following parts:
+- **Checks:** every imputation model is checked (D-81).
+- **Separation:** published zeros that only a zero rate fits are left out.
+- **Convergence:** a fit that Fisher scoring does not converge is redone by Newton's method with step-halving.
+- **Year effects:** they need at least as many positive county-years as parameters.
+- **Reporting:** the app and the PDF name every adjusted model.
+- **Hashes:** runs the fix does not touch, all of California included, keep their numbers and hashes.
+
+Minnesota's default run, which crashed, now completes.

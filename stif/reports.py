@@ -610,7 +610,10 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
                       f"cases) were drawn {mi['M']} times from a negative binomial with county, year and STI terms; every "
                       "estimate was computed on each completed panel and pooled."
                       + (f" The imputation accounts for at most {worst.mi_lambda:.0%} of a slope's variance "
-                         f"({worst.region}, {LABEL[worst.hiv]} on {LABEL[worst.sti]})." if worst is not None else ""))
+                         f"({worst.region}, {LABEL[worst.hiv]} on {LABEL[worst.sti]})." if worst is not None else "")
+                      + "".join(f" **Warning:** {w}" for w in si.mi_warnings(res))
+                      + (" Model adjustments (D-82): " + " ".join(si.mi_adjustments(res)) if si.mi_adjustments(res)
+                         else ""))
         else:
           bl.append(f"**Suppression:** {SUPPRESSION_MODES[cfg.mode].lower()}"
                   + (f"; {nbound} suppressed HIV county-years enter at the bound." if cfg.mode != "exclude" else
@@ -1001,7 +1004,12 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
                         notes=["Imputed: suppressed county-years drawn; mean count: mean imputed count (1-4); dispersion: "
                                "negative binomial alpha (0 = Poisson); g: change in log HIV rate per index unit of each "
                                "STI, within county and year (median and 95% of draws); max lambda: the largest share of a "
-                               "slope's variance due to the imputation over the three STIs (main sample)."],
+                               "slope's variance due to the imputation over the three STIs (main sample); unconverged: "
+                               "final model fits (of one per iteration) that did not converge, after the Newton fallback; zeros left "
+                               "out: published zeros that only a rate of zero fits (separation), left out of the fit "
+                               "(D-81, D-82)."]
+                        + [f"Adjusted: {a}" for a in si.mi_adjustments(res)]
+                        + [f"Warning: {w}" for w in si.mi_warnings(res)],
                         font_size=6.4, num=mt,                     # widths so no header breaks mid-word (6.5 in)
                         col_widths=[w * inch for w in (0.55, 0.58, 0.6, 0.42, 0.7, 1.09, 1.09, 1.09, 0.36)])
         else:

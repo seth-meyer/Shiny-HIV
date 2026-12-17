@@ -228,3 +228,14 @@ Each row: what the Python in this project does, and the R you would write for th
 | df and lambda beside Table 2 | `sti_index.table2_df_num(res)` | `tidyr::pivot_wider(res, id_cols = c(hiv, region), names_from = sti, values_from = c(df, mi_lambda))` |
 | The county that dominates a design | `fig_wrapup.dominant_county(res, region, hiv, sti)` | `d |> group_by(year) |> mutate(xd = x - mean(x)) |> group_by(county) |> summarise(s = sum(xd^2)) |> mutate(share = s / sum(s))` |
 | CR2 coverage by simulation | `scripts/audit_cr2_coverage.py` (design fixed, one matrix product per replicate) | `replicate(R, clubSandwich::coef_test(lm(y_sim ~ x + factor(year)), vcov = "CR2", test = "Satterthwaite"))` |
+
+## v1.7.4 (2026-12-17): imputation model checks and fix (D-81, D-82)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Did the IRLS converge? | `imputation.nb_irls(..., info=d)`; `d["converged"]`, `d["iterations"]` | `f <- glm(...); f$converged; f$iter` |
+| Separated published zeros | `imputation.separated_rows(Z, pos)` (an LP, repeated) | `lpSolve::lp("max", ...)` on the same LP with `b = b_plus - b_minus`; for year effects alone: `names(which(tapply(y > 0, year, sum) == 0))` |
+| Warnings for flagged models | `sti_index.mi_warnings(res)` | `subset(diagnostics, fits_unconverged > 0 \| v_indefinite > 0)` |
+| Leave separated zeros out (D-82) | `impute_frame`: `separated_rows`, then `_design` again | `d <- d[!separated, ]` before `glm` |
+| Newton fallback (D-82) | `nb_irls` -> `_nb_newton` when Fisher scoring fails | `glm2::glm2(..., family = MASS::negative.binomial(1 / alpha))` |
+| Year effects need positives (D-82) | `_design`: `n_pos >= p` | `if (sum(status != "zero") >= p) factor(year) else scale(year)` |

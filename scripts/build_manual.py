@@ -309,6 +309,11 @@ def facts(c: dict) -> dict:
     mi = res.get("mi") or {}
     F["M"] = int(mi.get("M") or 0)
     F["n_imputed"] = int(mi["diagnostics"]["n_suppressed"].sum()) if F["M"] else 0
+    dg_ = mi["diagnostics"] if F["M"] else None                    # model checks (audit A04, D-81)
+    F["mi_fits"] = int(dg_["fits"].sum()) if dg_ is not None else 0
+    F["mi_unconv"] = int(dg_["fits_unconverged"].sum()) if dg_ is not None else 0
+    F["mi_sep"] = int(dg_["n_separated"].sum()) if dg_ is not None else 0
+    F["mi_models"] = int((dg_["n_suppressed"] > 0).sum()) if dg_ is not None else 0
     # the imputed county-years split by HIV measure: the total counts diagnoses and prevalence together (audit A18)
     by_hiv = mi["diagnostics"].groupby("hiv")["n_suppressed"].sum() if F["M"] else {}
     F["n_imp_dx"], F["n_imp_pv"] = (int(by_hiv.get(h, 0)) for h in ("hiv_diagnoses", "hiv_prevalence"))
