@@ -231,6 +231,16 @@
 - [x] Committed, merged (PR 13, 0968115) and deployed on Seth's instruction ("Commit, merge, deploy everywhere");
       app footer, manual (chapter 17 table) and website read back live at 1.7.6
 
+## v1.8.0 (2026-12-18): Index LASSO replaces Index OLS (D-85; branch `LASSO-lag-switch`, not merged or deployed)
+
+- [x] Index OLS archived in `stif/archive/index_ols/` with its note; out of the tab, reports, command line and scripts
+- [x] `stif/index_lasso.py`: Section 1 (lags of each index), Section 2 (HIV on the selected lags), rolling origin
+- [x] Index LASSO sub-tab: regions and H, G, C, S to tick, tables, ACF and PACF, exports; Section 2 locked until ready
+- [x] Report section `index_lasso` (opt-in), record block, restore, command-line options
+- [x] Python and R reproduction scripts (Python exact, R to rounding)
+- [x] Methods M9 (retired) and M11, manual, README, Rosetta; `scripts/sim_index_lasso.py`
+- [x] Tests: tests/test_index_lasso.py; tests/test_index_ols.py keeps the archive working
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -583,7 +593,11 @@
   archive is 663c66a, which differs from the report's commit 0968115 only in this file. The report's text and
   SHA256SUMS.txt still say the zip is deposited: correct them if the report ever gets a new version.
 
-**Next action:** Seth reads the Data Reconstruction Kit and the manual (waiting since 2026-12-12).
+- 2026-12-18: Index LASSO built on the branch `LASSO-lag-switch` (D-85); `main`, the live app, the manual online and the
+  website are still 1.7.6. Work log: `Changelog/2026-12-18-index-lasso-worklog.md`. In California LASSO rarely beats the
+  last value observed, and the STI lags do not improve the HIV forecast.
+
+**Next action:** Seth tries Index LASSO on the branch and decides whether to merge it (a merge to `main` deploys the app).
 
 ## Open questions for Seth
 
@@ -691,3 +705,8 @@
     "Pooled OLS on the prior year")? Not checked yet: whether the configuration hash, the reproduction templates or
     the tests quote any of these strings; the methods text is in every report's appendix.~~ Closed 2026-12-12 by D-75
     (Seth: rename them and update the manual); none of them was in a hash, a template or a test.
+36. (2026-12-18, D-85) Index LASSO: Seth plans to develop Section 2 in Spring 2027 (time series course). Candidates: first
+    differences or a unit-root check before Section 2 (the indexes trend, which favours the last value and inflates the
+    F-test), a p-value that allows for the selection step, and an adjustment for the eight F-tests.
+37. (2026-12-18, D-85) The R script still has no imputation path (open question 4), so it covers Index LASSO in exclude mode
+    only. The Data Reconstruction Kit carries its own copy of `stif/` at 1.7.6, with Index OLS: refresh it after a merge?

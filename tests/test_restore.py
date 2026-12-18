@@ -106,7 +106,8 @@ def nh_custom():
 
 @needs_data
 def test_index_settings_give_back_the_configuration_and_its_hash(nh_custom):
-    from stif import index_ols as io_, pooled_ols as po, records, restore
+    from stif import pooled_ols as po, records, restore
+    from stif.archive.index_ols import model as io_
     run, cfg = nh_custom, nh_custom["res"]["cfg"]
     o = io_.OLSConfig(years=(2010, 2024), cross=("syphilis", "gonorrhea"), cross_intercept=False,
                       dynamic=("chlamydia", "ar1"), diag_prev_lag=True)
@@ -116,7 +117,8 @@ def test_index_settings_give_back_the_configuration_and_its_hash(nh_custom):
         rec = {**records.index_record(run["res"], run["pc"], ols=ols, pooled=pooled, report_type=kind),
                "report_sections": ["summary", "map"], "math_appendix": False}
         s = restore.settings(rec)
-        assert s["kind"] == "index" and s["report_type"] == kind and s["notes"] == []
+        assert s["kind"] == "index" and s["report_type"] == kind 
+        assert s["notes"] == ([restore.INDEX_OLS_RETIRED] if ols else [])
         assert restore.index_config(s, placebo_reps=cfg.placebo_reps) == cfg           # every field of the config
         assert restore.ols_config(s) == (ols.normalised() if ols else None)
         assert restore.pooled_config(s) == (pooled.normalised() if pooled else None)

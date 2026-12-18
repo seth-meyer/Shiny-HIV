@@ -1392,3 +1392,46 @@ items as release 1.7.6").**
   converge", "a third to a half" or "strictly concave …, so".
 - Numbers: none change (wording only; `stif/` changed in docstrings and the Methods text, so the manual is rebuilt from
   fresh runs, D-77). Configuration hashes unchanged.
+
+**D-85 (2026-12-18) Index OLS is retired and archived; Index LASSO replaces it (release 1.8.0, on the branch
+`LASSO-lag-switch`; not merged, not deployed).** Seth's prompt, correction and reporting note are verbatim in
+`Changelog/2026-12-18-index-lasso-*.md`; the correction wins where they differ.
+- The note Seth asked the documentation to carry:
+
+> The usefulness of Index OLS was not realized, as it needed additional refinement in methodology design to be useful.
+> It has been replaced by Index LASSO.
+
+- **Archive.** `stif/archive/index_ols/` holds the estimator, figures, report section, Methods M9 in full and, as text,
+  the sub-tab, pipeline functions, reproduction sections and tests. The app, reports, command line and reproduction
+  scripts no longer offer it. The record block stays in `stif/records.py`, so a hash cited before still verifies;
+  restoring such a record says that Index OLS is retired. The shared OLS, D1 and table-export helpers moved unchanged to
+  `stif/ols_tools.py` (pooled OLS uses them).
+- **Unit of observation.** Both sections use the regional index, one value per year, as Seth asked. County values are
+  never used. "All available years" is read as all observed years: 2000-2023 for STIs, 2008-2024 for HIV, without the
+  2024 STI forecasts, which are model output.
+- **HIV is both measures.** Ticking H runs HIV diagnoses and HIV prevalence, as elsewhere in the tab.
+- **Section 1.** LASSO on lags t-1 to t-3 per region and series; exact path; penalty by AICc, because
+  cross-validation folds of two or three years are too small and would train on later years. OLS refitted on the
+  selected lags is shown with standard errors and no stars: the same years chose the lags.
+- **Lags passed on are the ones LASSO selected**, per the correction ("The following lags were selected by LASSO and are
+  available for subsequent predictive analysis."), not the ones significant at 5%.
+- **Section 2.** HIV only. LASSO against the last value observed and the "regression benchmark" (the prompt's
+  "sophisticated naive": OLS with every selected lag, t-tests, F-test of the STI lags). Needs a check of HIV and of one
+  STI. A region where no STI lag was selected has no model.
+- **Rolling origin.** Each test year is forecast from a model whose standardisation, penalty, lags and coefficients use
+  earlier years only; Section 2 selects its lags again at every origin. A first design that reused the full-series lags
+  was dropped: it let later years into earlier forecasts. Test: changing a year and all later ones changes no
+  forecast up to and including that year.
+- **Imputation.** LASSO on every panel; a lag is selected when half of the panels keep it (Wood, White and Royston 2008);
+  OLS by Rubin, F by D1. The imputation model uses all years, so under imputation a test year is not wholly unseen.
+- **Report.** New opt-in section `index_lasso`, off by default, so default reports keep their hashes. It prints what was
+  run on the tab; if nothing was, "Index LASSO was not run for this report."; if only Section 1 was, Section 1 and a
+  sentence on Section 2.
+- **What it shows for California** (preset regions, base 2010, 50 imputations): LASSO beats the last value in 2 of
+  the 20 Section 1 comparisons (HIV diagnoses in R4, skill 0.28; HIV prevalence in R3, 0.44) and, in Section 2, in 1 of 8
+  (HIV diagnoses in R1, 0.009). The STI lags are jointly significant in 1 of 8 benchmarks (HIV prevalence, R1, p = 0.030),
+  where LASSO's error is three times the last value's. That is no evidence that the STI lags improve a forecast of HIV.
+- **Simulation** (`scripts/sim_index_lasso.py`, 2,000 replications, seed 20261218): with unrelated HIV and STI series,
+  Section 2's F-test rejects at the 5% level in 4% of models without persistence and in 17% at autocorrelation 0.9. Its
+  p-values are optimistic, and the tables and Methods M11 say so.
+- Hashes: `HASH_VERSION` unchanged; a configuration without Index LASSO keeps its hash.

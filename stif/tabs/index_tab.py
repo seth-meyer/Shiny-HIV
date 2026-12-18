@@ -17,12 +17,14 @@ from htmltools import TagList
 from shiny import module, reactive, render, req, ui
 
 from .. import codegen, data, figures, pipeline, reports, watchdog
-from .. import index_ols as io
+from .. import index_lasso as il
+from .. import ols_tools as io
 from .. import pooled_ols as po
 from .. import sti_forecast as sf
 from .. import sti_index as si
-from ..config import (DEFAULT_BASE_YEAR, DEFAULT_INFERENCE, DEFAULT_STI_FORECAST, LABEL, PRESET_BASE,
-                      PRESET_REGION_CHANGES, POP_SOURCES, REGION_COLORS, REGION_RAMPS, REGIONS, STATE_NAMES, STI_FORECAST_METHODS, UNASSIGNED_COLOR)
+from ..config import (DEFAULT_BASE_YEAR, DEFAULT_INFERENCE, DEFAULT_STI_FORECAST, HIV_MEASURES, LABEL, PRESET_BASE,
+                      PRESET_REGION_CHANGES, POP_SOURCES, REGION_COLORS, REGION_RAMPS, REGIONS, STATE_NAMES,
+                      STI_FORECAST_METHODS, UNASSIGNED_COLOR)
 from ..plotly_output import CHART_CONFIG, MAP_CONFIG, output_plotly, render_plotly
 from ..ui_helpers import alert, caption, html_table, md_caption, metric, YEAR_PLAY
 
@@ -35,9 +37,8 @@ MAP_MEASURES = {"hiv_prevalence": "HIV prevalence", "hiv_diagnoses": "HIV diagno
 WCB_NOTE = ("The wild cluster bootstrap and the placebo test apply only when suppressed HIV county-years are "
             "excluded or entered at a bound (left sidebar). Under multiple imputation the run uses CR2 with Rubin's "
             "rules.")
-OLS_STI_CHOICES = {"gonorrhea": "G: gonorrhea", "chlamydia": "C: chlamydia", "syphilis": "S: P&S syphilis"}
 
-# Copy-to-clipboard for the Index OLS table export (D-50). The text sits in an off-screen textarea rendered with the
+# Copy-to-clipboard for the table exports (D-50). The text sits in an off-screen textarea rendered with the
 # table, so the copy runs inside the click itself (Safari refuses clipboard writes that arrive later over the socket).
 COPY_JS = """
 function stifCopy(id, btn) {
@@ -58,7 +59,7 @@ def pooled_ols_block():
         md_caption("Each region's county HIV index on **one** STI index, its **county-years pooled** over the years "
                    "the slider keeps: the region's intercept (its fixed effect), no year effects, CR2 standard errors "
                    "clustered by county. One regression per region, HIV measure and STI; the summary lays the slopes "
-                   "out in the Index OLS column order (G, C, S). Move the slider, then press **Run Pooled OLS**."),
+                   "out in the order G, C, S. Move the slider, then press **Run Pooled OLS**."),
         ui.div(ui.input_action_button("pooled_run", "Run Pooled OLS", class_="btn-primary btn-sm"),
                ui.input_checkbox("pooled_fig_show", "Show the pooled OLS scatter plots", value=False),
                class_="d-flex align-items-center gap-3 flex-wrap mb-2"),
@@ -75,64 +76,45 @@ def pooled_ols_block():
                           col_widths=(5, 7)))
 
 
-def index_ols_panel():
-    """The Index OLS sub-tab (D-50): regional time-series regressions, computed on demand after an index run."""
+def index_lasso_panel():
+    """The Index LASSO sub-tab (D-85): Section 1 selects lags, Section 2 uses them to predict the HIV index."""
     return ui.nav_panel(
-        "Index OLS", ui.tags.script(COPY_JS), ui.output_ui("status_ols"),
-        md_caption("Each region's HIV index regressed on regional STI indexes, **one observation per year** (the "
-                   "regional index series of this run), by OLS. The primary model uses the region's own gonorrhea, "
-                   "chlamydia and syphilis indexes with the region's intercept (its fixed effect), and the HIV "
-                   "diagnoses model can also take the region's HIV prevalence index a year earlier; the ad hoc tests "
-                   "put every region's index of one STI on the right; the supplemental equations add the HIV index's "
-                   "AR(1) term, alone or with one cross interaction. Computed on demand: press **Run Index OLS**."),
+        "Index LASSO", ui.tags.script(COPY_JS), ui.output_ui("lasso_status"),
+        ui.h5("Section 1: which lags of each index predict it", class_="mt-2"),
+        md_caption("For each region and series, LASSO chooses among the index **one, two and three years earlier**, over "
+                   "every observed year (STIs from 2000, HIV from 2008; 2024 STI forecasts are not used). It is compared "
+                   "with the naive forecast, the **last value observed**. Each test year is forecast from earlier years "
+                   "only."),
         ui.layout_columns(
-            ui.div(ui.input_slider("ols_years", "Years", min=2008, max=2024, value=io.DEFAULT_YEARS, step=1, sep=""),
-                   ui.div("2024 STI values are the run's forecasts. A model needs more years than coefficients.",
-                          class_="stif-help"),
-                   ui.input_switch("ols_prev_lag", "Primary, HIV diagnoses: + HIV prevalence index in t−1",
-                                   value=False),
-                   ui.div("Off: both HIV measures on the region's own STI indexes. On: the diagnoses model in t also "
-                          "takes the region's prevalence index in t−1 (a window from 2008 then starts in 2009).",
-                          class_="stif-help")),
-            ui.div(ui.input_checkbox_group("ols_cross", "Ad hoc: HIV(R) on every region's", OLS_STI_CHOICES),
-                   ui.input_switch("ols_cross_int", "Intercept in the ad hoc tests", value=True)),
-            ui.div(ui.input_checkbox_group("ols_dyn", "Supplemental equations", io.DYNAMIC_OPTIONS)),
-            col_widths=(4, 4, 4)),
-        ui.div(ui.input_action_button("ols_run", "Run Index OLS", class_="btn-primary btn-sm me-3"),
-               ui.input_radio_buttons("ols_hiv", None, {"hiv_prevalence": "HIV prevalence",
-                                                        "hiv_diagnoses": "HIV diagnoses"}, inline=True),
-               class_="d-flex align-items-center gap-2 flex-wrap"),
-        ui.output_ui("ols_note"),
-        ui.navset_pill(
-            ui.nav_panel("Primary: own indexes", output_plotly("ols_own_fig"), ui.output_ui("ols_own_table")),
-            ui.nav_panel("Ad hoc: cross-region",
-                         *[ui.div(ui.output_ui(f"ols_cross_head_{s}"), output_plotly(f"ols_cross_fig_{s}"),
-                                  ui.output_ui(f"ols_cross_table_{s}")) for s in io.STI_ORDER]),
-            ui.nav_panel("Supplemental: AR(1)", ui.output_ui("ols_dyn_tables")),
-            id="ols_view"),
+            ui.input_checkbox_group("lasso_regions", "Regions", {r: r for r in REGIONS}, selected=list(REGIONS),
+                                    inline=True),
+            ui.input_checkbox_group("lasso_series", "Series", il.SERIES_LABEL, selected=list(il.SERIES), inline=True),
+            col_widths=(4, 8)),
+        ui.input_task_button("lasso_run1", "Run Section 1", label_busy="Selecting lags...",
+                             class_="btn-primary btn-sm mb-2"),
+        ui.panel_conditional("output.lasso_have1",
+                             ui.input_radio_buttons("lasso_measure", "Show", {h: LABEL[h] for h in HIV_MEASURES},
+                                                    inline=True)),
+        ui.output_ui("lasso_s1_coef"),
+        output_plotly("lasso_acf"), ui.output_ui("lasso_s1_forecast"),
+        ui.hr(),
+        ui.h5("Section 2: do the STI lags predict the HIV index?"),
+        md_caption("The HIV index on the HIV and STI lags that Section 1 selected, by LASSO, against the **last value "
+                   "observed** and the **regression benchmark** (OLS on all of those lags, with significance tests). "
+                   "It needs a Section 1 run with HIV and at least one of G, C and S."),
+        ui.output_ui("lasso_status2"),
+        ui.input_task_button("lasso_run2", "Run Section 2", label_busy="Fitting...", class_="btn-primary btn-sm mb-2"),
+        ui.panel_conditional("output.lasso_have2",
+                             ui.input_radio_buttons("lasso_hiv", "Show", {h: LABEL[h] for h in HIV_MEASURES},
+                                                    inline=True)),
+        ui.output_ui("lasso_s2"),
         ui.hr(),
         ui.h6("Export a table"),
-        ui.layout_columns(ui.input_select("ols_table", None, {}), ui.output_ui("ols_export"), col_widths=(5, 7)),
-        ui.hr(),
-        ui.h6("Index OLS report"),
-        md_caption("A PDF of its own (configuration summary, region map, the models below, configuration record, "
-                   "Methods M9), built from the last **Run Index OLS**. The same section can go into the main STI "
-                   "Index report: tick *Index OLS* among its sections on the Report tab; it uses these choices."),
-        ui.layout_columns(
-            ui.div(ui.input_checkbox("ols_rep_cross", "Include ad hoc tests", value=True),
-                   ui.panel_conditional("input.ols_rep_cross",
-                                        ui.input_checkbox_group("ols_rep_cross_which", None, OLS_STI_CHOICES))),
-            ui.div(ui.input_checkbox("ols_rep_dyn", "Include supplemental equations", value=True),
-                   ui.panel_conditional("input.ols_rep_dyn",
-                                        ui.input_checkbox_group("ols_rep_dyn_which", None, io.DYNAMIC_OPTIONS))),
-            ui.div(ui.input_checkbox("ols_rep_appendix", "Include the mathematical appendix", value=True)),
-            col_widths=(4, 5, 3)),
-        ui.div(ui.download_button("ols_report", "Build Index OLS PDF", class_="btn-primary"),
-               ui.download_button("ols_assets", "Report Assets (.zip)"),
-               ui.download_button("ols_code", "Reproduction code (.zip)"),
-               class_="d-flex gap-2 flex-wrap"),
-        ui.output_ui("ols_report_note"),
-        value="index_ols")
+        ui.layout_columns(ui.input_select("lasso_table", None, {}), ui.output_ui("lasso_export"), col_widths=(6, 6)),
+        md_caption("To put these results in the PDF, tick *Index LASSO* among the sections on the **Report** tab; the "
+                   "report shows what was run here."),
+        ui.div(ui.output_text("lasso_have1"), ui.output_text("lasso_have2"), class_="stif-flag"),
+        value="index_lasso")
 
 
 @module.ui
@@ -195,7 +177,7 @@ def panel_ui():
                                      ui.output_ui("scatter_note"), pooled_ols_block()),
                 ui.output_data_frame("table2"), ui.output_ui("table2_df"), ui.output_ui("method_note"), ui.output_ui("table_twfe"),
                 ui.output_ui("robust")),
-            index_ols_panel(),
+            index_lasso_panel(),
             ui.nav_panel("Levels & map", ui.output_ui("status3"), ui.output_ui("table3"),
                          ui.layout_columns(ui.input_select("map_measure", "Measure", MAP_MEASURES),
                                            ui.input_slider("map_year", "Year", min=2008, max=2024, value=2023, sep="",
@@ -447,19 +429,12 @@ def panel_server(input, output, session, ctx):
         if s["placebo_reps"]:
             ui.update_numeric("placebo_reps", value=s["placebo_reps"])
         ui.update_slider("eval_years", value=tuple(s["eval_years"]))
-        ui.update_checkbox_group("sections", selected=list(s["sections"]))
+        ui.update_checkbox_group("sections", selected=[x for x in s["sections"] if x in reports.INDEX_SECTION_LABELS])
         if s["appendix"] is not None:
-            ui.update_checkbox("ols_rep_appendix" if s["report_type"] == "sti_index_ols" else "appendix",
-                               value=bool(s["appendix"]))
-        o = s["ols"]
-        if o:                                  # the report's boxes follow the tab's (_ols_report_follows_tab)
-            ui.update_slider("ols_years", value=tuple(o["years"]))
-            ui.update_checkbox_group("ols_cross", selected=list(o["cross"]))
-            ui.update_switch("ols_cross_int", value=o["cross_intercept"])
-            ui.update_checkbox_group("ols_dyn", selected=list(o["dynamic"]))
-            ui.update_switch("ols_prev_lag", value=o["diag_prev_lag"])
-            ui.update_checkbox("ols_rep_cross", value=True)
-            ui.update_checkbox("ols_rep_dyn", value=True)
+            ui.update_checkbox("appendix", value=bool(s["appendix"]))
+        if s["lasso"]:                         # the choices only: Section 1 and Section 2 are run again by hand
+            ui.update_checkbox_group("lasso_regions", selected=list(s["lasso"]["regions"]))
+            ui.update_checkbox_group("lasso_series", selected=list(s["lasso"]["series"]))
         if s["pooled_years"]:                  # pooled OLS runs over the county scatter's slider (D-53, D-54)
             ui.update_slider("scatter_years", value=tuple(s["pooled_years"]))
 
@@ -1101,247 +1076,189 @@ def panel_server(input, output, session, ctx):
                      "rmse_model": "RMSE model", "rmse_naive": "RMSE naive", "skill": "Skill"})
         return ui.div(html_table(t, digits=3), class_="stif-scroll")
 
-    # ---- Index OLS (D-50): on demand, after a run -------------------------------------------------------------------
-    ols_state = reactive.value(None)          # {"run": the index run, "cfg": OLSConfig, "res": index_ols.compute(...)}
+    # ---- Index LASSO (D-85): on demand, after a run ----------------------------------------------------------------
+    lasso_state = reactive.value(None)        # {"run": the index run, "res": index_lasso.compute(...)}
 
-    def ols_cfg_now() -> io.OLSConfig:
-        yrs = input.ols_years() or io.DEFAULT_YEARS
-        return io.OLSConfig(years=(int(yrs[0]), int(yrs[1])), cross=tuple(input.ols_cross() or ()),
-                            cross_intercept=bool(input.ols_cross_int()),
-                            dynamic=tuple(input.ols_dyn() or ()),
-                            diag_prev_lag=bool(input.ols_prev_lag())).normalised()
+    def lasso_cfg_now() -> il.LassoConfig:
+        return il.LassoConfig(tuple(input.lasso_regions() or ()), tuple(input.lasso_series() or ())).normalised()
 
-    def report_ocfg() -> io.OLSConfig:
-        """What the reports use: the tab's years, intercept and prevalence-lag switch, and the ad hoc / supplemental
-        models ticked under 'Index OLS report' (tick boxes on demand)."""
-        o = ols_cfg_now()
-        cross = tuple(input.ols_rep_cross_which() or ()) if input.ols_rep_cross() else ()
-        dyn = tuple(input.ols_rep_dyn_which() or ()) if input.ols_rep_dyn() else ()
-        return io.OLSConfig(years=o.years, cross=cross, cross_intercept=o.cross_intercept, dynamic=dyn,
-                            diag_prev_lag=o.diag_prev_lag).normalised()
+    def lasso_now() -> dict | None:
+        """The Index LASSO results of the finished run, or None: a new index run or state clears them."""
+        st, r = lasso_state(), finished()
+        return st["res"] if st is not None and r is not None and st["run"] is r else None
 
-    @reactive.effect
-    def _ols_report_follows_tab():
-        # The report's tick boxes start from what the tab computes, and can then be narrowed or widened.
-        ui.update_checkbox_group("ols_rep_cross_which", selected=list(input.ols_cross() or ()))
-        ui.update_checkbox_group("ols_rep_dyn_which", selected=list(input.ols_dyn() or ()))
-
-    @reactive.effect
-    @reactive.event(input.ols_run)
-    def _ols_run():
+    async def _lasso_job(label, *args):
         r = finished()
         if r is None or "error" in r:
-            ui.notification_show("Compute the index first: Index OLS uses the run's regional indexes.", type="warning")
+            ui.notification_show("Compute the index first: Index LASSO uses the run's regional indexes.", type="warning")
             return
-        o = ols_cfg_now()
         try:
-            out = pipeline.run_index_ols(r, o)
+            out = await watchdog.run_in_job(label, ctx.session_id, pipeline.run_index_lasso, r, *args)
         except Exception:
-            ui.notification_show(watchdog.log_exception("Index OLS"), type="error", duration=None)
+            ui.notification_show(watchdog.log_exception(label), type="error", duration=None)
             return
-        ols_state.set({"run": r, "cfg": o, "res": out})
+        lasso_state.set({"run": r, "res": out})
 
-    def ols_result() -> dict:
-        st = ols_state()
-        r = finished()
-        req(st is not None and r is not None and st["run"] is r)
-        return st["res"]
+    @reactive.effect
+    @reactive.event(input.lasso_run1)
+    async def _lasso_run1():
+        c = lasso_cfg_now()
+        if not c.regions or not c.series:
+            ui.notification_show("Tick at least one region and one series.", type="warning")
+            return
+        await _lasso_job("Index LASSO, Section 1", c)
+
+    @reactive.effect
+    @reactive.event(input.lasso_run2)
+    async def _lasso_run2():
+        res = lasso_now()
+        if res is None or not il.section2_ready(res["cfg"]):
+            ui.notification_show("Run Section 1 first, with HIV and at least one of G, C and S.", type="warning")
+            return
+        await _lasso_job("Index LASSO, Section 2", res["cfg"], res)
 
     @render.ui
-    def status_ols():
+    def lasso_status():
         if finished() is None:
-            return alert("Paint the regions, set the options at left and press **Compute index**; then **Run Index "
-                         "OLS** here.", "info")
-        st = ols_state()
-        if st is None or st["run"] is not finished():
-            return alert("Choose the years and models, then press **Run Index OLS**.", "info")
-        if st["cfg"] != ols_cfg_now():
-            return alert("The Index OLS choices changed since the last run: press **Run Index OLS**.", "warning")
+            return alert("Paint the regions, set the options at left and press **Compute index**; then run Section 1 "
+                         "here.", "info")
+        res = lasso_now()
+        if res is None:
+            return alert("Choose the regions and series, then press **Run Section 1**.", "info")
+        c, now = res["cfg"], lasso_cfg_now()
+        if (c.regions, c.series) != (now.regions, now.series):
+            return alert("The regions or series changed since the last run: press **Run Section 1** again. The results "
+                         "below are the last run's.", "warning")
         return None
 
     @render.ui
-    def ols_note():
-        res = ols_result()
-        o = res["cfg"]
-        M = res.get("imputations") or 0
-        F = res["fits"]
-        own = F[F["family"] == "own"] if len(F) else F
-        rng = (f"{int(own['first_year'].min())}-{int(own['last_year'].max())}" if len(own) else "none")
-        dl = own[own["hiv"] == "hiv_diagnoses"] if o.diag_prev_lag and len(own) else own.iloc[0:0]
-        if len(dl):                                     # the prevalence lag costs the diagnoses model 2008 (D-52)
-            rng += f"; diagnoses with the prevalence lag {int(dl['first_year'].min())}-{int(dl['last_year'].max())}"
-        return caption(f"Window {o.years[0]}-{o.years[1]} (years used by the primary models: {rng}); "
-                       + ("HIV diagnoses model with the region's HIV prevalence index in t−1 (δ); "
-                          if o.diag_prev_lag else "")
-                       + f"{len(F)} models estimated, {len(res['missing'])} without an estimate. "
-                       + (f"Each model pooled over {M} imputed panels (Rubin's rules; F by D1). " if M else
-                          "Classical OLS. ")
-                       + "Stars: * p < 0.10, ** p < 0.05, *** p < 0.01.")
+    def lasso_status2():
+        res = lasso_now()
+        if res is None:
+            return alert("Section 2 is locked until Section 1 has run.", "info")
+        if not il.section2_ready(res["cfg"]):
+            return alert("Section 2 is locked: the last Section 1 run needs **HIV** and at least one of **G, C, S**.",
+                         "warning")
+        if not res.get("section2"):
+            return alert("Section 1 is complete: press **Run Section 2**.", "info")
+        return None
 
-    def _ols_table_ui(res, family, hiv, option=""):
-        nt = io.table_num(res, family, hiv, option)
-        if nt is None:
-            return alert(f"{io.table_title(res, family, hiv, option)}: no region has enough years.", "warning")
-        return TagList(ui.h6(io.table_title(res, family, hiv, option), class_="mt-2"),
+    @render.text
+    def lasso_have1():
+        return "1" if lasso_now() is not None else ""
+
+    @render.text
+    def lasso_have2():
+        res = lasso_now()
+        return "1" if res is not None and res.get("section2") else ""
+
+    for _f in ("lasso_have1", "lasso_have2"):
+        session.output(id=_f, suspend_when_hidden=False)
+
+    @reactive.effect
+    def _lasso_measures():
+        res = lasso_now()
+        req(res is not None)
+        ch = {j: LABEL[j] for j in res["cfg"].measures}
+        with reactive.isolate():
+            cur = input.lasso_measure()
+        ui.update_radio_buttons("lasso_measure", choices=ch, selected=cur if cur in ch else next(iter(ch), None),
+                                inline=True)
+
+    def lasso_shown() -> tuple[dict, str]:
+        res, j = lasso_now(), input.lasso_measure()
+        req(res is not None and j in res["cfg"].measures)
+        return res, j
+
+    def _lasso_table_ui(res, *k):
+        nt = il.table_num(res, *k)
+        return TagList(ui.h6(il.table_title(res, *k), class_="mt-3"),
                        ui.div(html_table(nt.display()), class_="stif-scroll"),
-                       caption(" ".join(io.table_notes(res, family, hiv, option))))
+                       caption(" ".join(il.table_notes(res, *k))))
+
+    def _lasso_script(lines, lead: bool):
+        head, rest = (lines[0], lines[1:]) if lead else (None, lines)
+        return ui.div(ui.tags.p(head, class_="mb-1 fw-bold") if head else None,
+                      ui.tags.ul(*[ui.tags.li(x) for x in rest], class_="mb-2"), class_="mt-2")
+
+    @render.ui
+    def lasso_s1_coef():
+        res, j = lasso_shown()
+        return TagList(_lasso_table_ui(res, 1, "coef", j), _lasso_script(il.script_lines(res, 1, j), True))
 
     @render_plotly
-    def ols_own_fig():
-        res = ols_result()
-        return figures.index_ols_fig(res, "own", input.ols_hiv()), CHART_CONFIG
+    def lasso_acf():
+        res, j = lasso_shown()
+        return figures.acf_pacf_fig(res, j), CHART_CONFIG
 
     @render.ui
-    def ols_own_table():
-        res = ols_result()
-        return TagList(caption("Grey line: y = x (observed = fitted), so a point's vertical distance from it is that "
-                               "year's residual. Point diameter: the region's population that year (one scale for all "
-                               "panels); labels: years."),
-                       _ols_table_ui(res, "own", input.ols_hiv()))
-
-    def _cross_outputs(sti):
-        @output(id=f"ols_cross_head_{sti}")
-        @render.ui
-        def _head():
-            res = ols_result()
-            if sti not in res["cfg"].cross:
-                return (caption(f"{OLS_STI_CHOICES[sti]}: not run (tick it under 'Ad hoc' and press Run Index OLS).")
-                        if not res["cfg"].cross and sti == io.STI_ORDER[0] else None)
-            return ui.h6(f"Every region's {LABEL[sti].lower()} index", class_="mt-3")
-
-        @output(id=f"ols_cross_fig_{sti}")
-        @render_plotly
-        def _fig():
-            res = ols_result()
-            req(sti in res["cfg"].cross)
-            return figures.index_ols_fig(res, "cross", input.ols_hiv(), sti), CHART_CONFIG
-
-        @output(id=f"ols_cross_table_{sti}")
-        @render.ui
-        def _table():
-            res = ols_result()
-            req(sti in res["cfg"].cross)
-            return _ols_table_ui(res, "cross", input.ols_hiv(), sti)
-
-    for _sti in io.STI_ORDER:
-        _cross_outputs(_sti)
+    def lasso_s1_forecast():
+        res, j = lasso_shown()
+        return TagList(caption(il.acf_caption(res, j)), _lasso_table_ui(res, 1, "forecast", j))
 
     @render.ui
-    def ols_dyn_tables():
-        res = ols_result()
-        if not res["cfg"].dynamic:
-            return caption("No supplemental equation was run: tick one or more and press Run Index OLS.")
-        return TagList(*[_ols_table_ui(res, "dynamic", input.ols_hiv(), d) for d in res["cfg"].dynamic])
+    def lasso_s2():
+        res, h = lasso_now(), input.lasso_hiv()
+        req(res is not None and res.get("section2"))
+        ks = [k for k in il.tables_in(res) if k[0] == 2 and k[2] == h]
+        return TagList(*[_lasso_table_ui(res, *k) for k in ks], _lasso_script(il.script_lines(res, 2, h), False))
 
-    # Table export: Markdown, LaTeX, PNG downloads and copy to the clipboard
     @reactive.effect
-    def _ols_table_choices():
-        st = ols_state()
-        if st is None:
-            ui.update_select("ols_table", choices={})
-            return
-        res = st["res"]
-        ch = {"|".join(k): io.table_title(res, *k) for k in io.tables_in(res)
-              if io.table_num(res, *k) is not None}
+    def _lasso_table_choices():
+        res = lasso_now()
+        ch = {"|".join(map(str, k)): il.table_title(res, *k) for k in il.tables_in(res)} if res else {}
         with reactive.isolate():
-            cur = input.ols_table()
-        ui.update_select("ols_table", choices=ch, selected=cur if cur in ch else next(iter(ch), None))
+            cur = input.lasso_table()
+        ui.update_select("lasso_table", choices=ch, selected=cur if cur in ch else next(iter(ch), None))
 
-    def ols_export_key() -> tuple[str, str, str]:
-        k = input.ols_table()
-        req(k)
-        fam, hiv, opt = (k.split("|") + ["", ""])[:3]
-        return fam, hiv, opt
+    def lasso_export_parts():
+        res, k = lasso_now(), input.lasso_table()
+        req(res is not None and k)
+        sec, kind, j = k.split("|")
+        key = (int(sec), kind, j)
+        req(key in il.tables_in(res))
+        notes = il.table_notes(res, *key)
+        if kind == "coef":                              # the table's own foot: the selected lags
+            notes = [" ".join(il.script_lines(res, 1, j)), *notes]
+        return il.table_num(res, *key), il.table_title(res, *key), notes, f"s{sec}-{kind}-{j}"
 
-    def ols_export_parts():
-        res = ols_result()
-        fam, hiv, opt = ols_export_key()
-        nt = io.table_num(res, fam, hiv, opt)
-        req(nt is not None)
-        return res, nt, io.table_title(res, fam, hiv, opt), io.table_notes(res, fam, hiv, opt), (fam, hiv, opt)
+    def _lasso_stem() -> str:
+        return f"stif_index_lasso_{state()}_{lasso_export_parts()[3]}"
 
-    def _ols_stem() -> str:
-        fam, hiv, opt = ols_export_key()
-        return f"stif_index_ols_{state()}_{fam}_{hiv}" + (f"_{opt}" if opt else "")
-
-    @render.download(filename=lambda: _ols_stem() + ".md")
-    def ols_dl_md():
-        _, nt, title, notes, _k = ols_export_parts()
+    @render.download(filename=lambda: _lasso_stem() + ".md")
+    def lasso_dl_md():
+        nt, title, notes, _k = lasso_export_parts()
         yield io.export_markdown(nt, title, notes)
 
-    @render.download(filename=lambda: _ols_stem() + ".tex")
-    def ols_dl_tex():
-        _, nt, title, notes, k = ols_export_parts()
-        yield io.export_latex(nt, title, notes, label="tab:index-ols-" + "-".join(x for x in k if x))
+    @render.download(filename=lambda: _lasso_stem() + ".tex")
+    def lasso_dl_tex():
+        nt, title, notes, k = lasso_export_parts()
+        yield io.export_latex(nt, title, notes, label="tab:index-lasso-" + k)
 
-    @render.download(filename=lambda: _ols_stem() + ".png", media_type="image/png")
-    def ols_dl_png():
-        _, nt, title, notes, _k = ols_export_parts()
+    @render.download(filename=lambda: _lasso_stem() + ".png", media_type="image/png")
+    def lasso_dl_png():
+        nt, title, notes, _k = lasso_export_parts()
         with pipeline.BUILD_LOCK:                       # matplotlib is shared with report builds
             png = io.export_png(nt, title, notes)
         yield png
 
     @render.ui
-    def ols_export():
-        _, nt, title, notes, k = ols_export_parts()
-        md_id, tex_id = session.ns("ols_md_text"), session.ns("ols_tex_text")
+    def lasso_export():
+        nt, title, notes, k = lasso_export_parts()
+        md_id, tex_id = session.ns("lasso_md_text"), session.ns("lasso_tex_text")
         hidden = "position:absolute;left:-9999px;top:0;width:1px;height:1px;"
         return ui.div(
-            ui.download_button("ols_dl_md", "Markdown (.md)", class_="btn-sm"),
-            ui.download_button("ols_dl_tex", "LaTeX (.tex)", class_="btn-sm"),
-            ui.download_button("ols_dl_png", "Image (.png)", class_="btn-sm"),
+            ui.download_button("lasso_dl_md", "Markdown (.md)", class_="btn-sm"),
+            ui.download_button("lasso_dl_tex", "LaTeX (.tex)", class_="btn-sm"),
+            ui.download_button("lasso_dl_png", "Image (.png)", class_="btn-sm"),
             ui.tags.button("Copy Markdown", type="button", class_="btn btn-sm btn-outline-secondary",
                            onclick=f"stifCopy('{md_id}', this)"),
             ui.tags.button("Copy LaTeX", type="button", class_="btn btn-sm btn-outline-secondary",
                            onclick=f"stifCopy('{tex_id}', this)"),
             ui.tags.textarea(io.export_markdown(nt, title, notes), id=md_id, readonly=True, style=hidden),
-            ui.tags.textarea(io.export_latex(nt, title, notes, label="tab:index-ols-" + "-".join(x for x in k if x)),
-                             id=tex_id, readonly=True, style=hidden),
+            ui.tags.textarea(io.export_latex(nt, title, notes, label="tab:index-lasso-" + k), id=tex_id,
+                             readonly=True, style=hidden),
             class_="d-flex gap-2 flex-wrap position-relative")
-
-    # The Index OLS report, its assets and its reproduction code
-    @render.ui
-    def ols_report_note():
-        st = ols_state()
-        if finished() is None:
-            return alert("Compute the index first.", "info")
-        o = report_ocfg()
-        ran = st["cfg"] if st is not None and st["run"] is finished() else None
-        msg = (f"The report covers {o.years[0]}-{o.years[1]}: the primary models"
-               + (" (HIV diagnoses with the prevalence index in t−1)" if o.diag_prev_lag else "")
-               + (f", ad hoc tests for {', '.join(LABEL[x].lower() for x in o.cross)}" if o.cross else "")
-               + (f", {len(o.dynamic)} supplemental equation{'s' if len(o.dynamic) > 1 else ''}" if o.dynamic else "")
-               + ".")
-        if ran is not None and (ran.years != o.years or ran.cross_intercept != o.cross_intercept
-                                or ran.diag_prev_lag != o.diag_prev_lag):
-            return alert(msg + " The years, the intercept or the prevalence-lag switch changed since the last Run "
-                         "Index OLS; the report uses the current choices.", "warning")
-        return caption(msg + " A model ticked for the report but not run on the tab is computed when the report "
-                             "builds (a few seconds).")
-
-    @render.download_button(filename=lambda: f"stif_index_ols_{state()}_{report_ocfg().years[0]}-"
-                                             f"{report_ocfg().years[1]}.pdf", media_type="application/pdf")
-    async def ols_report():
-        r, o, author, app_ = result(), report_ocfg(), ctx.author(), input.ols_rep_appendix()
-        pdf, rec = await _build("Index OLS PDF report", pipeline.index_ols_pdf, r, o, author=author, appendix=app_)
-        ctx.log_changed.set(ctx.log_changed() + 1)
-        ui.notification_show(f"Index OLS report archived under reports/ (configuration {rec['config_hash']})",
-                             duration=6)
-        yield pdf
-
-    @render.download_button(filename=lambda: f"stif_report_assets_index_ols_{state()}.zip",
-                            media_type="application/zip")
-    async def ols_assets():
-        r, o, author, app_ = result(), report_ocfg(), ctx.author(), input.ols_rep_appendix()
-        zbytes, _ = await _build("Index OLS Report Assets", pipeline.index_ols_assets, r, o, author=author,
-                                 appendix=app_)
-        yield zbytes
-
-    @render.download_button(filename=lambda: f"stif_code_index_ols_{state()}.zip", media_type="application/zip")
-    async def ols_code():
-        r, o, langs = result(), report_ocfg(), list(input.code_langs() or ("python", "r"))
-        zbytes, _ = await _build("Index OLS reproduction code", pipeline.index_code, r, langs, ols=o)
-        yield zbytes
 
     # ---- report -------------------------------------------------------------------------------------------------------
     @reactive.effect
@@ -1375,10 +1292,10 @@ def panel_server(input, output, session, ctx):
     @render.download_button(filename=lambda: f"{_part(f'stif_index_{state()}_base{input.base_year()}')}.pdf",
                             media_type="application/pdf")
     async def report():
-        r, secs, author, app_, o = result(), chosen_sections(), ctx.author(), input.appendix(), report_ocfg()
+        r, secs, author, app_, o = result(), chosen_sections(), ctx.author(), input.appendix(), lasso_now()
         p = pooled_cfg_now(r["res"])
         pdf, rec = await _build("STI Index PDF report", pipeline.index_pdf, r, author=author, appendix=app_,
-                                sections=secs, ols=o, pooled=p)
+                                sections=secs, lasso=o, pooled=p)
         ctx.log_changed.set(ctx.log_changed() + 1)
         ui.notification_show(f"Report archived under reports/ (configuration {rec['config_hash']}; "
                              f"{len(secs)} of {len(reports.INDEX_SECTION_LABELS)} sections)", duration=6)
@@ -1388,10 +1305,10 @@ def panel_server(input, output, session, ctx):
         filename=lambda: f"{_part(f'stif_report_assets_index_{state()}_base{input.base_year()}')}.zip",
         media_type="application/zip")
     async def assets():
-        r, secs, author, app_, o = result(), chosen_sections(), ctx.author(), input.appendix(), report_ocfg()
+        r, secs, author, app_, o = result(), chosen_sections(), ctx.author(), input.appendix(), lasso_now()
         p = pooled_cfg_now(r["res"])
         zbytes, _ = await _build("STI Index Report Assets", pipeline.index_assets, r, author=author, appendix=app_,
-                                 sections=secs, ols=o, pooled=p)
+                                 sections=secs, lasso=o, pooled=p)
         yield zbytes
 
     @render.download_button(filename=lambda: f"stif_code_index_{state()}_base{input.base_year()}.zip",
@@ -1399,9 +1316,10 @@ def panel_server(input, output, session, ctx):
     async def code():
         r, langs, secs = result(), list(input.code_langs() or ("python", "r")), chosen_sections()
         # the report's own record: with the opt-in sections ticked, the scripts rebuild them and carry the PDF's hash
-        o = report_ocfg() if "index_ols" in secs else None
+        res_l = lasso_now() if "index_lasso" in secs else None
         p = pooled_cfg_now(r["res"]) if "pooled_ols" in secs else None
-        zbytes, _ = await _build("STI Index reproduction code", pipeline.index_code, r, langs, ols=o, pooled=p,
+        zbytes, _ = await _build("STI Index reproduction code", pipeline.index_code, r, langs,
+                                 lasso=res_l["cfg"] if res_l else None, pooled=p,
                                  report_type="sti_index")
         yield zbytes
 
@@ -1429,7 +1347,10 @@ def panel_server(input, output, session, ctx):
                        f"{n} of {len(reports.INDEX_SECTION_LABELS)} sections are ticked."
                        + (f" Pooled OLS by region: county-years {pw[0]}-{pw[1]}, the county-scatter slider's years."
                           if pw else "")
-                       + (" Index OLS: the Index OLS tab's choices." if "index_ols" in secs else ""))
+                       + ((" Index LASSO: " + ("not run yet, and the report will say so." if lasso_now() is None else
+                                              "Sections 1 and 2 as run on its tab." if lasso_now().get("section2") else
+                                              "Section 1 as run on its tab; Section 2 was not run."))
+                          if "index_lasso" in secs else ""))
 
     return cfg
 

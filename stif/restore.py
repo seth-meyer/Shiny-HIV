@@ -26,6 +26,8 @@ from .config import (CROSS_LAGS, DEFAULT_STI_FORECAST, FORECAST_TARGETS, HASH_VE
 
 INDEX_TYPES = ("sti_index", "sti_index_ols", "sti_index_pooled_ols")
 FORECAST_TYPES = ("ml_forecast",)
+INDEX_OLS_RETIRED = ("The record includes Index OLS, which this version no longer offers (replaced by Index LASSO, D-85). Its "
+                     "settings still count in the hash check; release 1.7.6 rebuilds its tables.")
 DRAW_CHOICES = (999, 1999, 4999, 9999)                  # the STI Index tab's "Bootstrap draws" menu
 _HASH = re.compile(r"(?<![0-9a-f])[0-9a-f]{12}(?![0-9a-f])")
 
@@ -154,7 +156,7 @@ def _weighting(rec: dict) -> dict:
 
 def index_settings(rec: dict) -> dict:
     """The STI Index tab's controls for an index record (types sti_index, sti_index_ols, sti_index_pooled_ols)."""
-    from .index_ols import DYNAMIC_OPTIONS
+    from .archive.index_ols.model import DYNAMIC_OPTIONS
     from .reports import INDEX_DEFAULT_SECTIONS
     ms = rec.get("model_specifications") or {}
     ev = rec.get("evaluation_period") or {}
@@ -179,6 +181,7 @@ def index_settings(rec: dict) -> dict:
     ols = None
     b = rec.get("index_ols")
     if b:
+        notes.append(INDEX_OLS_RETIRED)
         keys = {label: k for k, label in DYNAMIC_OPTIONS.items()}
         dyn = [keys.get(x) for x in b.get("dynamic") or ()]
         if None in dyn:
@@ -198,9 +201,15 @@ def index_settings(rec: dict) -> dict:
         "sections": list(rec["report_sections"]) if rec.get("report_sections") is not None
         else list(INDEX_DEFAULT_SECTIONS),
         "appendix": rec.get("math_appendix"),
-        "ols": ols, "pooled_years": tuple(int(y) for y in pooled["years"]) if pooled else None,
+        "ols": ols, "lasso": _lasso(rec), "pooled_years": tuple(int(y) for y in pooled["years"]) if pooled else None,
         "notes": notes,
     }
+
+
+def _lasso(rec: dict) -> dict | None:
+    b = rec.get("index_lasso")
+    return {"regions": tuple(b["regions"]), "series": tuple(b["series"]), "section2": b.get("section2") == "run"} \
+        if b else None
 
 
 def forecast_settings(rec: dict) -> dict:
@@ -272,8 +281,13 @@ def index_config(s: dict, placebo_reps: int = PLACEBO_REPS, sti_forecast: str = 
 
 
 def ols_config(s: dict):
-    from .index_ols import OLSConfig
+    from .archive.index_ols.model import OLSConfig
     return OLSConfig(**s["ols"]).normalised() if s.get("ols") else None
+
+
+def lasso_config(s: dict):
+    from .index_lasso import LassoConfig
+    return LassoConfig(**s["lasso"]).normalised() if s.get("lasso") else None
 
 
 def pooled_config(s: dict):
@@ -295,6 +309,7 @@ def index_check_record(run: dict, s: dict) -> dict:
     check compares with the loaded record."""
     from . import records
     return records.index_record(run["res"], run["pc"], ols=ols_config(s), pooled=pooled_config(s),
+                                lasso=lasso_config(s),
                                 report_type=s["report_type"])
 
 

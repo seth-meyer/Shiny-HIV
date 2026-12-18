@@ -174,7 +174,7 @@ def test_weighted_pooled_slope_is_the_weighted_no_fe_slope():
 
 @needs_data
 def test_tables_exports_record_and_hash(nh_run):
-    from stif import index_ols as io
+    from stif import ols_tools as io
     from stif import pipeline, pooled_ols as po, records
     p = po.PooledConfig((2009, 2024))
     pres = pipeline.run_pooled_ols(nh_run, p)
@@ -247,7 +247,7 @@ def test_scatter_figures_draw_the_fit_and_export(nh_run):
 @needs_data
 def test_report_section_is_opt_in_and_the_code_carries_the_pdf_hash(nh_run):
     import json
-    from stif import index_ols as io
+    from stif import index_lasso as il
     from stif import pipeline, pooled_ols as po, records, reports
     assert "pooled_ols" not in reports.index_sections(None) and "pooled_ols" in reports.INDEX_SECTION_LABELS
     p = po.PooledConfig((2010, 2024))
@@ -267,10 +267,10 @@ def test_report_section_is_opt_in_and_the_code_carries_the_pdf_hash(nh_run):
     assert len(tables) >= 2 and all(e["num"] is not None for e in tables)
     assert any(e["kind"] == "figure" for e in cap["log"])
     # the Report tab's code for a report with both opt-in sections carries that report's hash
-    o = io.OLSConfig(years=(2009, 2024))
-    _, r2 = pipeline.index_pdf(nh_run, archive=False, appendix=False, sections=["limits", "pooled_ols", "index_ols"],
-                               ols=o, pooled=p)
-    z, _ = pipeline.index_code(nh_run, ["python"], archive=False, ols=o, pooled=p, report_type="sti_index")
+    lasso = pipeline.run_index_lasso(nh_run, il.LassoConfig())
+    _, r2 = pipeline.index_pdf(nh_run, archive=False, appendix=False, sections=["limits", "pooled_ols", "index_lasso"],
+                               lasso=lasso, pooled=p)
+    z, _ = pipeline.index_code(nh_run, ["python"], archive=False, lasso=lasso["cfg"], pooled=p, report_type="sti_index")
     zf = zipfile.ZipFile(_io.BytesIO(z))
     conf = json.loads(zf.read(next(n for n in zf.namelist() if n.endswith("config.json"))))
     assert r2["config_hash"] in json.dumps(conf)

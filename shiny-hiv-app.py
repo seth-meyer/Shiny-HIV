@@ -8,7 +8,7 @@ Tabs (see README.md; every judgment call is dated in docs/DECISIONS.md):
   * Forecasts: one-year-ahead county forecasts (Ridge, LASSO, elastic net) with STI covariates, interactions and
     neighbouring-county (space-time lag) covariates, spatial diagnostics and county selection;
   * STI Index: regional STI/HIV indexes for any state and four hand-drawn regions, variable base year, population
-    weighting, CR2 / wild-cluster-bootstrap regressions, Index OLS, PDF workup;
+    weighting, CR2 / wild-cluster-bootstrap regressions, Index LASSO, PDF workup;
   * Population Dashboard: population and EHE / PS21-2102 views, plus Moran's I within the STI Index regions;
   * Data & suppression: observation status as a unit-level variable, with the suppression setting in the sidebar;
 plus a Methods tab and a log of every report. This file is only the shell: the work is in the stif/ package. It also
@@ -78,9 +78,10 @@ RESTORE_CSS = """
 .bslib-sidebar-layout > .sidebar > .sidebar-content:has(> .stif-restore) { min-height: 100%; }
 .stif-restore { margin-top: auto; padding-top: 0.6rem; border-top: 1px solid var(--bs-border-color); }
 .stif-restore .form-control { font-family: var(--bs-font-monospace); font-size: 0.85rem; }
+.stif-flag { position: absolute; left: -9999px; }
 .stif-restore ul { padding-left: 1rem; margin-bottom: 0.3rem; }
 """
-KIND_LABEL = {"sti_index": "STI Index report", "sti_index_ols": "Index OLS report",
+KIND_LABEL = {"sti_index": "STI Index report", "sti_index_ols": "Index OLS report (retired)",
               "sti_index_pooled_ols": "pooled OLS tables", "ml_forecast": "forecast report"}
 
 app_ui = ui.page_navbar(
@@ -177,8 +178,11 @@ def server(input, output, session):
         when = str(rec.get("generated", ""))[:16].replace("T", " ")
         what = KIND_LABEL.get(rec["report_type"], rec["report_type"])
         nxt = ("**Compute index** on the STI Index tab" if s["kind"] == "index" else "**Run forecasts**")
-        nxt += {"sti_index_ols": ", then **Run Index OLS**",
-                "sti_index_pooled_ols": ", then **Run Pooled OLS** under County scatter"}.get(rec["report_type"], "")
+        if rec["report_type"] == "sti_index_pooled_ols":
+            nxt += ", then **Run Pooled OLS** under County scatter"
+        if s.get("lasso"):
+            nxt += ", then **Run Section 1**" + (" and **Run Section 2**" if s["lasso"]["section2"] else "") \
+                + " on Index LASSO"
         head = (f"**{s['hash']}** filled in: {what}, {STATE_NAMES.get(s['state'], s['state'])}, {when} "
                 f"(Shiny-HIV {rec.get('app_version', '?')}). Press {nxt}.")
         out = [md_caption(head)]

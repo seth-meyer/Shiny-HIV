@@ -122,9 +122,9 @@ def data_md5(kind: str) -> dict[str, str]:
 # ---------------------------------------------------------------------------------------------------------------------
 # Configurations
 # ---------------------------------------------------------------------------------------------------------------------
-def index_config(run: dict, rec: dict, ols=None, pooled=None) -> dict:
-    """The CONFIG block of an index script. `ols` (index_ols.OLSConfig) adds the Index OLS models (D-50); the script
-    then also writes index_ols_fits.csv, index_ols_coefs.csv, index_ols_points.csv and their figures. `pooled`
+def index_config(run: dict, rec: dict, lasso=None, pooled=None) -> dict:
+    """The CONFIG block of an index script. `lasso` (index_lasso.LassoConfig) adds Index LASSO (D-85); the
+    script then also writes index_lasso_*.csv and the ACF and PACF figures. `pooled`
     (pooled_ols.PooledConfig) adds the pooled county-year OLS by region (D-53): pooled_ols_fits.csv,
     pooled_ols_coefs.csv."""
     cfg = run["cfg"]
@@ -141,7 +141,7 @@ def index_config(run: dict, rec: dict, ols=None, pooled=None) -> dict:
             # 2024 STI values: "ml" reads sti_forecasts_2024.csv (the app's forecasts by region, D-45); "ols" refits
             # the pooled OLS of D-25
             "sti_forecast": cfg.sti_forecast,
-            "index_ols": ols.as_record() if ols is not None else None,
+            "index_lasso": lasso.as_record() if lasso is not None else None,
             "pooled_ols": pooled.as_record() if pooled is not None else None}
 
 
@@ -255,9 +255,9 @@ AGREE = {
         "made it); both scripts read them in place of refitting, so everything downstream agrees as above. To check "
         "the forecasts themselves, build the Forecasts tab's reproduction code for that STI with the region's counties "
         "as the pool.\n"
-        "- Index OLS (when the bundle was built from the Index OLS tab, D-50): the regional time-series regressions, "
-        "their F-tests, Durbin-Watson and VIF agree exactly in Python and to rounding in R, in exclude mode; under "
-        "multiple imputation the Python script pools them exactly (Rubin's rules, D1), the R script stops as above."),
+        "- Index LASSO (when the report has that section, D-85): the LASSO path, the lags selected, the OLS fits, the "
+        "rolling-origin forecasts and the ACF and PACF agree exactly in Python and to rounding in R, in exclude mode; "
+        "under multiple imputation the Python script runs every panel as the app does, the R script stops as above."),
     "ml_forecast": (
         "- Python: every forecast, interval, penalty and coefficient (scikit-learn with the app's settings and the "
         "app's year folds written out explicitly).\n"
@@ -297,8 +297,8 @@ def bundle(config: dict, record: dict, langs: list[str], extras: dict[str, str] 
     return buf.getvalue(), f"{top}.zip"
 
 
-def index_bundle(run: dict, record: dict, langs: list[str], ols=None, pooled=None) -> tuple[bytes, str]:
-    return bundle(index_config(run, record, ols, pooled), record, langs, index_extras(run))
+def index_bundle(run: dict, record: dict, langs: list[str], lasso=None, pooled=None) -> tuple[bytes, str]:
+    return bundle(index_config(run, record, lasso, pooled), record, langs, index_extras(run))
 
 
 def forecast_bundle(ctx: dict, record: dict, langs: list[str]) -> tuple[bytes, str]:

@@ -3,13 +3,12 @@
     uv run python scripts/make_report.py index --state TX --base-year 2019 --weighted
     uv run python scripts/make_report.py forecast --state WI --target hiv_diagnoses --interactions own_x_cov \
         --spatial own --models Ridge LASSO --county 55079
-    uv run python scripts/make_report.py index_ols --state CA --ols-years 2008 2024 --ols-cross gonorrhea \
-        --ols-dynamic ar1 syphilis
+    uv run python scripts/make_report.py index --state CA --sections summary index_lasso \
+        --lasso-regions R1 R2 --lasso-series hiv gonorrhea --lasso-section2
 
-`index_ols` builds the Index OLS report (regional time-series regressions, D-50) after the index run; the same
---ols-* options set the Index OLS section of an `index` report when `--sections` includes index_ols. --ols-prev-lag
-adds the region's HIV prevalence index in t-1 to the primary HIV diagnoses model (D-52). `--sections ... pooled_ols`
-adds the pooled OLS by region (D-54) over --pooled-years (default: the main sample's years).
+`--sections ... index_lasso` adds Index LASSO (D-85). It runs only when --lasso-series is given; without it the section
+says that Index LASSO was not run. `--sections ... pooled_ols` adds the pooled OLS by region (D-54) over --pooled-years
+(default: the main sample's years).
 
 Every PDF is archived under reports/ with its JSON configuration record, exactly as when built in the app.
 `--code python r` also writes the reproduction-code bundle (standalone scripts in Python and/or R carrying the
@@ -28,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from stif import index_ols as io                           # noqa: E402
+from stif import index_lasso as il                        # noqa: E402
 from stif import pipeline, reports                         # noqa: E402
 from stif import pooled_ols as po                          # noqa: E402
 from stif import forecast as fc                            # noqa: E402
@@ -49,15 +48,12 @@ def _index_args(ix):
                     help="2024 STI values: forecaster by region (default, D-45) or pooled OLS on the prior year")
     ix.add_argument("--sections", nargs="*", default=list(reports.INDEX_DEFAULT_SECTIONS),
                     choices=list(reports.INDEX_SECTION_LABELS), help="build only these sections (a la carte, D-46)")
-    ix.add_argument("--ols-years", nargs=2, type=int, default=list(io.DEFAULT_YEARS), metavar=("FIRST", "LAST"),
-                    help="Index OLS window (default 2008 2024)")
-    ix.add_argument("--ols-cross", nargs="*", default=[], choices=list(io.STI_ORDER),
-                    help="Index OLS ad hoc tests: every region's index of these STIs")
-    ix.add_argument("--ols-no-intercept", action="store_true", help="ad hoc tests without an intercept")
-    ix.add_argument("--ols-dynamic", nargs="*", default=[], choices=list(io.DYNAMIC_OPTIONS),
-                    help="Index OLS supplemental equations: ar1, and AR(1) with a cross interaction")
-    ix.add_argument("--ols-prev-lag", action="store_true",
-                    help="Index OLS primary HIV diagnoses model: add the region's HIV prevalence index in t-1 (D-52)")
+    ix.add_argument("--lasso-regions", nargs="+", default=list(il.REGIONS), choices=list(il.REGIONS),
+                    help="Index LASSO: the regions to run (default: all)")
+    ix.add_argument("--lasso-series", nargs="+", default=[], choices=list(il.SERIES),
+                    help="Index LASSO, Section 1: the series to run (no default: not run)")
+    ix.add_argument("--lasso-section2", action="store_true",
+                    help="Index LASSO: also run Section 2 (needs hiv and at least one STI in --lasso-series)")
     ix.add_argument("--pooled-years", nargs=2, type=int, metavar=("FIRST", "LAST"),
                     help="pooled OLS by region section (--sections ... pooled_ols): county-years window (default: the "
                          "main sample's years, D-54)")
@@ -66,7 +62,7 @@ def _index_args(ix):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="kind", required=True)
-    for name in ("index", "index_ols", "forecast"):
+    for name in ("index", "forecast"):
         p = sub.add_parser(name)
         p.add_argument("--state", required=True, help="USPS code, e.g. CA")
         p.add_argument("--mode", default="exclude", choices=list(SUPPRESSION_MODES))
@@ -78,8 +74,7 @@ def main(argv=None) -> int:
         p.add_argument("--no-appendix", action="store_true", help="leave the mathematical appendix out")
         p.add_argument("--assets", type=Path, metavar="DIR",
                        help="also write the Report Assets zip (report.qmd, figures, tables) into DIR")
-    for ix in (sub.choices["index"], sub.choices["index_ols"]):
-        _index_args(ix)
+    _index_args(sub.choices["index"])
     fp = sub.choices["forecast"]
     fp.add_argument("--target", default="hiv_diagnoses", choices=list(FORECAST_TARGETS))
     fp.add_argument("--models", nargs="+", default=["Ridge"], choices=list(MODELS))
@@ -100,29 +95,25 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     st = a.state.upper()
 
-    if a.kind in ("index", "index_ols"):
-        ols = io.OLSConfig(years=tuple(a.ols_years), cross=tuple(a.ols_cross), cross_intercept=not a.ols_no_intercept,
-                           dynamic=tuple(a.ols_dynamic), diag_prev_lag=a.ols_prev_lag).normalised()
+    if a.kind == "index":
+        lcfg = il.LassoConfig(tuple(a.lasso_regions), tuple(a.lasso_series), a.lasso_section2)
+        if a.lasso_section2 and not il.section2_ready(lcfg):
+            ap.error("--lasso-section2 needs hiv and at least one of gonorrhea, chlamydia, syphilis in --lasso-series")
         cfg = pipeline.default_index_config(
             st, base_year=a.base_year, weighted=a.weighted, pop_source=a.pop_source, pop_year=a.pop_year,
             mode=a.mode, forecast_2024=not a.no_forecast_2024, inference=a.inference, wcb_draws=a.draws,
             sti_forecast=a.sti_forecast)
         run = pipeline.run_index(cfg)
-        if a.kind == "index_ols":
-            pdf, rec = pipeline.index_ols_pdf(run, ols, author=a.author, appendix=not a.no_appendix)
-            assets = (lambda: pipeline.index_ols_assets(run, ols, author=a.author, appendix=not a.no_appendix))
-            code = (lambda langs: pipeline.index_code(run, langs, ols=ols)) if a.code is not None else None
-        else:
-            pooled = po.PooledConfig(tuple(a.pooled_years)) if a.pooled_years else None
-            pdf, rec = pipeline.index_pdf(run, author=a.author, appendix=not a.no_appendix, sections=a.sections,
-                                          ols=ols, pooled=pooled)
-            assets = (lambda: pipeline.index_assets(run, author=a.author, appendix=not a.no_appendix,
-                                                    sections=a.sections, ols=ols, pooled=pooled))
-            secs = set(a.sections)
-            code = (lambda langs: pipeline.index_code(
-                run, langs, ols=ols if "index_ols" in secs else None,
-                pooled=(pooled or po.PooledConfig(po.main_years(run["res"]))) if "pooled_ols" in secs else None,
-                report_type="sti_index")) if a.code is not None else None
+        secs = set(a.sections)
+        lasso = pipeline.run_index_lasso(run, lcfg) if "index_lasso" in secs and a.lasso_series else None
+        pooled = po.PooledConfig(tuple(a.pooled_years)) if a.pooled_years else None
+        kw = dict(author=a.author, appendix=not a.no_appendix, sections=a.sections, lasso=lasso, pooled=pooled)
+        pdf, rec = pipeline.index_pdf(run, **kw)
+        assets = (lambda: pipeline.index_assets(run, **kw))
+        code = (lambda langs: pipeline.index_code(
+            run, langs, lasso=lasso["cfg"] if lasso else None,
+            pooled=(pooled or po.PooledConfig(po.main_years(run["res"]))) if "pooled_ols" in secs else None,
+            report_type="sti_index")) if a.code is not None else None
     else:
         covs = tuple(a.covariates) if a.covariates is not None else tuple(c for c in FORECAST_TARGETS
                                                                          if c != a.target)

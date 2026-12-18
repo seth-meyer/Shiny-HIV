@@ -29,7 +29,7 @@ import pandas as pd
 from . import imputation as imp
 from . import inference as inf
 from .config import HIV_MEASURES, LABEL, SUPPRESSION_MODES
-from .index_ols import STARS_NOTE, STI_ORDER
+from .ols_tools import STARS_NOTE, STI_ORDER
 from .sti_index import get_panel
 from .tables import NumTable
 
@@ -298,8 +298,8 @@ def table_notes(pres: dict, kind: str, hiv: str, sti: str = "") -> list[str]:
                "time together, unlike the main regression and the line in the county scatter (year fixed effects, "
                "within-year variation only).")
     if kind == "summary":
-        out.append("Slopes in the Index OLS column order (G, C, S); each comes from a regression on one STI, so it is "
-                   "not held at the other two STI indexes as the Index OLS coefficients are.")
+        out.append("Slopes in the order G, C, S; each comes from a regression on one STI, so it is "
+                   "not held at the other two STI indexes.")
     F = pres["fits"]
     Fs = F[F["hiv"] == hiv] if len(F) else F
     if kind == "sti" and len(Fs):

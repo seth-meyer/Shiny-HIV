@@ -120,7 +120,7 @@ Each row: what the Python in this project does, and the R you would write for th
 | Progress heartbeat / hang check (D-48) | `watchdog.beat(step)`; `watchdog.stalled(session, 30)`; `sys._current_frames()` for the stack | write a heartbeat file from the future; `later::later()` polls its mtime; `sys.calls()` |
 | Context carried into a thread | `contextvars.ContextVar` (copied by `asyncio.to_thread`) | `future::future(globals = list(job = job))` |
 
-## v1.5 (2026-11-24): Index OLS (D-50)
+## v1.5 (2026-11-24): Index OLS (D-50; archived in `stif/archive/index_ols`, D-85)
 
 | Step | Python (this project) | R |
 |---|---|---|
@@ -132,9 +132,9 @@ Each row: what the Python in this project does, and the R you would write for th
 | F of the slopes | `b_S' inv(V_SS) b_S / k`, `stats.f.sf(F, k, n - p)` | `summary(fit)$fstatistic`; `car::linearHypothesis` |
 | Durbin-Watson | `sum(diff(e)**2) / sum(e**2)` | `lmtest::dwtest(fit)$statistic` |
 | Max VIF | `max(diag(inv(np.corrcoef(Z, rowvar=False))))` | `max(car::vif(fit))` |
-| Pool over imputations | `imputation.rubin(Q, U, n - p)`; `index_ols.d1_test(Q, U, n - p)` | `mice::pool(fits)`; `mice::D1(fit, null_fit)` (no df cap) |
+| Pool over imputations | `imputation.rubin(Q, U, n - p)`; `ols_tools.d1_test(Q, U, n - p)` | `mice::pool(fits)`; `mice::D1(fit, null_fit)` (no df cap) |
 | Stars in a table cell | `tables.fmt_coefse(est, se, p)` | `stif_coefse(est, se, p)` in `tables/_stif_tables.R`; or `modelsummary(stars = c("*" = .1, "**" = .05, "***" = .01))` |
-| Table to LaTeX / Markdown / PNG | `index_ols.export_latex / export_markdown / export_png` | `tinytable::save_tt(tt(out), "t.tex")`; `knitr::kable(out, "pipe")`; `save_tt(..., "t.png")` |
+| Table to LaTeX / Markdown / PNG | `ols_tools.export_latex / export_markdown / export_png` | `tinytable::save_tt(tt(out), "t.tex")`; `knitr::kable(out, "pipe")`; `save_tt(..., "t.png")` |
 | Point diameter ∝ population | plotly `marker.sizemode="diameter"`; matplotlib `s = d**2` | `scale_radius(limits = c(0, max(pop)))` |
 
 ## v1.5 (2026-11-25): Index OLS, prevalence lag in the diagnoses model (D-52)
@@ -253,3 +253,17 @@ Each row: what the Python in this project does, and the R you would write for th
 |---|---|---|
 | Description claims no more than was tested | `test_convergence_wording_claims_no_more_than_was_tested`: joins split string literals, then `assert phrase not in text` | `testthat::expect_false(grepl("without bound", gsub('"\\s*\\n\\s*"', "", txt), fixed = FALSE))` |
 | Is the design full rank? (the condition for strict concavity) | `np.linalg.matrix_rank(Z) == Z.shape[1]` | `qr(Z)$rank == ncol(Z)` |
+
+## v1.8.0 (2026-12-18): Index LASSO (D-85)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Lags of a yearly series | `index_lasso.lag_frame(store, r, target, terms)` (by calendar year, so gaps stay gaps) | `embed(w, 4)`, or `w[as.character(yrs - k)]` on a vector named by year |
+| Exact LASSO path | `index_lasso.lasso_path(G, c, max_active)` | `lars::lars(X, y, type = "lasso", normalize = FALSE)` |
+| Penalty by AICc | `index_lasso.lasso_aicc(y, X)` | no standard function; `lasso_aicc()` in the generated script |
+| OLS on the selected lags | `ols_tools.ols(y, X, True)` | `summary(lm(y ~ X[, keep]))` |
+| STI lags jointly zero | `fit_target(...)["fit"]["F_sti"]` | `anova(lm(y ~ hiv_lags), lm(y ~ hiv_lags + sti_lags))` |
+| Serial correlation in the residuals | `index_lasso.bg_test(e, X, years)` | `lmtest::bgtest(fit, order = 1)` |
+| Rolling origin | `index_lasso.rolling_origin(stores, r, target, stis)` | `for (t in test_years) { past <- subset(d, year < t); ... }` |
+| ACF and PACF | `index_lasso.acf(x, K)`, `index_lasso.pacf(r)` | `acf(x, K)`, `pacf(x, K)` |
+| Lags kept across imputations | `select_lags`: share of panels with a non-zero coefficient >= 0.5 | `rowMeans(sapply(panels, keep)) >= 0.5` |
