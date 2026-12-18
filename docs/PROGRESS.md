@@ -574,11 +574,15 @@
   audit's suggested enhancements: the simulated funnel (A07), a calibrated rejection-count test (A06), a
   county-membership field (A13; would change records, so a hash decision), a smearing correction (A16; would change
   forecasts, so a hash decision), and the R imputation path (A22; needs R for the parity tests).
+- 2026-12-17 (session end): Shiny-HIV 1.7.6 is archived on Zenodo as 10.5281/zenodo.25363687 (tag `shiny-hiv-1.7.6`,
+  663c66a; all versions 10.5281/zenodo.25362709). The technical report is published as 10.5281/zenodo.25364021 (all
+  versions 10.5281/zenodo.25364020). The manual (front page, pages 12 and 17) and the website give the all-versions
+  DOIs of both; live and read back (PR 15). Of the nine files in the report's deposit folder, eight are on Zenodo with
+  matching checksums; `Shiny-HIV-1.7.6-source.zip` is not, though the report and SHA256SUMS.txt say it is deposited.
 
-**Next action:** Seth publishes a GitHub release for 1.7.6 (new tag, e.g. v1.7.6) so Zenodo mints its version DOI;
-then fill the report's release-doi and zenodo.json, run
-`audits/technical-report/build_deposit.sh` and upload to Zenodo. Still waiting: Seth's read of the Data
-Reconstruction Kit and of the manual (since 2026-12-12).
+**Next action:** Seth adds `Shiny-HIV-1.7.6-source.zip` (in `To Export/zenodo-audit-report/`) to the report's Zenodo
+record, as a new version if Zenodo no longer allows file changes; the all-versions DOI stays the same. Still waiting:
+Seth's read of the Data Reconstruction Kit and of the manual (since 2026-12-12).
 
 ## Open questions for Seth
 
