@@ -134,7 +134,7 @@ The left panel is on every tab and sets what applies to all of them.
 The tabs run across the top: **Forecasts**, **STI Index**, **Population Dashboard**, **Data & suppression**,
 **Methods** and **Report log**. Each analysis tab has its own settings in its own sidebar and, where it has a run
 button (**Run forecasts**, **Compute index**), nothing is computed until you press it. The STI Index tab has sub-tabs
-(**Regions**, **Trends**, **Regressions**, **Index OLS**, **Levels & map**, **Index performance**, **Report**), and
+(**Regions**, **Trends**, **Regressions**, **Index LASSO**, **Levels & map**, **Index performance**, **Report**), and
 the Forecasts tab has its own (**Forecasts**, **Model comparison**, **Coefficients**, **Spatial diagnostics**,
 **Specification comparison**, **Report**). The manual follows this order.
 """)
@@ -525,8 +525,7 @@ pd.DataFrame([
 - **Unweighted.** Each county counts equally in its region's average. A weighted run lets large counties
   dominate, which is a different question.
 - **Population source and base year.** With weighting off, the AtlasPlus-implied population aged 13+ in {c['run']['cfg'].pop_year_used}
-  changes only the population-weighted variant of the **Index performance** check and the sizes of the dots in the
-  **Index OLS** figures. It does not enter the regressions.
+  changes only the population-weighted variant of the **Index performance** check. It does not enter the regressions.
 - **Mono County in R4.** The app's *Preset regions* button puts Mono County in R4 (the South). (The data release's
   default regions file has it in R3; app versions before D-71 used that file as it is.) It is one county of
   {F['n_counties']}, but with only {min(len(v) for v in c['run']['cfg'].regions.values())} counties in R4, the region's

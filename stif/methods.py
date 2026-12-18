@@ -460,7 +460,8 @@ def sections() -> dict[str, dict]:
         ("p", "Skill above 0 beats the naive forecast. The naive forecast is the same equation with "
               "$\\alpha_R=0$, $\\phi_1=1$ and $\\phi_2=\\phi_3=0$. Shrinkage pulls the coefficients towards 0, so it pulls "
               "the forecast towards the series mean; for an index that trends, as most of these do, the last value is hard "
-              "to beat."),
+              "to beat. The coefficients, estimated from 8 to 20 years, add error of their own; the last value has none to "
+              "estimate."),
         ("h", "ACF and PACF"),
         ("p", "The autocorrelation at lag *k* and the partial autocorrelation, the last coefficient of the "
               "Yule-Walker equations of order *k* (computed by the Durbin-Levinson recursion), on the longest run of "

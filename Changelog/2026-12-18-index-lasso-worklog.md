@@ -13,7 +13,7 @@ Never from this branch: a deploy to Posit Connect Cloud, or a merge to `main`.
 ## Acceptance criteria
 
 - [x] A0 Prompt saved in `Changelog/`
-- [ ] A1 Index OLS archived (not deleted), gone from the tab and from report generation, the note in the documentation
+- [x] A1 Index OLS archived (not deleted), gone from the tab and from report generation, the note in the documentation
 - [x] A2 Section 1: choice of regions and of H, G, C, S; lags t-1 to t-3; LASSO against the last value observed
 - [x] A3 One uniform R1-R4 table per series, dashes for regions not run, the "selected by LASSO" sentence beneath
 - [x] A4 ACF and PACF plots for each series
@@ -21,8 +21,8 @@ Never from this branch: a deploy to Posit Connect Cloud, or a merge to `main`.
 - [x] A6 Rolling-origin evaluation, each test year forecast from earlier years only, in both sections
 - [x] A7 Report option "Index LASSO", with the "was not run" sentence
 - [x] A8 Python and R reproduction code (rule 8), tested against the app
-- [ ] A9 Methods (M9 retired, M11 new), user manual, README, Rosetta, DECISIONS, PROGRESS
-- [ ] A10 Full test suite passes; app checked in a browser
+- [x] A9 Methods (M9 retired, M11 new), user manual, README, Rosetta, DECISIONS, PROGRESS
+- [x] A10 Full test suite passes; app checked in a browser
 
 ## Log
 
@@ -33,5 +33,10 @@ Never from this branch: a deploy to Posit Connect Cloud, or a merge to `main`.
   again at every origin.
 - Tab, report section, record, restore, command line, Python and R scripts, Methods M9 and M11, README, D-85: done.
   `tests/test_index_lasso.py`, `test_restore.py`, `test_codegen.py` pass, with the R script run.
-- Open: the manual (page 7 and the pages that mention Index OLS; `test_the_note_on_its_retirement...` fails until then),
-  the browser check, the full suite.
+- Commit a7c265e: the code, reproduction scripts, Methods, README and D-85.
+- Browser check (headless, New Hampshire, 50 imputations): region and series boxes, both sections, the Section 2 lock,
+  exports, the report note, and a change of state all behave; no page errors.
+- Manual: page 7 rewritten for Index LASSO with the Index OLS note; rebuilt locally from fresh California runs
+  (STI Index 1b5fb1097a49, unchanged; with Index LASSO 7e4a531efac7). The notebook is git-ignored and was not published.
+- Full suite: 300 passed, 1 skipped.
+- Not done, on purpose: merge to `main`, deploy, the manual online, the website.

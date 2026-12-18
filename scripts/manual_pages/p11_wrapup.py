@@ -60,7 +60,7 @@ def build(M, F, c):
 # =====================================================================================================================
 def _page11(M, F, c, W):
     M.page(11, "Methods: where every formula lives",
-           "The app's **Methods** tab shows every model, assumption and formula, in ten sections, M1 to M10. The same "
+           "The app's **Methods** tab shows every model, assumption and formula, in eleven sections, M1 to M11. The same "
            "text is the mathematical appendix of every PDF (tick **Include the mathematical appendix**) and the file "
            "`docs/METHODS.md`. All three are generated from one source, `stif/methods.py`, so they cannot disagree "
            "(D-16). This manual points to those sections and does not repeat the formulas. This page is a reader's map: "
@@ -85,10 +85,11 @@ def _page11(M, F, c, W):
          "prediction over carrying last year forward?", "7 (Index performance)"),
         ("M8", "Assumptions and limitations", "What does the app assume, and what can it never say?",
          "13 (checklist and misreadings); every *What it cannot tell you* list"),
-        ("M9", "Index OLS: regional time-series regressions", "How does a region's yearly HIV index move with its "
-         "yearly STI indexes?", "7 (Index OLS)"),
+        ("M9", "Index OLS (retired)", "What happened to Index OLS?", "7 (Index LASSO)"),
         ("M10", "Pooled OLS by region: county-years, one STI index at a time", "What is the slope with no year "
          "effects, one STI at a time?", "6 (Pooled OLS by region)"),
+        ("M11", "Index LASSO: lag selection and prediction of the HIV index", "Which past years predict an index, and do "
+         "past STI indexes help to predict the HIV index?", "7 (Index LASSO)"),
     ]
     M.md("**Section by section.**\n\n| Section | Title (as in the Methods tab) | The question it answers | Pages that use it |\n"
          "|---|---|---|---|\n" + "\n".join(f"| {a} | {b} | {q} | {p} |" for a, b, q, p in rows))
@@ -132,7 +133,7 @@ def _page12(M, F, c, W):
           f"fingerprint of every data file. The California example here is **{H}** (app version {F['app_version']}). "
           f"Cite the hash and the app version together, for example: *\"STI Index run {H}, Shiny-HIV {F['app_version']}.\"* "
           f"The same settings on the same data files give the same hash on any computer. The other runs used in this "
-          f"manual are {F['h_ols']} (Index OLS), {F['h_pool']} (pooled OLS) and {F['h_fc']} (forecasts).")
+          f"manual are {F['h_lasso']} (Index LASSO), {F['h_pool']} (pooled OLS) and {F['h_fc']} (forecasts).")
     M.sub("What changes a hash",
           f"Anything in the record changes the hash: a different base year, suppression mode, regional assignment, "
           f"weighting, population source or inference method, **and** any change to the *contents* of a data file "
@@ -179,8 +180,8 @@ def _page12(M, F, c, W):
     M.sub("What you can take away from a run",
           bullets(["**Build PDF report**: the report, with a configuration summary and the full record always included. "
                    "The report areas let you tick sections (*a la carte*, D-46): a section left out is neither computed "
-                   "nor drawn, and the hash is the same whichever sections are ticked, except **Index OLS** and **Pooled OLS**, "
-                   "whose own settings enter the record when they are ticked (D-50, D-54).",
+                   "nor drawn, and the hash is the same whichever sections are ticked, except **Index LASSO** and **Pooled OLS**, "
+                   "whose own settings enter the record when their results are in the report (D-54, D-85).",
                    "**Report Assets (.zip)**: the same report as Quarto source (`report.qmd`), every figure as a PNG "
                    "and the numbers behind every table as CSV (D-32, D-37). Use it to rebuild or restyle the report "
                    "by hand, or to take a table into your own paper; the CSVs hold numbers at full precision, not "

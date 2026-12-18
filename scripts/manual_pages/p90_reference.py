@@ -36,9 +36,12 @@ GLOSSARY = [
     ("Placebo test", "Shuffles county HIV series to see which inference method keeps false positives near 5%."),
     ("Partial R²", "The share of the HIV index's within-year variation the STI index accounts for."),
     ("Pooled OLS", "One regression on all county-years in a window, without year effects (D-53)."),
-    ("Index OLS", "Regressions of a region's yearly HIV index on its yearly STI indexes (D-50)."),
-    ("Durbin-Watson", "A check for residuals correlated over time; near 2 is fine."),
-    ("VIF", "Variance inflation factor: how much the STI indexes overlap; above 10 means strong overlap."),
+    ("Index LASSO", "Selects the past years that predict each regional index, then predicts the HIV index from them "
+                    "(D-85). It replaced Index OLS."),
+    ("LASSO", "A regression with a penalty that shrinks coefficients and sets some of them to exactly 0."),
+    ("Regression benchmark", "In Index LASSO, ordinary least squares on every selected lag, with significance tests."),
+    ("ACF and PACF", "How strongly a yearly series resembles itself 1, 2, 3, ... years earlier; the PACF removes the "
+                     "part that runs through the years between."),
     ("AR(1)", "A model term for last year's value of the same series."),
     ("Back-test (rolling origin)", "Forecasting each past year using only earlier years, then comparing with what "
      "happened."),

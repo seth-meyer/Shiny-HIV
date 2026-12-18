@@ -709,4 +709,4 @@
     differences or a unit-root check before Section 2 (the indexes trend, which favours the last value and inflates the
     F-test), a p-value that allows for the selection step, and an adjustment for the eight F-tests.
 37. (2026-12-18, D-85) The R script still has no imputation path (open question 4), so it covers Index LASSO in exclude mode
-    only. The Data Reconstruction Kit carries its own copy of `stif/` at 1.7.6, with Index OLS: refresh it after a merge?
+    only.

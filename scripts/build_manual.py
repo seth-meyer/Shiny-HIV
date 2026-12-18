@@ -15,7 +15,7 @@ teaching figures (dropdowns, sliders) and "Try it" cells let the reader practise
 scripts/manual_pages/ (p00_front ... p95_audit), written with the API in scripts/manual_pages/common.py (D-70).
 
 Step 1 runs the slow parts once, exactly as the app's buttons do (stif/pipeline.py), and caches them in
-docs/manual_cache/ (git-ignored, like the notebook for now): the STI Index run, Index OLS and pooled OLS on that run, a
+docs/manual_cache/ (git-ignored, like the notebook for now): the STI Index run, Index LASSO and pooled OLS on that run, a
 forecast run, the specification comparison and Moran's I. Nothing is written to reports/. Step 2 writes the notebook
 with Python's json module: it runs each code cell once, in order, in one namespace, and saves the cell's result as its
 output (Plotly figures as interactive figures, tables as HTML), so the notebook opens with every figure drawn and can be
@@ -157,7 +157,7 @@ def refresh() -> dict:
     """
     from stif import config, data, pipeline, records
     from stif import forecast as fc
-    from stif import index_ols as io
+    from stif import index_lasso as il
     from stif import moran as mo
     from stif import pooled_ols as po
     from stif.tabs import forecast_tab
@@ -178,13 +178,12 @@ def refresh() -> dict:
     rec = records.index_record(run["res"], run["pc"])
     log(f"STI Index done: configuration {rec['config_hash']}")
 
-    ols_cfg = io.OLSConfig()                                             # the tab's defaults: primary models, 2008-2024
-    ols_res = pipeline.run_index_ols(run, ols_cfg)
-    ols_rec = records.index_record(run["res"], run["pc"], ols=ols_cfg, report_type="sti_index_ols")
+    lasso_res = pipeline.run_index_lasso(run, il.LassoConfig(section2=True))   # every region and series, both sections
+    lasso_rec = records.index_record(run["res"], run["pc"], lasso=lasso_res["cfg"])
     pooled_cfg = po.PooledConfig(po.main_years(run["res"]))              # the scatter slider's full range
     pooled_res = pipeline.run_pooled_ols(run, pooled_cfg)
     pooled_rec = records.index_record(run["res"], run["pc"], pooled=pooled_cfg, report_type="sti_index_pooled_ols")
-    log(f"Index OLS {ols_rec['config_hash']}, pooled OLS {pooled_rec['config_hash']}")
+    log(f"Index LASSO {lasso_rec['config_hash']}, pooled OLS {pooled_rec['config_hash']}")
 
     # ---- Forecasts: HIV diagnoses, the app's default specification, all three models -------------------------------
     spec = fc.Spec(target="hiv_diagnoses", covariates=("chlamydia", "gonorrhea", "syphilis"), mode="exclude")
@@ -205,7 +204,7 @@ def refresh() -> dict:
              "lisa": mo.lisa(STATE, groups, "hiv_prevalence", 2023), "groups": groups}
     log("Moran's I done")
 
-    cached = {"run": run, "rec": rec, "ols_cfg": ols_cfg, "ols_res": ols_res, "ols_rec": ols_rec,
+    cached = {"run": run, "rec": rec, "lasso_res": lasso_res, "lasso_rec": lasso_rec,
               "pooled_cfg": pooled_cfg, "pooled_res": pooled_res, "pooled_rec": pooled_rec,
               "frun": frun, "fctx": ctx, "frec": frec, "moran": moran,
               "built": time.strftime("%Y-%m-%d %H:%M"), "data_release": release_label(),
@@ -250,7 +249,7 @@ def facts(c: dict) -> dict:
     res, cfg, pc = run["res"], run["cfg"], run["pc"]
     lab = cfg.region_label
     names = data.county_names(STATE)
-    F = {"h_ix": c["rec"]["config_hash"], "h_ols": c["ols_rec"]["config_hash"], "h_pool": c["pooled_rec"]["config_hash"],
+    F = {"h_ix": c["rec"]["config_hash"], "h_lasso": c["lasso_rec"]["config_hash"], "h_pool": c["pooled_rec"]["config_hash"],
          "h_fc": c["frec"]["config_hash"], "built": c["built"], "release": c["data_release"],
          "app_version": c["rec"]["app_version"], "base": cfg.base_year, "mode": cfg.mode,
          "regions": ", ".join(f"{lab(r)} ({len(v)})" for r, v in cfg.regions.items()),
@@ -360,20 +359,13 @@ def facts(c: dict) -> dict:
     h = ri[ri["disease"].str.startswith("hiv") & (ri["year"] >= 2008)]
     F["full_coverage"] = bool(((h["n_obs"] + h["n_imputed"]) >= h["region"].map(sizes)).all())
 
-    # ---- pooled OLS, Index OLS, performance --------------------------------------------------------------------------
+    # ---- pooled OLS, performance (Index LASSO: page 7) --------------------------------------------------------------
     pc_ = c["pooled_res"]["coefs"]
     ps = pc_[pc_["term"] == "slope"].merge(m[["hiv", "sti", "region", "slope"]], on=["hiv", "sti", "region"])
     F["pool_sig"] = int(((ps["ci_l"] > 0) | (ps["ci_u"] < 0)).sum())
     F["pool_n"] = len(ps)
     F["pool_same"] = int((np.sign(ps["est"]) == np.sign(ps["slope"])).sum())
     F["pool_years"] = "-".join(str(y) for y in c["pooled_cfg"].years)
-    of = c["ols_res"]["fits"]
-    pv, dg = of[of["hiv"] == "hiv_prevalence"], of[of["hiv"] == "hiv_diagnoses"]
-    F["ols"] = {"df": int(of["df"].iloc[0]), "n": int(of["n"].iloc[0]),
-                "prev_r2": (pv["r2"].min(), pv["r2"].max()), "prev_pF": pv["p_F"].max(),
-                "diag_pF": (dg["p_F"].min(), dg["p_F"].max()), "vif": (of["vif"].min(), of["vif"].max()),
-                "dw_low": [f"{lab(r.region)} {LABEL[r.hiv]} ({r.dw:.2f})" for r in of.itertuples()
-                           if abs(r.dw - 2) > 1]}
     sk = pc.groupby("weighting")["skill"].median()
     piv = pc.pivot_table(index=["hiv", "sti", "region"], columns="weighting", values="skill").dropna()
     F["perf"] = {"unw": sk.get("unweighted", np.nan), "wtd": sk.get("population-weighted", np.nan),
@@ -567,7 +559,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import plotly.io as pio
 from stif import data, figures, sti_forecast as sf, sti_index as si, suppression as sp
-from stif import forecast as fc, index_ols as io, pooled_ols as po
+from stif import forecast as fc, index_lasso as il, pooled_ols as po
 from stif.config import (LABEL, MODEL_COLORS, POP_SOURCES, REGION_COLORS, REGION_RAMPS, STATUS_COLOR, STATUS_LABEL,
                          SUPPRESSION_MODES, UNASSIGNED_COLOR)
 from stif.tabs.population_tab import COMBOS, LISA_COLORS, LISA_LABEL, OTHER_COLOR, OTHER_LABEL
@@ -587,7 +579,7 @@ run = cache["run"]
 res, cfg, pc = run["res"], run["cfg"], run["pc"]
 print(f"California examples, built {cache['built']} ({cache['data_release']}). Base year {cfg.base_year}. "
       "Configuration hashes:")
-for what, key in [("STI Index run", "rec"), ("Index OLS", "ols_rec"), ("Pooled OLS", "pooled_rec"),
+for what, key in [("STI Index run", "rec"), ("Index LASSO", "lasso_rec"), ("Pooled OLS", "pooled_rec"),
                   ("Forecasts", "frec")]:
     print(f"  {what:14s} {cache[key]['config_hash']}")
 '''

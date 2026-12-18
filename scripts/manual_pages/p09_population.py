@@ -126,8 +126,8 @@ reader:
    state's median 13+ share, for a county whose HIV rates are never published). ACS and Census values are *published*
    (a few retired ACS codes are *recoded* or *merged*; D-27, D-28).
 3. **Which source the STI Index uses matters less than readers expect.** In the California preset the regions are
-   *unweighted*, so the **Population source** and **Population base year** on the STI Index tab touch only two things: the
-   population-weighted variant of the Index performance check and the point sizes in the Index OLS figures. They do not
+   *unweighted*, so the **Population source** and **Population base year** on the STI Index tab touch only one thing: the
+   population-weighted variant of the Index performance check. They do not
    enter the regressions or the index itself. If you switch **Population-weight the regions** on, the source sets each
    county's weight, and the matching choice for HIV is the 13+ source.
 
@@ -200,8 +200,7 @@ lock_zoom(figures.county_map("CA", fips, z=ps, colorbar="Population",
           "published number for this county.", "data/population; D-05; DATA_DICTIONARY")],
         [("Q-POP-03", "Which population does the STI Index use?", "The index itself uses published rates and no "
           "population. The Population source and base year set the weights only if Population-weight the regions is on; "
-          "with it off they change only the population-weighted variant of the Index performance check and the point "
-          "sizes in the Index OLS figures.", "POP-SRC-01"),
+          "with it off they change only the population-weighted variant of the Index performance check.", "POP-SRC-01"),
          ("Q-POP-04", "Why does the ACS total differ from the AtlasPlus total?", "The ACS is a five-year survey "
           "average with sampling error, labelled by its last year; the AtlasPlus total is implied from CDC's own counts "
           "and rates (population method: implied, interpolated or carried). The difference is largest in small counties.",
@@ -223,8 +222,8 @@ lock_zoom(figures.county_map("CA", fips, z=ps, colorbar="Population",
         check=[("Two counties each reported 10 cases. Why might their rates differ a lot?", "Their rates divide by "
                 "different populations; the smaller county's rate is larger. That is why the app shows rates, not counts."),
                ("In the California preset the regions are unweighted. What does the population source change?",
-                "Only the population-weighted variant of the Index performance check and the point sizes in the Index OLS "
-                "figures; not the index, the regressions or the trend lines."),
+                "Only the population-weighted variant of the Index performance check; "
+                "not the index, the regressions or the trend lines."),
                ("A county's 2024 AtlasPlus total looks identical to 2023. Why?", f"It is carried: the total is held flat "
                 f"after the last year ({q['n_carried24']} of {F['n_counties']} California counties).")])
 
