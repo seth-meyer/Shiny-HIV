@@ -9,6 +9,7 @@ from __future__ import annotations
 from stif.config import SUPPRESSION_MODES
 
 from .common import K_SMALL, bullets, details, qa_table, rule_table
+from .p00_front import SOFTWARE_DOI
 
 GLOSSARY = [
     ("Configuration record", "The settings and data fingerprints of a run, saved as JSON beside every PDF; its "
@@ -120,6 +121,10 @@ def _page12(M, F, c, W):
            "12-character **configuration hash**, writes a PDF with the settings printed in it, and can export the "
            "numbers and the code behind it. This page explains what the hash is, what changes it, and how to "
            "cite and re-create a run.", source=f"Configuration {H}.")
+    M.sub("How to cite the software",
+          f"Cite Shiny-HIV itself by its Zenodo DOI, [{SOFTWARE_DOI}](https://doi.org/{SOFTWARE_DOI}), with the app "
+          f"version printed at the top of this manual. The DOI covers every version and resolves to the latest; "
+          f"Zenodo lists each version's own DOI. A result is cited by its run, as below.")
     M.sub("How to cite a run: the configuration hash",
           f"Every PDF carries a **configuration hash** in every page footer and in its PDF metadata (D-15). It is the "
           f"first 12 characters of the SHA-256 of the run's *configuration record*: the settings (state, counties, "

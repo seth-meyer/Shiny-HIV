@@ -12,6 +12,9 @@ import time
 from .common import details
 
 APP_URL = "https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/"
+# Zenodo concept DOI of the software: it covers every version and resolves to the latest (each version also has its
+# own DOI on the record). Also on the website project page and in the technical report.
+SOFTWARE_DOI = "10.5281/zenodo.25362709"
 
 
 def build(M, F, c):
@@ -28,6 +31,8 @@ def build(M, F, c):
 **Shiny-HIV {version}** · manual built {today} · California examples computed {F['built']} · data: {c['data_release']}
 
 **Live app:** {APP_URL}
+
+**Cite the software:** Meyer, S. (2026). *Shiny HIV* (Shiny-HIV {version}) [Software]. Zenodo. [https://doi.org/{SOFTWARE_DOI}](https://doi.org/{SOFTWARE_DOI}). The DOI covers every version and resolves to the latest; Zenodo lists each version's own DOI. Cite a run by its configuration hash (*Reports and reproducibility*).
 
 This is an interactive guide to reading what the app shows you. It is a Jupyter notebook: the figures are live (hover
 over them, click them) and some cells are yours to change and run.

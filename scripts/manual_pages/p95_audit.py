@@ -130,6 +130,9 @@ FOLLOWUP = [
      "condition.", "Stated.", "Methods M2", [SST]),
 ]
 
+# Zenodo concept DOI of the technical report on the audit (all versions). Also on the website project page.
+REPORT_DOI = "10.5281/zenodo.25364020"
+
 
 def build(M, F, c):
     cov = f"{F['cov_min']:.1%} to {F['cov_max']:.1%} across {F['cov_n']} cases"
@@ -146,6 +149,10 @@ The full review, with the
 code traces and recomputations behind each line, is in the repository's `audits/` folder; the decisions are D-78 to D-83
 in `docs/DECISIONS.md`, with D-84 for release 1.7.6. The sources are the ones the audit cited for each finding, and for A04 also the three behind
 its fix.
+
+A technical report describes how the audit was run and governed: Meyer, S. (2026). *Governing AI-assisted development
+of a research instrument: a role-separated methodological audit of Shiny-HIV, releases 1.7.0 to 1.7.6*. Zenodo.
+[https://doi.org/{REPORT_DOI}](https://doi.org/{REPORT_DOI}) (all versions; resolves to the latest).
 
 > **Questions about a finding or a decision?** Contact Seth Meyer through
 > [seth-meyer.github.io](https://seth-meyer.github.io/) or open an issue at
