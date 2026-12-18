@@ -577,12 +577,13 @@
 - 2026-12-17 (session end): Shiny-HIV 1.7.6 is archived on Zenodo as 10.5281/zenodo.25363687 (tag `shiny-hiv-1.7.6`,
   663c66a; all versions 10.5281/zenodo.25362709). The technical report is published as 10.5281/zenodo.25364021 (all
   versions 10.5281/zenodo.25364020). The manual (front page, pages 12 and 17) and the website give the all-versions
-  DOIs of both; live and read back (PR 15). Of the nine files in the report's deposit folder, eight are on Zenodo with
-  matching checksums; `Shiny-HIV-1.7.6-source.zip` is not, though the report and SHA256SUMS.txt say it is deposited.
+  DOIs of both; live and read back (PR 15). Eight of the nine
+  files in the report's deposit folder are on Zenodo with matching checksums. `Shiny-HIV-1.7.6-source.zip` failed to
+  attach, so the record's description links to the software's own archive (10.5281/zenodo.25363687) instead; that
+  archive is 663c66a, which differs from the report's commit 0968115 only in this file. The report's text and
+  SHA256SUMS.txt still say the zip is deposited: correct them if the report ever gets a new version.
 
-**Next action:** Seth adds `Shiny-HIV-1.7.6-source.zip` (in `To Export/zenodo-audit-report/`) to the report's Zenodo
-record, as a new version if Zenodo no longer allows file changes; the all-versions DOI stays the same. Still waiting:
-Seth's read of the Data Reconstruction Kit and of the manual (since 2026-12-12).
+**Next action:** Seth reads the Data Reconstruction Kit and the manual (waiting since 2026-12-12).
 
 ## Open questions for Seth
 
