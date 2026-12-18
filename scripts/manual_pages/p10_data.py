@@ -198,8 +198,9 @@ published number and differ only in the hidden counts.
   zero can fit (*separation*: with year effects, every zero of a year in which all the region's fitted counties are
   published zeros) is left out of the fit, as counties with only zeros already are; it carries no information about
   the hidden counts. A region with fewer positive or suppressed county-years than model parameters gets a linear
-  trend in place of year effects. A fit that does not converge in 100 steps is redone by a method that always
-  converges for this model (Newton's, with step-halving). Separation depends on the region assignment, so custom
+  trend in place of year effects. A fit that does not converge in 100 steps is redone by Newton's method with
+  step-halving, which never lets the likelihood fall; it converged in every model of the tests in Methods M2, but
+  that is evidence for the region assignments tested, not a guarantee for every one. Separation depends on the region assignment, so custom
   regions with few counties meet it more often (about one model in eight with 4-6 counties, in a test of 480 random
   assignments). The PDF and the app say which models were adjusted, and warn if a fit still fails. In this run all
   {F['mi_models']} models pass unadjusted: {F['mi_unconv']} of {F['mi_fits']:,} final fits unconverged,
