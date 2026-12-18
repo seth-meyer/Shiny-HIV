@@ -1360,3 +1360,35 @@ it for every state. Defaults aren't good enough when the regions are customizabl
   Python" says the same.
 - Numbers: none change (wording and labels only; the new test reads existing results). Configuration hashes
   unchanged.
+
+**D-84 (2026-12-17) The A04 fix is described as tested, not as proved: the follow-up audit's qualifications (its
+section 4.4) and a stale docstring corrected; no estimator, number or hash changes (release 1.7.6; Seth: "Fix the five
+items as release 1.7.6").**
+- Why: the auditor's follow-up review of 5b0cba0 accepted the D-81/D-82 remediation for the configurations tested and
+  asked for five qualifications of how it is described. D-83 (1.7.5) fixed R01–R06 but not these; they were found
+  still in the source while preparing the technical report (audits/technical-report/). One more stale sentence was
+  found by that report's claim check.
+- Separation (stif/methods.py M2, `imputation.separated_rows`): along a separating direction the likelihood rises
+  towards a finite supremum that no finite beta attains (a separated zero contributes -log(1 + alpha mu)/alpha, which
+  rises to 0); it does not rise "without bound". D-81 and D-82 used the old phrase; this entry amends them.
+- Concavity (M2, `imputation._nb_newton`): the NB2 log-likelihood is concave in beta and strictly concave only when
+  the design has full column rank (`lstsq` takes the minimum-norm step otherwise). D-82's "strictly concave in beta,
+  so this converges" is amended accordingly.
+- Convergence (M2, manual chapters 10 and 17): Newton's method with step-halving converged in every model of the
+  D-82 tests (every state's default regions; the 59 random assignments that had separated). That is evidence for
+  those designs, not a proof for every assignment: "always converges" and "make every model converge" are replaced.
+  M2 now states that the coarse pass of the dispersion grid stays capped at 25 iterations by design, and that the
+  checks count the fine pass and the final fits, so they do not show that each coarse-pass fit converged; and that
+  convergence says nothing about the model's adequacy or the sampler's mixing (the follow-up's last caveat).
+- Positives rule (M2): enough positive or suppressed county-years for year effects is a rule against too little
+  information, not an identification condition.
+- Stale docstring (`stif/imputation.py` module docstring): the omitted Barnard–Rubin factor would cut df of 2–10 by
+  15–40 percent, as D-80 corrected in M2; the docstring still said "a third to a half".
+- Also corrected (an error in D-83): R04's overstatement was in manual chapters 3, 6 and 13, not 1, 6 and 13 (the
+  generator file `p01_start.py` writes chapters 1–4; its sentence is on chapter 3). D-83's sentence and the technical
+  summary are left as written; manual page 17's R04 row now says 3, 6, 13.
+- Manual page 17 gains a table of these qualifications. New test: `test_convergence_wording_claims_no_more_than_was_
+  tested` (4 cases) fails if any owning source again says "without bound", "always converges", "make every model
+  converge", "a third to a half" or "strictly concave …, so".
+- Numbers: none change (wording only; `stif/` changed in docstrings and the Methods text, so the manual is rebuilt from
+  fresh runs, D-77). Configuration hashes unchanged.

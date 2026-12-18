@@ -335,3 +335,24 @@ def test_only_runs_the_fix_changed_carry_the_hashed_adjustments_key():
     adj = records._mi_adjustments(changed)
     assert len(adj) == 1 and "14 separated published zeros left out (2008)" in adj[0] and "Newton fallback in 3" in adj[0]
     assert records._mi_adjustments(clean.drop(columns=["fits_newton"])) == []          # runs from before D-82
+
+
+# ---- D-84: the A04 fix is described as tested, not as proved for every design (follow-up audit, section 4.4) -------
+def _owning_text(rel):
+    """A source file's text with adjacent string literals joined, so a phrase split across lines is still found.
+    # R: gsub('"\\s*\\n\\s*"', "", paste(readLines(f), collapse = "\\n"))"""
+    import re
+    root = Path(__file__).resolve().parents[1]
+    s = (root / rel).read_text(encoding="utf-8")
+    return re.sub(r"\s+", " ", re.sub(r"\"\s*\n\s*\"", "", s))
+
+
+@pytest.mark.parametrize("rel", ["stif/methods.py", "stif/imputation.py", "scripts/manual_pages/p10_data.py",
+                                 "scripts/manual_pages/p95_audit.py"])
+def test_convergence_wording_claims_no_more_than_was_tested(rel):
+    s = _owning_text(rel)
+    for overclaim in ("without bound", "always converges", "make every model converge", "a third to a half",
+                      "strictly concave in beta, so", "strictly concave in $\\\\beta$, so"):
+        assert overclaim not in s, f"{rel}: '{overclaim}'"
+    if rel in ("stif/methods.py", "stif/imputation.py"):
+        assert "finite supremum" in s and "full column rank" in s

@@ -246,3 +246,10 @@ Each row: what the Python in this project does, and the R you would write for th
 | Leave separated zeros out (D-82) | `impute_frame`: `separated_rows`, then `_design` again | `d <- d[!separated, ]` before `glm` |
 | Newton fallback (D-82) | `nb_irls` -> `_nb_newton` when Fisher scoring fails | `glm2::glm2(..., family = MASS::negative.binomial(1 / alpha))` |
 | Year effects need positives (D-82) | `_design`: `n_pos >= p` | `if (sum(status != "zero") >= p) factor(year) else scale(year)` |
+
+## v1.7.6 (2026-12-17): convergence wording (D-84)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Description claims no more than was tested | `test_convergence_wording_claims_no_more_than_was_tested`: joins split string literals, then `assert phrase not in text` | `testthat::expect_false(grepl("without bound", gsub('"\\s*\\n\\s*"', "", txt), fixed = FALSE))` |
+| Is the design full rank? (the condition for strict concavity) | `np.linalg.matrix_rank(Z) == Z.shape[1]` | `qr(Z)$rank == ncol(Z)` |

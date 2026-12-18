@@ -57,7 +57,7 @@ complete-data df nu_com (here CR2's Satterthwaite df):
     nu = 1 / (1/nu_old + 1/nu_obs), nu_old = (M - 1) / lambda^2, nu_obs = nu_com (1 - lambda)
 Barnard and Rubin's nu_obs also carries the factor (nu_com + 1)/(nu_com + 3), a small-sample correction derived for
 residual df. nu_com here is a Satterthwaite approximation, often 2 to 10 with few counties, and the factor would cut
-it by a third to a half even where nothing is imputed (lambda = 0). Without it, a design with no imputed county-year
+it by 15 to 40 percent (3/5 at nu_com = 2, 11/13 at 10) even where nothing is imputed (lambda = 0). Without it, a design with no imputed county-year
 gets exactly the published-data CR2 interval, and the df fall as the share of missing information rises.
 
 # R: MASS::glm.nb(cases ~ factor(county) + factor(year) + w_chl + w_gon + w_syph + offset(log(pop13)));
@@ -141,8 +141,12 @@ def _nb_newton(y, Z, off, alpha, beta0, tol, maxit):
     information is mu (1 + alpha y) / (1 + alpha mu)^2, the expected one's (1 + alpha y) / (1 + alpha mu) times: at a
     large alpha, with mu small and y = 1-4, Fisher scoring's step is up to ~17 times too long and can cycle for ever
     (Campbell County, SD, alpha 8: the county effect alternates between -9.45 and -10.77). The log-likelihood is
-    strictly concave in beta, so Newton's step with halving whenever it lowers the likelihood converges (glm2,
-    Marschner 2011). Same fixed point as Fisher scoring. Returns beta, converged, iterations, last step.
+    concave in beta, and strictly concave only when Z has full column rank (otherwise lstsq takes the minimum-norm
+    step and beta is identified only in Z's row space). Halving any step that lowers it keeps the likelihood from
+    falling (glm2, Marschner 2011), and once separated zeros are left out a maximum exists; the fixed point is
+    Fisher scoring's. That is why it converged in every model tested (D-82), not a proof that it converges for
+    every design: maxit and the 30 halvings still bound it, and the result is reported (D-81). Returns beta,
+    converged, iterations, last step.
     # R: the same loop with w <- mu * (1 + alpha * y) / (1 + alpha * mu)^2"""
     def ll(b):
         return nb_loglik(y, np.exp(np.clip(Z @ b + off, -30, 30)), alpha)
@@ -391,7 +395,9 @@ def separated_rows(Z, pos, tol: float = 1e-7) -> np.ndarray:
     """Rows with a published zero that the model can fit exactly only with a rate of zero (separation; Santos Silva
     and Tenreyro 2010; Correia, Guimaraes and Zylkin 2026). Row i (y_i = 0) is separated when a direction b has
         Z_j b = 0 for every row with y_j > 0,   Z_k b <= 0 for every row with y_k = 0,   Z_i b < 0.
-    Then l(beta + t b) rises with t without bound: the MLE does not exist, the IRLS walks along b until the e^-30
+    Then l(beta + t b) rises with t towards a finite supremum that no finite beta attains (a separated zero
+    contributes -log(1 + alpha mu) / alpha, which rises to 0 as mu -> 0): the MLE does not exist, the IRLS walks along
+    b until the e^-30
     clip, Z'WZ is singular to rounding along b, and with a flat prior the posterior of beta is improper there. Here a
     suppressed count is always >= 1, so `pos` is every positive or suppressed row and the check depends only on the
     published zeros: it is the same in every iteration. The simplest case is a year in which every fitted county is a

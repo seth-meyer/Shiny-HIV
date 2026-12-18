@@ -55,8 +55,8 @@ REGISTER = [
      "Called scenarios, not bounds; they bracket a rate or a mean of rates only.", "10", "D-78", [LOVELL]),
     ("A04", "Imputation results are conditional on the model; the fit reports no convergence.",
      "Assumptions stated (2024 STI forecasts as inputs; sampler approximations). Every model is checked; "
-     "separated zeros are left out, a Newton fallback and a positives rule for year effects make every model "
-     "converge (Minnesota's default run had crashed).", "10; Methods M2", "D-78, D-81, D-82", [RUBIN, WRW, MENG, SST,
+     "separated zeros are left out, and a Newton fallback and a positives rule for year effects made every "
+     "model converge in the configurations tested (Minnesota's default run had crashed).", "10; Methods M2", "D-78, D-81, D-82", [RUBIN, WRW, MENG, SST,
                                                                                             CGZ, MARSCH]),
     ("A05", "Forecast 2024 STI values are generated regressors.",
      "Stated; each run's 2008-2023 fit is quoted beside the main result.", "5, 6", "D-78", [MT]),
@@ -109,11 +109,25 @@ RESIDUAL = [
      "Methods M2", [MENG, XM]),
     ("R04", "Overlap alone does not make many false alarms more likely, or one less likely (A06).",
      "The count's distribution depends on how the designs depend on each other; Markov and Holm kept.",
-     "1, 6, 13", [HOLM]),
+     "3, 6, 13", [HOLM]),
     ("R05", "Lambda is the between-imputation share of the variance, not the share imputed (A20).",
      "Relabelled and defined beside the table.", "7, 10; app; PDF", [BR]),
     ("R06", "The README's reproduction claims went beyond the A22 decision.",
      "README and website: a hash identifies a record; what each script reproduces.", "README; website", [NASEM]),
+]
+
+# The follow-up audit's qualifications of the A04 fix (its section 4.4, 2026-12-17): D-84, 1.7.6.
+# (topic, qualification, fix, where, sources)
+FOLLOWUP = [
+    ("Separation", "Along a separating direction the likelihood approaches a finite supremum that no finite "
+     "coefficient attains.", "Corrected in M2 and the code's documentation.", "Methods M2", [SST, CGZ]),
+    ("Concavity", "The log-likelihood is strictly concave in the coefficients only when the design has full rank.",
+     "Stated; convergence is described as tested, not proved.", "Methods M2", [MARSCH]),
+    ("Convergence", "Convergence in the tested assignments does not establish it for every custom assignment; the "
+     "coarse dispersion grid is capped at 25 iterations by design.", "\"Always converges\" and \"every model\" "
+     "replaced by what was tested; the cap is stated.", "10, 17; Methods M2", [MARSCH]),
+    ("Positives rule", "Enough positive county-years for year effects is a rule of thumb, not an identification "
+     "condition.", "Stated.", "Methods M2", [SST]),
 ]
 
 
@@ -127,9 +141,10 @@ to 1.7.3 changed only what the manual and the app *say*. Release 1.7.4 (A04) cha
 but only for models that had failed to converge or could not be fitted; no other estimator, default, sample or
 published number changed, and the configuration hashes of the California examples are the same throughout.
 Release 1.7.5 corrects the wording behind six residual notes the auditor sent on the summary of these decisions
-(R01 to R06, below). The full review, with the
+(R01 to R06, below), and release 1.7.6 adds the qualifications the auditor's follow-up review asked of the A04 fix.
+The full review, with the
 code traces and recomputations behind each line, is in the repository's `audits/` folder; the decisions are D-78 to D-83
-in `docs/DECISIONS.md`. The sources are the ones the audit cited for each finding, and for A04 also the three behind
+in `docs/DECISIONS.md`, with D-84 for release 1.7.6. The sources are the ones the audit cited for each finding, and for A04 also the three behind
 its fix.
 
 > **Questions about a finding or a decision?** Contact Seth Meyer through
@@ -147,3 +162,9 @@ its fix.
     rhead = "| | Note | Fix | Chapter | Sources |\n|---|---|---|---|---|\n"
     M.md(rhead + "\n".join(f"| {i} | {n} | {fx} | {where} | {'; '.join(src)} |"
                             for i, n, fx, where, src in RESIDUAL))
+    M.md("**Qualifications of the A04 fix (release 1.7.6, D-84).** The auditor's follow-up review accepted the "
+         "convergence fix for the configurations tested and asked that its description claim no more than that. "
+         "All are about wording; no number changed.")
+    fhead = "| | Qualification | Fix | Chapter | Sources |\n|---|---|---|---|---|\n"
+    M.md(fhead + "\n".join(f"| {t} | {q} | {fx} | {where} | {'; '.join(src)} |"
+                            for t, q, fx, where, src in FOLLOWUP))

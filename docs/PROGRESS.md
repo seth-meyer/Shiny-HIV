@@ -221,6 +221,15 @@
 - [x] README reproduction claims match A22 (R06); website line likewise
 - [x] Test: pooled indexes are the mean of the completed-panel indexes
 
+## v1.7.6 (2026-12-17): the A04 fix described as tested, not proved (D-84)
+
+- [x] Methods M2 and `imputation.py`: finite supremum, not "without bound"; strict concavity needs full column rank;
+      convergence tested, not proved; coarse-grid cap stated; positives rule is a rule of thumb
+- [x] Manual chapter 10 ("always converges" replaced) and page 17 (qualifications table; R04 chapters 3, 6, 13)
+- [x] Stale docstring: the omitted Barnard–Rubin factor cuts df by 15–40%, as in M2 (D-80)
+- [x] Test: convergence wording claims no more than was tested
+- [ ] Commit, merge and deploy (app, manual, website): on Seth's instruction
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -556,12 +565,19 @@
   kept; the counts are in D-82 and the A04 mechanism note.
 - 2026-12-17 (later): the auditor's residual notes R01–R06 on the summary all held; fixed as wording in 1.7.5
   (D-83, Seth: "Fix and release"). No number or hash changes.
+- 2026-12-17 (later still): technical report on the audit's governance drafted for Zenodo
+  (audits/technical-report/; software concept DOI 10.5281/zenodo.25362709, 1.7.5 archived as 10.5281/zenodo.25362710).
+  Preparing it found the follow-up audit's section 4.4 qualifications still unapplied; fixed as 1.7.6 (D-84, Seth:
+  "Fix the five items as release 1.7.6"). Not yet committed or deployed.
 - Deferred (Seth, 2026-12-17: not needed now; each is a separate piece of work, none depends on another): the
   audit's suggested enhancements: the simulated funnel (A07), a calibrated rejection-count test (A06), a
   county-membership field (A13; would change records, so a hash decision), a smearing correction (A16; would change
   forecasts, so a hash decision), and the R imputation path (A22; needs R for the parity tests).
 
-**Next action:** Seth's read of the Data Reconstruction Kit and of the manual (pending since 2026-12-12).
+**Next action:** Seth's go-ahead to commit, merge and deploy 1.7.6 (branch claude/audit-section44), then fill the
+report's release fields (commit, PR, version DOI, live check, test count), run
+`audits/technical-report/build_deposit.sh` and upload to Zenodo. Still waiting: Seth's read of the Data
+Reconstruction Kit and of the manual (since 2026-12-12).
 
 ## Open questions for Seth
 
