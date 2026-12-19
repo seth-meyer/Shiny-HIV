@@ -190,7 +190,7 @@ def refresh() -> dict:
     frun = pipeline.run_forecast(STATE, spec, FORECAST_MODELS, "state")
     act = frun["actual"]
     year_t = int(act.loc[act["rate"].notna(), "year"].max()) - 1            # the app's default slider value
-    basket = sorted(forecast_tab.default_basket(STATE))                       # the app's default selection: EHE counties
+    basket = sorted(forecast_tab.default_basket(STATE))                       # the app's default selection: the most populous
     log(f"forecast run done (data through {year_t})")
     ablation = fc.compare_specs(tuple(frun["pool"]), spec, "Ridge")
     ctx = pipeline.ml_context(frun, year_t, FORECAST_COUNTY, basket, ablation, "Ridge")
@@ -402,20 +402,10 @@ def facts(c: dict) -> dict:
     # ---- Population Dashboard ----------------------------------------------------------------------------------------
     p = data.population()
     ps_ = p[(p["state"] == STATE) & (p["source"] == "acs5") & (p["year"] == 2024)]
-    e = data.ehe_counties()
-    e = e[e["state_abbr"] == STATE]
-    tier = data.ehe_tiers()
-    cb = data.ehe_cbos()
-    cb = cb[cb["state_abbr"] == STATE]
-    F["pop"] = {"total": ps_["population"].sum(), "n_ehe": int(e["ehe"].sum()),
-                "ehe_names": ", ".join(sorted(e.loc[e["ehe"] == 1, "county_name"].str.replace(" County", ""))),
-                "share_ehe": ps_.loc[ps_["fips"].isin(e.loc[e["ehe"] == 1, "GEOID"]), "population"].sum()
-                / ps_["population"].sum(),
-                "n_cbo": len(cb), "n_cbo_counties": int((e["cbo_count"] > 0).sum()),
-                "cbo_counties": ", ".join(f"{n.replace(' County', '')} ({k})" for n, k in
-                                          e.loc[e["cbo_count"] > 0, ["county_name", "cbo_count"]].itertuples(index=False)),
-                "status": tier.loc[tier["state"] == STATE, "ehe_status"].iat[0], "rural": int(e["rural"].sum()),
-                "largest_non_ehe": tier.loc[tier["state"] == STATE, "largest_non_ehe_county"].iat[0]}
+    top = ps_.sort_values("population", ascending=False).head(10)
+    F["pop"] = {"total": ps_["population"].sum(), "n_top": len(top),
+                "top_names": ", ".join(sorted(names[f].replace(" County", "") for f in top["fips"])),
+                "share_top": top["population"].sum() / ps_["population"].sum()}
     t_ = p[p["state"] == STATE].groupby(["source", "year"])["population"].sum().unstack(0)
     both = t_[["acs5", "atlas_total"]].dropna()
     s13 = (t_["atlas_13plus"] / t_["atlas_total"]).dropna()
@@ -562,7 +552,7 @@ from stif import data, figures, sti_forecast as sf, sti_index as si, suppression
 from stif import forecast as fc, index_lasso as il, pooled_ols as po
 from stif.config import (LABEL, MODEL_COLORS, POP_SOURCES, REGION_COLORS, REGION_RAMPS, STATUS_COLOR, STATUS_LABEL,
                          SUPPRESSION_MODES, UNASSIGNED_COLOR)
-from stif.tabs.population_tab import COMBOS, LISA_COLORS, LISA_LABEL, OTHER_COLOR, OTHER_LABEL
+from stif.tabs.population_tab import LISA_COLORS, LISA_LABEL
 # The manual's maps (scripts/manual_pages/maps.py): the app's maps with two zoom levels, base view and 2x (D-70)
 from manual_pages.maps import NAMES, category_map, index_map, lock_zoom, region_map, status_map_years, value_map
 

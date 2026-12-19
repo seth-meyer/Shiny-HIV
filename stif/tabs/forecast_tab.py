@@ -22,6 +22,7 @@ from ..config import (FORECAST_TARGETS, LABEL, MODELS, POOLS, STATE_NAMES, STATU
 from ..plotly_output import CHART_CONFIG, MAP_CONFIG, output_plotly, render_plotly
 from ..ui_helpers import alert, caption, html_table, md_caption, metric, YEAR_PLAY
 
+DEFAULT_COUNTIES = 10                    # selected when a state opens, and by the "largest" button: the most populous
 TARGETS = {t: LABEL[t] for t in FORECAST_TARGETS}
 SPATIAL = {"own": "Neighbours' own rate (W·y, t-1)", "cov": "Neighbours' covariates (W·x, t-1)"}
 COLOR_BY = {"rate": "Rate per 100,000", "status": "Observation status", "lisa": "Local Moran cluster (after a run)"}
@@ -60,9 +61,7 @@ def panel_ui():
                 "charts, the basket total and the report show; the training pool is set at left. Grey: no "
                 "published value that year."),
         ui.div(
-            ui.input_action_button("pick_ehe", "EHE counties", class_="btn-sm btn-outline-secondary me-1"),
-            ui.input_action_button("pick_cbo", "PS21-2102 CBO counties", class_="btn-sm btn-outline-secondary me-1"),
-            ui.input_action_button("pick_top", "10 largest", class_="btn-sm btn-outline-secondary me-1"),
+            ui.input_action_button("pick_top", f"{DEFAULT_COUNTIES} largest", class_="btn-sm btn-outline-secondary me-1"),
             ui.input_action_button("pick_all", "All counties", class_="btn-sm btn-outline-secondary me-1"),
             ui.input_action_button("pick_clear", "Clear", class_="btn-sm btn-outline-secondary"),
             class_="mb-1"),
@@ -106,8 +105,7 @@ def panel_ui():
                          md_caption("Standalone scripts that rebuild this report's tables, figures and results from "
                                     "the parquet files, outside the app, natively in Python and in R. Each script "
                                     "carries the report's configuration hash. Send them with parquet_data.zip, the "
-                                    "data bundle the scripts read; it also holds the PS21-2102 extracts "
-                                    "(public data; no script reads them)."),
+                                    "data bundle the scripts read."),
                          ui.input_checkbox_group("code_langs", None, {"python": "Python", "r": "R"},
                                                  selected=["python", "r"], inline=True),
                          ui.div(ui.download_button("code", "Download reproduction code (.zip)"),
@@ -198,19 +196,9 @@ def panel_server(input, output, session, ctx):
         set_basket(b)
 
     @reactive.effect
-    @reactive.event(input.pick_ehe)
-    def _ehe():
-        set_basket(data.ehe_fips(state()) or list(basket()))
-
-    @reactive.effect
-    @reactive.event(input.pick_cbo)
-    def _cbo():
-        set_basket(data.cbo_fips(state()) or list(basket()))
-
-    @reactive.effect
     @reactive.event(input.pick_top)
     def _top():
-        set_basket(largest(state(), 10))
+        set_basket(largest(state(), DEFAULT_COUNTIES))
 
     @reactive.effect
     @reactive.event(input.pick_all)
@@ -685,10 +673,9 @@ def panel_server(input, output, session, ctx):
 
 
 def default_basket(state: str) -> frozenset:
-    e = data.ehe_fips(state)
-    if e:
-        return frozenset(e)
-    return frozenset(largest(state, 1))
+    """The counties selected when a state opens: its DEFAULT_COUNTIES most populous (all of them in a smaller state).
+    # R: pop |> dplyr::slice_max(population, n = 10) |> dplyr::pull(fips)"""
+    return frozenset(largest(state, DEFAULT_COUNTIES))
 
 
 def largest(state: str, n: int) -> list[str]:

@@ -285,7 +285,7 @@ def test_report_section_is_opt_in_and_the_code_carries_the_pdf_hash(nh_run):
 def data_dir(tmp_path_factory):
     from stif import codegen
     d = tmp_path_factory.mktemp("bundle_pooled")
-    zipfile.ZipFile(_io.BytesIO(codegen.data_zip(include_restricted=False))).extractall(d)
+    zipfile.ZipFile(_io.BytesIO(codegen.data_zip())).extractall(d)
     return d / "parquet_data"
 
 

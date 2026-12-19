@@ -52,10 +52,6 @@ GLOSSARY = [
     ("Training pool", "The counties a forecasting model learns from (D-10)."),
     ("Moran's I", "A measure of whether nearby counties have similar values (above 0: clustered)."),
     ("LISA (local Moran)", "Moran's I for each county: HH, LL, HL, LH clusters."),
-    ("EHE", "Ending the HIV Epidemic in the U.S.; Phase I named 48 counties, Washington DC and San Juan, plus 7 "
-     "states with a rural burden."),
-    ("PS21-2102", "The CDC funding announcement for EHE community-based organizations; its awardees are the CBOs."),
-    ("CBO", "Community-based organization."),
     ("Configuration hash", "12 characters that identify a run's settings and data (D-59)."),
     ("Report Assets", "A report as Quarto source, figures and numeric tables (D-32)."),
     ("parquet_data.zip", "Every data file the app reads, for the reproduction scripts (D-29)."),

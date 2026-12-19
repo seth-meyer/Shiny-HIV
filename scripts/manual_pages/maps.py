@@ -117,7 +117,7 @@ def index_map(res, measure="hiv_prevalence", year=2023, base="w"):
 
 
 def category_map(cats, colors, labels=None, highlight: list[str] | None = None):
-    """A categorical county map (LISA clusters, EHE typology) in the app's style (figures.county_map).
+    """A categorical county map (LISA clusters) in the app's style (figures.county_map).
     # R: leaflet::addPolygons(fillColor = palette[category])"""
     fips = data.map_fips("CA", "hiv_prevalence", 2023)
     cats = cats.reindex(fips)

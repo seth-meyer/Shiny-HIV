@@ -43,8 +43,10 @@ from . import data, methods, region_suggest, watchdog
 from . import pdf_figures as pf
 from .tables import NumTable
 from .tables import clean as tables_clean
-from .config import (APP_VERSION, HASH_VERSION, LABEL, REPORT_ARCHIVE, REPORT_LOG, REPORTS_DIR, SHORT, STATE_NAMES, STIS,
-                     SUPPRESSION_MODES)
+from .archive.ehe_features import CENSUS_LABEL as RETIRED_LABEL
+from .archive.ehe_features import FINGERPRINTS as RETIRED_FILES
+from .config import (APP_VERSION, HASH_VERSION, LABEL, POP_SOURCES, REPORT_ARCHIVE, REPORT_LOG, REPORTS_DIR, SHORT,
+                     STATE_NAMES, STIS, SUPPRESSION_MODES)
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Fonts and styles (DejaVu ships with matplotlib, so the glyphs ≥ × ² − render on every machine)
@@ -288,13 +290,19 @@ def record_hash(rec: dict) -> str:
     """The 12-character configuration hash of a record: SHA-256 of its JSON (sorted keys) without the NOT_HASHED keys,
     with app_version replaced by the record's hash_version (D-56). A record from before D-56 has no hash_version and
     is hashed with its own app_version, so every archived record still verifies: record_hash(rec) == rec["config_hash"].
+    Two data files and one label left the app in 2.0.0 (D-87). They are put back here, so that a configuration keeps
+    the hash it had before; a record that still has them is hashed as it stands.
     # R: core <- rec[setdiff(names(rec), NOT_HASHED)]; core$app_version <- rec$hash_version %||% rec$app_version
     #    substr(digest::digest(json_py, algo = "sha256", serialize = FALSE), 1, 12)
     #    (json_py: the bytes of Python's json.dumps(core, sort_keys=True), which jsonlite does not reproduce exactly)
     """
     core = {k: v for k, v in rec.items() if k not in NOT_HASHED}
     core["app_version"] = rec.get("hash_version", rec["app_version"])
-    return hashlib.sha256(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:12]
+    files = core.get("data_versions")
+    if rec.get("hash_version") == "1.6.0" and files and any(str(v).startswith("sha256:") for v in files.values()):
+        core["data_versions"] = {**RETIRED_FILES, **files}
+    text = json.dumps(core, sort_keys=True, default=str).replace(POP_SOURCES["census2020"], RETIRED_LABEL)
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
 def finalize_record(rec: dict) -> dict:
@@ -777,21 +785,6 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
                         f"{int(worst.n_counties)} counties are observed in {int(worst.year)}")
             tb.append(txt + ".")
         b.bullets(tb)
-        ehe = data.ehe_counties()
-        ehe = ehe[(ehe["state_abbr"] == cfg.state) & (ehe["ehe"] == 1)]
-        if len(ehe):
-            where = {f: r for f, r in cfg.assignment}
-            lst = "; ".join(f"{n} ({where.get(f, 'not assigned')})" for f, n in zip(ehe["GEOID"], ehe["county_name"]))
-            b.p(f"{sname} has {len(ehe)} county EHE jurisdiction{'s' if len(ehe) > 1 else ''} (Phase 1): {lst}. "
-                "Regions holding EHE counties carry a large share of the state's HIV burden, so they can dominate a "
-                "population-weighted regional index while counting as one county each in the unweighted index.")
-        cbo = data.ehe_cbos()
-        cbo = cbo[cbo["state_abbr"] == cfg.state]
-        if len(cbo):
-            where = {f: r for f, r in cfg.assignment}
-            b.p(f"PS21-2102 funded {len(cbo)} community-based organization{'s' if len(cbo) > 1 else ''} in {sname}: "
-                + "; ".join(f"{n} ({c}, {where.get(g, 'not assigned')})" for n, c, g in
-                            zip(cbo["cbo_name"], cbo["county"], cbo["GEOID"])) + ".")
 
     # ---- Regressions ------------------------------------------------------------------------------------------------
     if "regressions" in sections:

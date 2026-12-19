@@ -1,7 +1,7 @@
 """
 scripts/manual_pages/p09_population.py -- page 9 of the manual: the Population Dashboard (D-05, D-27, D-28, D-47, D-62).
 
-Six app panels (Population map, Population over time, Moran's I, EHE county typology, PS21-2102 CBOs, County table), plus
+Four app panels (Population map, Population over time, Moran's I, County table), plus
 teaching panes that go beyond the app: why population matters when reading a rate, a source-comparison figure (dropdown:
 county; slider: year), Moran's I in plain words (a Moran scatterplot with a dropdown, a slider over years for the state
 and each region) and a practice cell that recomputes the local Moran (LISA) cluster map for any measure and year within
@@ -36,10 +36,6 @@ GLOSSARY = [
     ("Multiple testing", "Running many tests: with many counties, about 5% reach p < 0.05 by chance alone."),
     ("Within-region Moran's I", "Moran's I computed with neighbours restricted to the same STI Index region; it asks "
      "whether counties still cluster after the regions have been accounted for."),
-    ("EHE Phase I", "The 48 counties (plus Washington DC and San Juan) where more than half of new HIV diagnoses "
-     "occurred, named first by Ending the HIV Epidemic."),
-    ("Rural burden", "A state-level EHE designation (7 states with many rural diagnoses); the app marks every "
-     "county of such a state."),
 ]
 
 
@@ -96,13 +92,12 @@ def build(M, F, c):
     M.page(9, "Population Dashboard",
            f"""
 The Population Dashboard answers one question that sits under every other page: **how many people is each number
-divided by, and where did that number of people come from?** It also shows the Ending the HIV Epidemic (EHE) layers and
-asks whether counties that sit next to each other have similar rates (Moran's I). Nothing here is a model result, apart
+divided by, and where did that number of people come from?** It also asks
+whether counties that sit next to each other have similar rates (Moran's I). Nothing here is a model result, apart
 from the Moran's I panel, which can use the regions of an STI Index run.
 
-**California in one paragraph.** {pp['total']:,.0f} people (ACS 5-year, 2024). EHE tier *{pp['status']}*, with
-{pp['n_ehe']} EHE Phase I counties ({pp['ehe_names']}) holding {pp['share_ehe']:.1%} of the population;
-{pp['n_cbo']} PS21-2102 community-based organizations (CBOs) in {pp['n_cbo_counties']} counties. These are data facts
+**California in one paragraph.** {pp['total']:,.0f} people (ACS 5-year, 2024) in {F['n_counties']}
+counties. The {pp['n_top']} most populous ({pp['top_names']}) hold {pp['share_top']:.1%} of them. These are data facts
 (data: {F['release']}).
 """, source="Data facts, not a run: no configuration hash.")
 
@@ -179,13 +174,11 @@ lock_zoom(figures.county_map("CA", fips, z=ps, colorbar="Population",
                              hover=pd.Series({f: f"<b>{NAMES.get(f, f)}</b><br>{ps.get(f, np.nan):,.0f}"
                                               for f in fips})))''',
         "Darker means more people. The colour scale tops out at the 95th percentile, so Los Angeles does not wash out "
-        "the rest. Hover for the exact number. Above the map, the metric cards give the state's population, how many EHE "
-        "Phase 1 counties it has, the share of residents living in them, and the number of PS21-2102 CBOs. Under the map "
-        "the app names the source and counts how each county's value was made (implied, interpolated, carried, "
+        "the rest. Hover for the exact number. Above the map, the metric cards give the state's population and its number of "
+        "counties. Under the map the app names the source and counts how each county's value was made (implied, interpolated, carried, "
         "state_share, published).",
-        f"Metric cards for California: population {pp['total']:,.0f}; EHE Phase 1 counties {pp['n_ehe']}; share living "
-        f"in EHE counties {pp['share_ehe']:.1%}; PS21-2102 CBOs {pp['n_cbo']}. The population is concentrated: the "
-        f"{pp['n_ehe']} EHE counties hold {pp['share_ehe']:.0%} of the state, so a statewide rate is dominated by a handful "
+        f"Metric cards for California: population {pp['total']:,.0f}; counties {F['n_counties']}. The "
+        f"population is concentrated: the {pp['n_top']} most populous counties hold {pp['share_top']:.0%} of the state, so a statewide rate is dominated by a handful "
         "of places.",
         ["**Population source** → *ACS 5-year estimates (B01003)* → AtlasPlus-implied total or 13+, 2020 Census "
          "(D-05).", "**Year** → 2024 (the slider's play button animates it); **Map** → *Counties of the state* or "
@@ -217,8 +210,8 @@ lock_zoom(figures.county_map("CA", fips, z=ps, colorbar="Population",
         cannot=["Say which source is correct: they measure slightly different things.",
                 "Read a rate off this map: it shows people, not cases.",
                 "Treat a *carried*, *interpolated* or *state_share* value as a count: it is a fill."],
-        report=f"California's population was {pp['total']:,.0f} (ACS 5-year estimate, 2024); the {pp['n_ehe']} EHE Phase I "
-               f"counties held {pp['share_ehe']:.0%} of residents.",
+        report=f"California's population was {pp['total']:,.0f} (ACS 5-year estimate, 2024); the {pp['n_top']} most "
+               f"populous counties held {pp['share_top']:.0%} of residents.",
         check=[("Two counties each reported 10 cases. Why might their rates differ a lot?", "Their rates divide by "
                 "different populations; the smaller county's rate is larger. That is why the app shows rates, not counts."),
                ("In the California preset the regions are unweighted. What does the population source change?",
@@ -426,108 +419,19 @@ p9_fig = None if p9_lisa.empty else category_map(p9_cat, LISA_COLORS, LISA_LABEL
 p9_fig''')
 
     # ================================================================================================================
-    M.sub("The EHE layers: what they are and what they are not", f"""
-**Ending the HIV Epidemic in the U.S. (EHE)** is a federal initiative. **Phase I** named 48 counties, plus Washington DC and San
-Juan, where more than half of new HIV diagnoses occurred, and 7 states with a substantial *rural burden* of diagnoses.
-**PS21-2102** is the CDC funding announcement for community-based organizations (CBOs) working on EHE; its awardees are listed in the
-*PS21-2102 CBOs* panel. The dashboard turns these into three layers on a county map:
-
-- **EHE jurisdiction** marks the Phase I counties (California: {pp['n_ehe']}, holding {pp['share_ehe']:.0%} of the population);
-- **EHE rural burden** marks every county of a rural-burden state (a *state*-level designation: California has {pp['rural']} such counties);
-- **PS21-2102 CBOs** marks the counties where an awardee is located ({pp['n_cbo_counties']} in California).
-
-**What the layers are for:** locating the counties the programme names, and seeing how they overlap. **What they cannot do:** the app does
-not know how much money reached a county, when, or what any funding changed. A county being an EHE county or hosting a CBO is a *label*,
-and the label was assigned *because* of high past burden, so comparing EHE with non-EHE counties after the fact mixes the programme with the
-reason the county was chosen. The app describes association and change; it never estimates what EHE funding did.
-""")
-    M.panel(
-        "EHE county typology",
-        "a map of California's counties by EHE designation, rural burden and PS21-2102 CBO presence, as additive "
-        "colour layers.",
-        '''# Toggles at the tab's defaults: EHE jurisdiction on, PS21-2102 CBOs on, the other two off
-# R: dplyr::case_when() on ehe / rural / cbo_count to form the layer, then ggplot2::geom_sf(aes(fill = layer))
-e = data.ehe_counties()
-e = e[e["state_abbr"] == "CA"].copy()
-E, R, C, HP = 1, 0, 1, False
-has_cbo = e["cbo_count"] > 0
-member = (e["high_pop"].astype(bool) & HP) | ((e["ehe"] == 1) & bool(E)) | (has_cbo & bool(C))
-e["category"] = [COMBOS[b][0] if ok else OTHER_LABEL
-                 for b, ok in zip(zip(e["ehe"] * E, e["rural"] * R, has_cbo.astype(int) * C), member)]
-category_map(e.set_index("GEOID")["category"], {lab: col for lab, col in COMBOS.values()} | {OTHER_LABEL: OTHER_COLOR})''',
-        "Each switch adds a layer: high population, EHE jurisdiction and CBO presence make a county a member; rural "
-        "burden only recolours (a state-level designation), so *+ EHE + Rural* is empty by construction. A county in "
-        "no switched-on layer is *Other county* (pale grey). Hover for the county and its layer.",
-        f"California's {pp['n_ehe']} EHE counties appear in light blue, and dark blue where they also host a CBO "
-        f"({pp['cbo_counties']}). California is not a rural-burden state ({pp['rural']} rural counties). The "
-        f"largest non-EHE county is {pp['largest_non_ehe']}; the state's EHE tier is *{pp['status']}*.",
-        ["**High-population counties** → off; **EHE jurisdiction** → on; **EHE rural burden** → off; **PS21-2102 "
-         "CBOs** → on."],
-        [("POP-EHE-01", "ehe_counties.ehe == 1", "{county} is an EHE Phase I county.", "data/ehe; D-62"),
-         ("POP-EHE-02", "ehe_counties.cbo_count > 0", "{county} hosts {cbo_count} PS21-2102 CBOs; this marks where "
-          "awardees are, not how much funding reached the county or what it changed.", "data/ehe; D-62"),
-         ("POP-EHE-03", "ehe_counties.rural == 1", "{county} is in a rural-burden state; this is a state-level "
-          "designation, not a finding about the county.", "data/ehe; D-62")],
-        [("Q-POP-02", "Did EHE funding lower HIV in these counties?", "The app cannot say. {county} is an EHE Phase I "
-          "county. The index describes change relative to {base_year}. It does not measure the effect of funding or "
-          "policy.", "POP-EHE-01, IDX-TRD-01"),
-         ("Q-POP-09", "Are EHE counties doing better or worse than the others?", "The app can show their rates and "
-          "indexes side by side, but EHE counties were chosen for a high past burden, so a difference is not the effect of "
-          "EHE. It cannot be read as one.", "POP-EHE-01")],
-        "Additive colour layers; source: the PS21-2102 workbook extracts in `data/ehe/` (public, D-62).",
-        steps=["Open **EHE county typology**.", "Switch **High-population counties**, **EHE jurisdiction**, **EHE rural "
-               "burden** and **PS21-2102 CBOs** on or off.", "Read the legend and the note under the map."],
-        can=["Locate EHE Phase I counties and CBO-hosting counties and see how they overlap.",
-             "See which large counties are not EHE (e.g. the largest non-EHE county)."],
-        cannot=["Say how much funding a county received or what it changed.",
-                "Treat EHE membership as a comparison group: it was chosen for past burden.",
-                "Read the rural layer as a county fact: it is the state's designation."],
-        report=f"California has {pp['n_ehe']} EHE Phase I counties ({pp['ehe_names']}), which held {pp['share_ehe']:.0%} of the state's "
-               f"population; PS21-2102 CBOs are located in {pp['n_cbo_counties']} counties.",
-        check=[("A county has a CBO. Does it follow that it received funding that lowered HIV?", "No: the layer marks where "
-                "an awardee is located, not the money or any change."),
-               ("Why is *+ EHE + Rural* empty for California?", f"Rural burden is a state designation and California has "
-                f"{pp['rural']} rural-burden counties; the combination cannot occur here.")])
-
-    # ----------------------------------------------------------------------------------------------------------------
-    M.panel(
-        "PS21-2102 CBOs",
-        "the PS21-2102 community-based organizations in the state (or all states).",
-        '''# R: dplyr::filter(cbos, state_abbr == "CA") |> dplyr::arrange(state, cbo_name)
-cb = data.ehe_cbos()
-cb = cb[cb["state_abbr"] == "CA"].sort_values(["state", "cbo_name"])
-cb[["cbo_name", "county", "state", "jurisdiction", "population_2020"]].rename(columns={
-    "cbo_name": "CBO", "county": "County", "state": "State", "jurisdiction": "EHE jurisdiction type",
-    "population_2020": "County population (2020)"})''',
-        "One row per awardee, with its county and the county's 2020 population.",
-        f"{pp['n_cbo']} CBOs in {pp['n_cbo_counties']} counties: {pp['cbo_counties']}. It is a directory, not a result.",
-        ["**All states** → off."],
-        [("POP-CBO-01", "ehe_cbos rows for a county", "{n} PS21-2102 awardees are listed in {county}.", "data/ehe; D-62")],
-        [("Q-POP-10", "Does this list show where EHE money was spent?", "No. It lists awardees by the county of their "
-          "listing in the workbook; it has no amounts, dates or service areas.", "POP-CBO-01, POP-EHE-02")],
-        "Source: PS21-2102 workbook (`data/ehe/ehe_cbos.parquet`).",
-        steps=["Open **PS21-2102 CBOs**.", "Turn **All states** on to see every state's CBOs."],
-        can=["Look up which organizations are listed and in which county.", "See the 2020 population of the county each sits in."],
-        cannot=["Learn the funding amount, activities or the area an organization serves.",
-                "Assume an organization serves only its listed county."],
-        report=f"The PS21-2102 workbook lists {pp['n_cbo']} California CBOs in {pp['n_cbo_counties']} counties.",
-        check=[("How many California counties host a listed CBO?", f"{pp['n_cbo_counties']}: {pp['cbo_counties']}.")])
-
-    # ----------------------------------------------------------------------------------------------------------------
     M.panel(
         "County table",
-        "one row per county with the latest population from each source and the EHE flags; **Download CSV**.",
-        '''# R: tidyr::pivot_wider(latest, names_from = source, values_from = population) |> dplyr::left_join(ehe)
+        "one row per county with the latest population from each source; **Download CSV**.",
+        '''# R: tidyr::pivot_wider(latest, names_from = source, values_from = population)
 p = data.population()
 p = p[p["state"] == "CA"]
 latest = p.sort_values("year").groupby(["fips", "source"]).tail(1)
 w = latest.pivot_table(index="fips", columns="source", values="population")
 w.columns = [f"{c} ({int(latest[latest['source'] == c]['year'].max())})" for c in w.columns]
-e = data.ehe_counties().set_index("GEOID")[["ehe", "rural", "cbo_count", "high_pop"]]
-out = w.join(e, how="left").reset_index().rename(columns={"index": "fips"})
+out = w.reset_index().rename(columns={"index": "fips"})
 out.insert(1, "county", out["fips"].map(NAMES))
 out.head(10)''',
-        "Columns are sources with their latest year; ehe, rural, high_pop are 0/1 flags; cbo_count counts CBOs.",
+        "Columns are sources with their latest year.",
         f"The first ten of California's {F['n_counties']} counties are shown; the app shows all and downloads them as CSV. Read across a row to "
         "see how far the sources differ for that county.",
         ["**Download CSV** → the whole table."],
@@ -536,7 +440,7 @@ out.head(10)''',
         [],
         "`docs/DATA_DICTIONARY.md`.",
         steps=["Open **County table**.", "Click **Download CSV** to keep the table."],
-        can=["Look up a county's population under each source and its EHE flags in one place."],
+        can=["Look up a county's population under each source in one place."],
         cannot=["Compare years: each column is that source's latest year, and they differ."],
         report="County populations were taken from the AtlasPlus-implied total (the rates' own denominator) and checked "
                "against the ACS 5-year estimate.",

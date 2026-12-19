@@ -42,7 +42,7 @@ Alaska has no `atlas_13plus` rows at all: every county HIV value is suppressed, 
 ## `population/state_population.parquet` — one row per state × source × year
 
 `population` and `counties` are sums/counts of the county table; `ehe_status`, `n_ehe_counties`,
-`largest_non_ehe_county`, `largest_non_ehe_pop` come from the PS21-2102 workbook's `_Tiers` sheet.
+`largest_non_ehe_county`, `largest_non_ehe_pop` come from the PS21-2102 workbook's `_Tiers` sheet (not used by the app since 2.0.0, D-87).
 
 ## `geo/`
 
@@ -53,7 +53,7 @@ Alaska has no `atlas_13plus` rows at all: every county HIV value is suppressed, 
 | `county_info.parquet` | `fips, state, county, vintage, lon, lat` (polygon centroid), `area_km2` |
 | `adjacency.parquet` | `fips, nbr, length_m` (shared boundary length), `source` (`census_2025` or `polygon_2021` for legacy CT); both directions |
 
-## `ehe/` (restricted-derived: local use only)
+## `ehe/` (in data release v1.0.0; not read by the app since 2.0.0, D-87)
 
 | File | Columns |
 |---|---|

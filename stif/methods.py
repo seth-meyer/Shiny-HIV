@@ -206,7 +206,7 @@ def sections() -> dict[str, dict]:
     S["index"] = {"title": "M5. The STI and HIV indexes", "blocks": [
         ("p", "Regions $R_1..R_4$ are drawn by hand or suggested by the app (M12), from any subset of the state's counties; "
               "unassigned counties are left out. $O_{jtR}$ is the set of counties in *R* with an observed rate for measure *j* in year *t*; *b* "
-              "is the base year (default 2019, the EHE announcement year and pre-COVID)."),
+              "is the base year (default 2019, the last year before COVID-19)."),
         ("eq", r"$\bar{y}_{jR,b}=\frac{1}{|O_{jbR}|}\sum_{i\in O_{jbR}}y_{ijb},\qquad "
                r"w_{ijtR}=\frac{y_{ijt}}{\bar{y}_{jR,b}},\qquad \bar{w}_{jtR}=\frac{1}{|O_{jtR}|}\sum_{i\in O_{jtR}}w_{ijtR}$"),
         ("p", "If $\\bar{y}_{jR,b}=0$ (every county with a published base-year rate had 0) the index is undefined and "

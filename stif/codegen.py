@@ -25,12 +25,10 @@ DATA = data.ATLAS_PANEL.parents[1]                       # the app's data/ folde
 LANGS = {"python": ".py", "r": ".R"}
 
 # Files in parquet_data.zip, relative to data/. The scripts read the first five; the rest are what the app also
-# runs off (population tables, state outlines, the PS21-2102 extracts).
+# runs off (population tables, state outlines).
 DATA_FILES = ["atlas/atlas_county_panel.parquet", "population/county_population.parquet",
               "geo/county_info.parquet", "geo/adjacency.parquet", "geo/counties.geojson",
-              "population/state_population.parquet", "geo/states.geojson", "reference/default_regions.json",
-              "ehe/ehe_counties.parquet", "ehe/ehe_cbos.parquet", "ehe/ehe_state_tiers.parquet"]
-RESTRICTED = {"ehe/ehe_counties.parquet", "ehe/ehe_cbos.parquet", "ehe/ehe_state_tiers.parquet"}
+              "population/state_population.parquet", "geo/states.geojson", "reference/default_regions.json"]
 USES = {"sti_index": ["atlas/atlas_county_panel.parquet", "population/county_population.parquet",
                       "geo/counties.geojson"],
         "ml_forecast": ["atlas/atlas_county_panel.parquet", "population/county_population.parquet",
@@ -341,19 +339,11 @@ that this folder is `parquet_data/` beside it.
 Sources: CDC NCHHSTP AtlasPlus county data (HIV 2008-2024, chlamydia, gonorrhea and primary & secondary syphilis
 2000-2023); population denominators implied by AtlasPlus rates, the 2020 Census and ACS 5-year estimates (B01003,
 2010-2024); Census cartographic boundary files and the Census county adjacency file (2025).
-{restricted}
 """
 
-RESTRICTED_NOTE = """
-**PS21-2102 extracts:** the `ehe/` files are extracts of the PS21-2102 workbook used for the EHE and CBO features
-(public data assembled by Seth Meyer; published in the app's data release, D-62). The reproduction scripts do not
-read them.
-"""
-
-
-def data_zip(include_restricted: bool = True) -> bytes:
+def data_zip() -> bytes:
     """parquet_data.zip: every data file the app runs off (layout as in data/), a manifest with md5 sums, a README."""
-    files = [f for f in DATA_FILES if data.STORE.exists(DATA / f) and (include_restricted or f not in RESTRICTED)]
+    files = [f for f in DATA_FILES if data.STORE.exists(DATA / f)]
     buf = io.BytesIO()
     rows = []
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -365,6 +355,5 @@ def data_zip(include_restricted: bool = True) -> bytes:
                 z.write(p, f"parquet_data/{rel}")
             rows.append(f"| `{rel}` | {data.STORE.size(p):,} | `{md5(p)}` |")
         z.writestr("parquet_data/README.md", DATA_README.format(
-            built=datetime.now().strftime("%Y-%m-%d"), version=APP_VERSION, rows="\n".join(rows),
-            restricted=RESTRICTED_NOTE if any(f in RESTRICTED for f in files) else ""))
+            built=datetime.now().strftime("%Y-%m-%d"), version=APP_VERSION, rows="\n".join(rows)))
     return buf.getvalue()

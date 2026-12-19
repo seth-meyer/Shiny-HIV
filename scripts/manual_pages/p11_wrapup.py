@@ -191,9 +191,7 @@ def _page12(M, F, c, W):
                    "**Download reproduction code (.zip)**: standalone Python and R scripts that rebuild the report's "
                    "tables, figures and results outside the app (D-29). They import nothing from the app, check each "
                    "data file against the report's checksum and carry the report's hash.",
-                   "**Download parquet_data.zip**: every data file the app reads, which the reproduction scripts need. "
-                   "It includes the PS21-2102 extracts (public data, D-62); `scripts/make_data_zip.py "
-                   "--exclude-restricted` leaves them out.",
+                   "**Download parquet_data.zip**: every data file the app reads, which the reproduction scripts need.",
                    "**The command line**: `uv run python scripts/make_report.py index --state CA --code python r` "
                    "builds the same PDF as the app for the same settings, with the same hash (D-21)."]))
     M.callout("A reproducible write-up", f"Send a collaborator the PDF (or Report Assets), the reproduction code and "

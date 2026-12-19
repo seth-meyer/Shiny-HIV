@@ -257,6 +257,15 @@
 - [x] Merged (PR 19, 5914695; release PR 20, 8370fb7) and released 2026-12-19 on Seth's instruction; app footer, manual page 5 and
       website read back live at 1.9.0; on the live app, Maryland's suggestion, run, PDF and R script work
 
+## v2.0.0 (2026-12-19): EHE and PS21-2102 material removed (D-87)
+
+- [x] Panels, headline numbers, table columns, buttons, PDF paragraph and zip files removed; kept as text in
+      `stif/archive/ehe_features/`
+- [x] Forecasts opens on the 10 most populous counties
+- [x] Every earlier hash still matches; tests/test_retired_terms.py
+- [x] README, manual sources, Methods, DATA_DICTIONARY, DEPLOYMENT, D-87
+- [ ] Commit, merge, release (Seth); the website page at release
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -618,7 +627,9 @@
   instruction, then released as 1.9.0 the same day: app, manual and website are live. Archiving 1.9.0 on
   Zenodo, where the latest version is 1.7.6, is undecided (a GitHub release; its DOI is permanent).
 
-**Next action:** Seth decides whether to archive 1.9.0 on Zenodo (a GitHub release; its DOI is permanent).
+- 2026-12-19 (later still): 2.0.0 built on the branch `v2.0-remove-ehe` (D-87); not committed, merged or released. 1.9.0 stays live.
+
+**Next action:** Seth reviews 2.0.0 and approves its release.
 
 ## Open questions for Seth
 

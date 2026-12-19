@@ -1,7 +1,6 @@
 """Observation status as a unit-level datapoint, and the include/exclude suppression toggle.
 
-Follows TDA-EHE's DECISIONS G0-8 (read as the style guide, not imported): every county x year x measure carries exactly
-one `obs_status`
+Every county x year x measure carries exactly one `obs_status`
 
     positive       a published count > 0   (HIV: this means >= 5)
     zero           a published count of 0

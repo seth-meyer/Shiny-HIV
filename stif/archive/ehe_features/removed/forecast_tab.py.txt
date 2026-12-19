@@ -1,0 +1,19 @@
+# stif/tabs/forecast_tab.py at 1.9.0: buttons and default selection
+            ui.input_action_button("pick_ehe", "EHE counties", class_="btn-sm btn-outline-secondary me-1"),
+            ui.input_action_button("pick_cbo", "PS21-2102 CBO counties", class_="btn-sm btn-outline-secondary me-1"),
+    @reactive.effect
+    @reactive.event(input.pick_ehe)
+    def _ehe():
+        set_basket(data.ehe_fips(state()) or list(basket()))
+
+    @reactive.effect
+    @reactive.event(input.pick_cbo)
+    def _cbo():
+        set_basket(data.cbo_fips(state()) or list(basket()))
+
+def default_basket(state: str) -> frozenset:
+    e = data.ehe_fips(state)
+    if e:
+        return frozenset(e)
+    return frozenset(largest(state, 1))
+

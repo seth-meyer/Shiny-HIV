@@ -212,17 +212,16 @@ else:
     M.sub("Choosing regions: describing is not testing", CHOOSING)
     M.panel(
         "Regions",
-        "the state map with each county in its region's colour, and a table of counties, latest population and EHE "
-        "counties per region. Mono County is outlined.",
+        "the state map with each county in its region's colour, and a table of counties and latest "
+        "population per region. Mono County is outlined.",
         ["region_map(cfg, highlight=['06051'])",
          '''# The table under the map (index_tab.region_info)
 # R: dplyr::count(assignments, region)
 p = data.population()
 p = p[(p["state"] == "CA") & (p["source"] == "atlas_total")]
 p = p[p["year"] == p["year"].max()].set_index("fips")["population"]
-ehe = set(data.ehe_fips("CA"))
-pd.DataFrame([{"Region": cfg.region_label(r), "Counties": len(f), "Population (latest)": f"{p.reindex(f).sum():,.0f}",
-               "EHE counties": sum(x in ehe for x in f)} for r, f in cfg.regions.items()])'''],
+pd.DataFrame([{"Region": cfg.region_label(r), "Counties": len(f), "Population (latest)": f"{p.reindex(f).sum():,.0f}"}
+              for r, f in cfg.regions.items()])'''],
         "Each colour is a region; grey counties are not assigned and are left out of every regional number. Click a "
         "county in the app to move it to the region chosen above the map. The outline marks Mono County, the one "
         "county the preset places differently from the data release's default regions (R4, not R3).",

@@ -50,7 +50,7 @@ def data_dir(tmp_path_factory):
     """parquet_data.zip unpacked once (without the restricted files, which no script reads)."""
     from stif import codegen
     d = tmp_path_factory.mktemp("bundle")
-    zipfile.ZipFile(io.BytesIO(codegen.data_zip(include_restricted=False))).extractall(d)
+    zipfile.ZipFile(io.BytesIO(codegen.data_zip())).extractall(d)
     return d / "parquet_data"
 
 
@@ -204,21 +204,17 @@ def test_bundle_unzipped_beside_parquet_data_runs(nh_index, data_dir, tmp_path):
     assert (folder / "output_index_NH_python" / "results_cr2.csv").exists()
 
 
-def test_data_zip_manifest_and_restricted_files(tmp_path):
+def test_data_zip_manifest(tmp_path):
     from stif import codegen
-    for include in (True, False):
-        z = zipfile.ZipFile(io.BytesIO(codegen.data_zip(include_restricted=include)))
-        names = set(z.namelist())
-        readme = z.read("parquet_data/README.md").decode()
-        has_ehe = any(n.startswith("parquet_data/ehe/") for n in names)
-        assert has_ehe == include
-        assert ("**PS21-2102 extracts:**" in readme) == include     # the note on the ehe/ files (D-62; was D-19)
-        for rel in codegen.DATA_FILES:
-            if (codegen.DATA / rel).exists() and (include or rel not in codegen.RESTRICTED):
-                body = z.read(f"parquet_data/{rel}")
-                assert hashlib.md5(body).hexdigest() in readme, rel
-        for kind, files in codegen.USES.items():
-            assert set(files) <= {n.removeprefix("parquet_data/") for n in names}, kind
+    z = zipfile.ZipFile(io.BytesIO(codegen.data_zip()))
+    names = set(z.namelist())
+    readme = z.read("parquet_data/README.md").decode()
+    assert not any("ehe" in n for n in names) and "PS21" not in readme                       # D-87
+    for rel in codegen.DATA_FILES:
+        if (codegen.DATA / rel).exists():
+            assert hashlib.md5(z.read(f"parquet_data/{rel}")).hexdigest() in readme, rel
+    for kind, files in codegen.USES.items():
+        assert set(files) <= {n.removeprefix("parquet_data/") for n in names}, kind
 
 
 # ---- Python: exact ---------------------------------------------------------------------------------------------------
