@@ -16,7 +16,7 @@ import io
 from .config import CENSOR_HI, CENSOR_LO, CV_FOLDS, INTERVAL, LAGS, MIN_TRAIN_YEARS, SIZE_BINS, TIE_TOLERANCE
 
 KEYS = ("data", "suppression", "forecast", "spatial", "index", "regression", "predictive", "assumptions",
-        "index_ols")
+        "index_ols", "pooled_ols", "index_lasso")
 
 
 def sections() -> dict[str, dict]:
@@ -359,70 +359,13 @@ def sections() -> dict[str, dict]:
                 "Connecticut changed geography in 2022: legacy counties carry STIs through 2021, planning regions "
                 "carry 2022+ STIs and all published HIV rates."]),
     ]}
-    S["index_ols"] = {"title": "M9. Index OLS: regional time-series regressions", "blocks": [
-        ("p", "The Index OLS tab (and the report section of that name) regresses a region's HIV index on regional STI "
-              "indexes with one observation per year: the regional index $\\bar w_{jRt}$ of M5 (the region's "
-              "unweighted or population-weighted mean of its county indexes), over a chosen window of years "
-              "$t=a,\\ldots,b$ (default every HIV year, 2008-2024; 2024 STI values are forecasts). The models are computed on demand, after the index run. "
-              "Primary model, one per region R and HIV measure, with G, C and S the gonorrhea, chlamydia and P&S "
-              "syphilis indexes:"),
-        ("eq", r"$\bar{w}^{HIV}_{R,t}=\beta_{0,R}+\beta_{G}\,\bar{w}^{G}_{R,t}+\beta_{C}\,\bar{w}^{C}_{R,t}+"
-               r"\beta_{S}\,\bar{w}^{S}_{R,t}+\varepsilon_{R,t}$"),
-        ("p", "$\\beta_{0,R}$ is the region's fixed effect: each region has its own regression, so it is that "
-              "regression's intercept. An option, off by default, adds the region's HIV prevalence index a year "
-              "earlier to the HIV diagnoses model (D the diagnoses index, P the prevalence index), read from the full "
-              "series, so only a window starting in 2008 (the first HIV year) loses its first year; the prevalence "
-              "model is unchanged:"),
-        ("eq", r"$\bar{w}^{D}_{R,t}=\beta_{0,R}+\beta_{G}\,\bar{w}^{G}_{R,t}+\beta_{C}\,\bar{w}^{C}_{R,t}+"
-               r"\beta_{S}\,\bar{w}^{S}_{R,t}+\delta\,\bar{w}^{P}_{R,t-1}+\varepsilon_{R,t}$"),
-        ("p", "The lag runs one way only. In counts the stock of people living with diagnosed HIV obeys "
-              "$P_{t}=P_{t-1}+D_{t}-X_{t}$, with $X_{t}$ deaths and net out-migration, so "
-              "$P_{t}=P_{t_0}+\\sum_{s=t_0+1}^{t}(D_{s}-X_{s})$. Prevalence in *t* contains every diagnosis "
-              "through *t*, $D_{t-1}$ included, so its association with $D_{t-1}$ is built in by the accounting "
-              "rather than found in the data, and that regression is not offered. $P_{t-1}$ contains no diagnosis of year *t*, so "
-              "$\\delta$ is the association of year-*t* diagnoses with the stock already diagnosed, given that "
-              "year's STI indexes. The identity is exact for counts only: the indexes divide rates by base-year "
-              "means (M5) and average over the counties published each year, so for them it holds approximately."),
-        ("p", "Ad hoc cross-region tests take one STI *j* at a time and put every assigned "
-              "region's index of it on the right-hand side, one regression per dependent region *k* (an intercept by "
-              "default; without one, R² is uncentred and F tests every coefficient):"),
-        ("eq", r"$\bar{w}^{HIV}_{k,t}=\beta_{0}+\sum_{R}\beta_{R}\,\bar{w}^{j}_{R,t}+\varepsilon_{k,t},\qquad "
-               r"j\in\{G,C,S\}$"),
-        ("p", "Supplemental equations add the region's HIV index a year earlier (its AR(1) behaviour), alone or "
-              "with one cross interaction: the lagged HIV index times one STI index *j*. Both factors are centred at "
-              "their sample means (as M3 centres interactions), so $\\rho$ is the persistence at the mean STI index "
-              "and $\\beta_j$ the STI effect at the mean lagged HIV index; the fitted values, $\\gamma$ and F do not "
-              "depend on the centring. The lag comes from the full series, so only a window starting in 2008 (the "
-              "first HIV year) loses its first year:"),
-        ("eq", r"$\bar{w}^{HIV}_{R,t}=\beta_{0,R}+\sum_{j}\beta_{j}\,\bar{w}^{j}_{R,t}+\rho\,\bar{w}^{HIV}_{R,t-1}+"
-               r"\gamma\,(\bar{w}^{HIV}_{R,t-1}-\bar{h})(\bar{w}^{j}_{R,t}-\bar{z}_{j})+\varepsilon_{R,t}$"),
-        ("p", "Estimation and inference are classical. A year with any missing index is dropped; a regressor with "
-              "no index in the window (an undefined base, M5) is left out with a note. With *n* years, *p* "
-              "coefficients and *S* the *k* slopes (every coefficient without an intercept):"),
-        ("eq", r"$\hat{\beta}=(X'X)^{-1}X'y,\quad \hat{V}=s^{2}(X'X)^{-1},\quad s^{2}=\frac{e'e}{n-p},\quad "
-               r"F=\frac{\hat{\beta}_{S}'\hat{V}_{SS}^{-1}\hat{\beta}_{S}}{k}\sim F_{k,\,n-p}$"),
-        ("eq", r"$DW=\frac{\sum_{t}(e_{t}-e_{t-1})^{2}}{\sum_{t}e_{t}^{2}},\qquad "
-               r"\mathrm{VIF}_{j}=\left[\mathrm{corr}(Z)^{-1}\right]_{jj}$"),
-        ("p", "Coefficients carry stars at p < 0.10, 0.05 and 0.01. Under multiple imputation (M2) each model is "
-              "fitted to the regional HIV index of every completed panel (the STI indexes are not imputed, but "
-              "the lagged HIV index of the supplemental models and the lagged prevalence index of the diagnoses "
-              "option are); coefficients are pooled by Rubin's rules with "
-              "the Barnard-Rubin df of M2 ($\\nu_{com}=n-p$), and the F-test by the D1 statistic of Li, "
-              "Raghunathan and Rubin (1991):"),
-        ("eq", r"$D_{1}=\frac{\bar{Q}'\bar{U}^{-1}\bar{Q}}{k\,(1+r)},\quad r=\frac{(1+1/M)\,\mathrm{tr}"
-               r"(B\bar{U}^{-1})}{k},\quad \nu=\min\left(\nu_{LRR},\ n-p\right)$"),
-        ("p", "$\\nu_{LRR}$ is $4+(t-4)[1+(1-2/t)/r]^{2}$ with $t=k(M-1)>4$ (else $t(1+1/k)(1+1/r)^{2}/2$). "
-              "The cap at the complete-data df keeps a model with nothing imputed (*r* = 0) on its classical "
-              "$F_{k,\\,n-p}$ exactly. R², Durbin-Watson and VIF are averaged over imputations; the figures plot "
-              "the mean observed index against $\\bar{X}\\bar{\\beta}$."),
-        ("p", "**Reading the results.** These are associations between regional series over a handful of years. "
-              "Over 2008-2024 (17 years) the primary model has 13 residual df (11 for diagnoses with the "
-              "prevalence lag, which also starts in 2009), the ad hoc tests 12 with four regions, the supplemental "
-              "models 10-11; a short window leaves few (8 years: 4, 3 and 1-2); the "
-              "regional STI indexes trend together, so "
-              "large VIFs make individual coefficients imprecise even when F is large; a Durbin-Watson far from 2 "
-              "means serially correlated residuals, under which classical standard errors are too small. 2024 STI "
-              "values are forecasts (M5)."),
+    S["index_ols"] = {"title": "M9. Index OLS (retired)", "blocks": [
+        ("p", "The usefulness of Index OLS was not realized, as it needed additional refinement in methodology design to "
+              "be useful. It has been replaced by Index LASSO."),
+        ("p", "Index OLS regressed a region's yearly HIV index on its yearly gonorrhea, chlamydia and syphilis indexes "
+              "in the same year. It was part of releases 1.5.0 to 1.7.6 and was retired on 2026-12-18 (decision D-85). "
+              "Its code and its full mathematics are kept in stif/archive/index_ols; the hash of a report that "
+              "included it can still be checked. Index LASSO is M11."),
     ]}
     S["pooled_ols"] = {"title": "M10. Pooled OLS by region: county-years, one STI index at a time", "blocks": [
         ("p", "Under the county scatter (Regressions tab), each region's county HIV index is regressed on one STI "
@@ -433,7 +376,7 @@ def sections() -> dict[str, dict]:
         ("eq", r"$w^{HIV}_{i,t}=\alpha_{R}+\beta_{R,j}\,w^{j}_{i,t}+\varepsilon_{i,t},\qquad i\in R,\ "
                r"t\in[a,b],\ j\in\{G,C,S\}$"),
         ("p", "$\\alpha_{R}$ is the region's fixed effect: each region has its own regression, so it is that "
-              "regression's intercept (as in M9). There are no year effects. With the year effects of M6, "
+              "regression's intercept. There are no year effects. With the year effects of M6, "
               "Frisch-Waugh-Lovell makes the slope a within-year comparison of counties, which is what the "
               "scatter plots (each index as a difference from the region's mean that year). Without them the slope "
               "also uses the movement of the regional means over time. With $\\tilde{x}_{it}=x_{it}-\\bar{x}_{t}$ "
@@ -456,8 +399,7 @@ def sections() -> dict[str, dict]:
               "used and the coefficients are pooled by Rubin's rules with the Barnard-Rubin df, $\\nu_{com}$ the "
               "Satterthwaite df; R² is averaged."),
         ("p", "**Reading the results.** $\\beta_{R,j}$ is a marginal association: one STI at a time, not holding "
-              "the other two, unlike the Index OLS coefficients (M9), which also come from regional means over "
-              "years rather than county-years. County-years are serially correlated within a county, so classical "
+              "the other two. County-years are serially correlated within a county, so classical "
               "standard errors would be too small; CR2 allows any correlation within a county. 2024 STI values are "
               "forecasts (M5). The pooled scatter (the county-scatter toggle and the report section) plots each "
               "panel's county-years on the index scale with the line $\\hat\\alpha_{R}+\\hat\\beta_{R,j}x$; "
@@ -465,12 +407,112 @@ def sections() -> dict[str, dict]:
               "Rubin means, which are the OLS fit to those points because OLS is linear in *y* and the rows and *x* "
               "are the same in every imputation."),
     ]}
+    S["index_lasso"] = {"title": "M11. Index LASSO: lag selection and prediction of the HIV index", "blocks": [
+        ("p", "Index LASSO asks two questions of the regional indexes $\\bar w_{jRt}$ of M5: which of its own past values "
+              "predict an index (Section 1), and whether the past values of the STI indexes help to predict the HIV index "
+              "(Section 2). There is one observation per region, measure and year. County values are not used: the "
+              "regional index already averages them, and mixing the two would put two units of observation in one "
+              "regression. Only observed years enter, 2000-2023 for the STIs and 2008-2024 for HIV; the 2024 STI "
+              "forecasts of M5 are left out."),
+        ("h", "Section 1: selecting the lags"),
+        ("p", "For region *R* and series *j* (HIV diagnoses, HIV prevalence, gonorrhea, chlamydia, P&S syphilis), over the "
+              "*n* years in which the index and its three lags are all observed:"),
+        ("eq", r"$\bar{w}_{R,t}=\alpha_{R}+\phi_{1}\,\bar{w}_{R,t-1}+\phi_{2}\,\bar{w}_{R,t-2}+\phi_{3}\,\bar{w}_{R,t-3}"
+               r"+\varepsilon_{R,t}$"),
+        ("p", "Write *y* for the centred outcome, *X* for the *p* lags standardised to mean 0 and variance 1, "
+              "$G=X^{\\prime}X/n$ and $c=X^{\\prime}y/n$. LASSO minimises"),
+        ("eq", r"$\frac{1}{2n}\,\Vert y-Xb\Vert_{2}^{2}+\lambda\,\Vert b\Vert_{1}$"),
+        ("p", "and a coefficient vector *b* is the minimiser exactly when"),
+        ("eq", r"$(c-Gb)_{k}=\lambda\,\mathrm{sign}(b_{k})\ \ (b_{k}\neq 0),\qquad |(c-Gb)_{k}|\leq\lambda\ \ (b_{k}=0)$"),
+        ("p", "**The path.** At $\\lambda_{max}=\\max_k|c_k|$ every coefficient is 0. Below it, with *A* the lags in the "
+              "model and *s* their signs, the first condition gives a solution that is linear in λ:"),
+        ("eq", r"$b_{A}(\lambda)=G_{AA}^{-1}\,(c_{A}-\lambda\,s_{A})$"),
+        ("p", "It holds until a lag outside *A* reaches $|(c-Gb)_k|=\\lambda$ and enters, or a coefficient in *A* reaches "
+              "0 and leaves. These values of λ are the knots. The app computes every knot exactly (Efron, Hastie, "
+              "Johnstone and Tibshirani 2004), so there is no grid of penalties and no convergence tolerance. The path "
+              "equals scikit-learn's lars_path to 1e-7 in the tests."),
+        ("p", "**The penalty.** With *d* non-zero coefficients, an unbiased estimate of LASSO's degrees of freedom (Zou, "
+              "Hastie and Tibshirani 2007), and $K=d+2$ for the intercept and the error variance, the penalty minimises "
+              "the small-sample AIC (Hurvich and Tsai 1989):"),
+        ("eq", r"$\mathrm{AICc}(\lambda)=n\ln\frac{RSS(\lambda)}{n}+2K+\frac{2K(K+1)}{n-K-1}$"),
+        ("p", "Only the knots need checking. Between two knots *A* is fixed, so *K* is fixed, and with "
+              "$u=G_{AA}^{-1}s_{A}$"),
+        ("eq", r"$\frac{RSS(\lambda)}{n}=\frac{RSS_{OLS(A)}}{n}+\lambda^{2}\,s_{A}^{\prime}G_{AA}^{-1}s_{A},\qquad "
+               r"\frac{d}{d\lambda}\,\frac{RSS}{n}=2\lambda\,s_{A}^{\prime}u\geq 0$"),
+        ("p", "so AICc falls as λ falls and is smallest at the lower knot. Cross-validation is not used: with 14 to 21 "
+              "usable years its folds would hold two or three years each, and they would fit on later years to predict "
+              "earlier ones. The choice does not depend on the base year, because dividing a series by a constant leaves the "
+              "standardised lags unchanged and shifts AICc by a constant. A model needs at least 8 usable years."),
+        ("p", "**Selected lags.** The lags with a non-zero coefficient are selected, and they are the ones available to "
+              "Section 2. The table shows LASSO's coefficients, on the index scale, and OLS refitted on the selected lags, "
+              "which removes the shrinkage. The refit has standard errors but no significance test: the years that chose "
+              "the lags cannot also test them (Berk, Brown, Buja, Zhang and Zhao 2013). The column *BG p* is the "
+              "Breusch-Godfrey test for first-order serial correlation in the refit's residuals. Durbin-Watson is not "
+              "valid when the regressors are lags of the outcome."),
+        ("h", "Rolling-origin evaluation"),
+        ("p", "The comparison follows the calendar. For each test year *t*, everything is learned from the years before "
+              "*t*: the means and variances that standardise the lags, the penalty, the lags and the coefficients. Year "
+              "*t* is then forecast from its own lags, which are also earlier than *t*. The first test year comes after 8 "
+              "usable years. The naive forecast is the last value observed, $\\bar w_{R,t-1}$. All methods are scored on "
+              "the same test years *T*:"),
+        ("eq", r"$\mathrm{RMSE}_{m}=\sqrt{\frac{1}{|T|}\sum_{t\in T}\left(\hat{w}^{(m)}_{R,t}-\bar{w}_{R,t}\right)^{2}},\qquad "
+               r"\mathrm{skill}_{m}=1-\frac{\mathrm{RMSE}_{m}}{\mathrm{RMSE}_{naive}}$"),
+        ("p", "Skill above 0 beats the naive forecast. The naive forecast is the same equation with "
+              "$\\alpha_R=0$, $\\phi_1=1$ and $\\phi_2=\\phi_3=0$. Shrinkage pulls the coefficients towards 0, so it pulls "
+              "the forecast towards the series mean; for an index that trends, as most of these do, the last value is hard "
+              "to beat. The coefficients, estimated from 8 to 20 years, add error of their own; the last value has none to "
+              "estimate."),
+        ("h", "ACF and PACF"),
+        ("p", "The autocorrelation at lag *k* and the partial autocorrelation, the last coefficient of the "
+              "Yule-Walker equations of order *k* (computed by the Durbin-Levinson recursion), on the longest run of "
+              "consecutive observed years, up to lag 10 or half the run:"),
+        ("eq", r"$r_{k}=\frac{\sum_{t>k}(\bar{w}_{t}-\bar{w})(\bar{w}_{t-k}-\bar{w})}{\sum_{t}(\bar{w}_{t}-\bar{w})^{2}},\qquad "
+               r"\hat{\phi}_{kk}=\frac{r_{k}-\sum_{i<k}\hat{\phi}_{k-1,i}\,r_{k-i}}{1-\sum_{i<k}\hat{\phi}_{k-1,i}\,r_{i}}$"),
+        ("p", "The shaded band is $\\pm1.96/\\sqrt{n}$. If a series had no autocorrelation, about 95% of the bars would "
+              "fall inside it. Bars that fall slowly with the lag are the mark of a trend."),
+        ("h", "Section 2: predicting the HIV index"),
+        ("p", "Section 2 is for HIV only and needs a Section 1 check of HIV and of at least one STI. With $S_{HIV}$ and "
+              "$S_{j}$ the lags Section 1 selected in region *R*:"),
+        ("eq", r"$\bar{w}^{HIV}_{R,t}=\alpha_{R}+\sum_{k\in S_{HIV}}\phi_{k}\,\bar{w}^{HIV}_{R,t-k}+"
+               r"\sum_{j\in\{G,C,S\}}\ \sum_{k\in S_{j}}\beta_{j,k}\,\bar{w}^{j}_{R,t-k}+\varepsilon_{R,t}$"),
+        ("p", "LASSO, as above, is compared with two references: the naive forecast, the last HIV index observed, and the "
+              "**regression benchmark**, OLS on all of those lags whatever LASSO keeps. The benchmark carries a t-test on "
+              "each lag and an F-test that every STI lag is 0 given the HIV lags, a Granger-type test:"),
+        ("eq", r"$F=\frac{1}{q}\,\hat{\beta}_{S}^{\prime}\,\hat{V}_{SS}^{-1}\,\hat{\beta}_{S}\ \sim\ F(q,\ n-p-1),\qquad "
+               r"\hat{V}=\hat{\sigma}^{2}(Z^{\prime}Z)^{-1}$"),
+        ("p", "with *q* the number of STI lags, *p* the number of lags and *Z* the lags and a constant. The rolling origin "
+              "repeats Section 1's selection for HIV and for each STI at every test year, on the years before it. Lags "
+              "selected once on the full series would have seen the test years."),
+        ("h", "Multiple imputation"),
+        ("p", "The HIV series differs between the *M* completed panels of M2; the STI series does not. LASSO is run on "
+              "every panel. A lag is selected when at least half of the panels keep it (Wood, White and Royston 2008), and "
+              "the LASSO coefficients shown are averages over the panels, so a lag that is not selected can have a small "
+              "non-zero average. OLS uses the one selected set on every panel and is pooled by Rubin's rules, with the F-tests by "
+              "the D1 statistic (Li, Raghunathan and Rubin 1991). RMSE is averaged over the panels. The imputation model "
+              "itself uses all years, so under imputation a test year is not wholly unseen; the *exclude* suppression mode "
+              "has no such link."),
+        ("h", "Limitations"),
+        ("ul", ["**Few years.** An HIV model has at most 14 usable years in Section 1 and 6 test years. One unusual year, "
+                "such as 2020, can change the lags selected and the sign of the skill.",
+                "**Selection is noisy.** On simulated series with no link between any two years (2,000 replications, "
+                "scripts/sim_index_lasso.py), LASSO still selects at least one lag in 14% of 17-year series and 18% of "
+                "24-year series.",
+                "**Section 2's p-values are optimistic.** The same years select the lags and test them, and the indexes "
+                "trend. For simulated HIV and STI series that are unrelated, the F-test of the STI lags rejects at the 5% "
+                "level in 4% of models when the series have no persistence, 11% at an autocorrelation of 0.5 and 17% at "
+                "0.9 or 1. Read a p-value just below 0.05 as weak evidence, and give more weight to the rolling-origin error.",
+                "**Trends.** Two series that both rise can look related without being so (Granger and Newbold 1974). The "
+                "risk is largest when Section 1 selects no HIV lag, because then nothing in the model carries HIV's own "
+                "trend; the tables flag this.",
+                "**Many tests.** Two HIV measures and up to four regions give eight F-tests, with no adjustment.",
+                "Association only, not causation. Section 2 is a first version and is planned for development in Spring "
+                "2027."]),
+    ]}
     return S
 
 
 ML_SECTIONS = ("data", "suppression", "forecast", "spatial", "assumptions")
 INDEX_SECTIONS = ("data", "suppression", "index", "regression", "predictive", "assumptions")
-INDEX_OLS_SECTIONS = ("data", "suppression", "index", "index_ols", "assumptions")
 
 
 # ---------------------------------------------------------------------------------------------------------------------

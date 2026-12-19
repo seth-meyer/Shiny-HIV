@@ -728,7 +728,7 @@ def mi_analysis(rates, P, draws):
         xs.append(cross_section(wide_m, P).assign(m=m))
         stack.append(ci_m[["rate", "w", "w_state", "base", "base_state"]].to_numpy(float))
         hiv_series.append(region_index(ci_m[ci_m["disease"].isin(HIV)], P)[
-            ["region", "disease", "year", "w_bar"]].assign(m=m))          # for the Index OLS models (section 4c)
+            ["region", "disease", "year", "w_bar"]].assign(m=m))          # for Index LASSO (section 4c)
         county_hiv.append(ci_m.loc[ci_m["disease"].isin(HIV) & ci_m["w"].notna(),
                                    ["fips", "disease", "year", "w"]].assign(m=m))   # for section 4d
     res = pool_fits(pd.DataFrame(fits), M)
@@ -759,61 +759,29 @@ def index_performance_mi(rates, P_all, draws):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# 4c. Index OLS: regional time-series regressions (the app's stif/index_ols.py; Methods M9; D-50)
+# 4c. Index LASSO: lag selection and prediction of the HIV index (the app's stif/index_lasso.py; Methods M11; D-85)
 # ---------------------------------------------------------------------------------------------------------------------
-# One observation per year: the regional index w_bar of section 2 over the window CONFIG["index_ols"]["years"].
-#   own      HIV(R,t) = b0(R) + bG G(R,t) + bC C(R,t) + bS S(R,t) + e            (primary; b0(R) the region's intercept)
-#            with CONFIG["index_ols"]["diag_prev_lag"]: the HIV diagnoses model also + d PREV(R,t-1)     (D-52)
-#   cross    HIV(k,t) = b0 + sum_R bR STI(R,t) + e                                (ad hoc; one STI, every region)
-#   dynamic  primary + rho HIV(R,t-1) [+ gamma (HIV(t-1) - mean)(z_t - mean)]    (supplemental; z = one STI index)
-# Classical OLS; under multiple imputation each model on every completed panel, Rubin's rules and the D1 F-test.
-OLS_STIS = ["gonorrhea", "chlamydia", "syphilis"]
-OLS_DYNAMIC = ["ar1", "gonorrhea", "chlamydia", "syphilis"]
+# One observation per year: the regional index w_bar of section 2, observed years only (no 2024 STI forecasts).
+#   Section 1, per region and series:  w(R,t) = a + f1 w(R,t-1) + f2 w(R,t-2) + f3 w(R,t-3) + e
+#       LASSO on the exact path, the penalty with the smallest AICc; OLS refitted on the lags it keeps.
+#   Section 2, HIV only:  HIV(R,t) on the HIV and STI lags Section 1 selected, by LASSO and by OLS with all of them.
+# Rolling origin: year t is forecast from a model whose lags, penalty and coefficients come from the years before t,
+# against the last value observed. Under multiple imputation, on every panel; a lag is selected when half keep it.
+SERIES = ("hiv", "gonorrhea", "chlamydia", "syphilis")
+LAGS = (1, 2, 3)
+MIN_ROWS = 8                  # fewest years a model is fitted on, in full or in a rolling forecast
+MIN_FORECASTS = 3             # fewer one-year-ahead forecasts than this give no RMSE
+KEEP_SHARE = 0.5              # share of the imputed panels that must keep a lag
+ACF_LAGS = 10
+_EPS = 1e-10
 
 
-def ols_designs():
-    o = CONFIG["index_ols"]
-    out = [("own", h, r, "") for h in HIV for r in REGIONS]
-    out += [("cross", h, r, s) for s in OLS_STIS if s in o["cross"] for h in HIV for r in REGIONS]
-    out += [("dynamic", h, r, d) for d in OLS_DYNAMIC if d in o["dynamic"] for h in HIV for r in REGIONS]
-    return out
+def il_ols(y: np.ndarray, X: np.ndarray, intercept: bool) -> dict | str:
+    """OLS with classical inference, or the reason there is no estimate.
 
-
-def series_store(ri):
-    return {(r, j): g.set_index("year")["w_bar"].astype(float) for (r, j), g in ri.groupby(["region", "disease"])}
-
-
-def has_prev_lag(family, hiv):
-    """The primary HIV diagnoses model takes the region's HIV prevalence index in t-1 when CONFIG asks (D-52)."""
-    return bool(CONFIG["index_ols"].get("diag_prev_lag")) and family == "own" and hiv == "hiv_diagnoses"
-
-
-def design_frame(store, family, hiv, region, option, years):
-    yrs = np.arange(int(years[0]), int(years[1]) + 1)
-    get = lambda r, j: store.get((r, j), pd.Series(dtype=float)).reindex(yrs).to_numpy(float)  # noqa: E731
-    cols = {"y": get(region, hiv)}
-    if family in ("own", "dynamic"):
-        for j in OLS_STIS:
-            cols[j] = get(region, j)
-    else:
-        for r in REGIONS:
-            cols[r] = get(r, option)
-    if has_prev_lag(family, hiv):               # HIV prevalence in t-1, from the full series
-        prev = store.get((region, "hiv_prevalence"), pd.Series(dtype=float))
-        cols["prev_lag"] = prev.reindex(yrs - 1).to_numpy(float)
-    if family == "dynamic":
-        cols["hiv_lag"] = store.get((region, hiv), pd.Series(dtype=float)).reindex(yrs - 1).to_numpy(float)
-    frame = pd.DataFrame(cols, index=pd.Index(yrs, name="year"))
-    empty = [c for c in frame.columns if c != "y" and frame[c].isna().all()]
-    frame = frame.drop(columns=empty).dropna()
-    if family == "dynamic" and option != "ar1" and "hiv_lag" in frame and len(frame):
-        if option in frame:                      # both factors centred at the sample means
-            frame[f"x_{option}"] = (frame["hiv_lag"] - frame["hiv_lag"].mean()) * (frame[option] - frame[option].mean())
-    return frame
-
-
-def ols_fit(y, X, intercept):
-    """b = (X'X)^-1 X'y; V = s2 (X'X)^-1, s2 = e'e/(n - p); F of the slopes; DW; max VIF = max diag(corr(Z)^-1)."""
+    β = (X'X)⁻¹X'y, V = s²(X'X)⁻¹ with s² = e'e/(n - p); R² centred with an intercept, uncentred without; F of the
+    slopes (all coefficients without an intercept) = Wald / k on (k, n - p) df; DW = Σ(e_t - e_{t-1})²/Σe_t²;
+    VIF = diag(corr(Z)⁻¹) over the non-constant regressors Z."""
     n, p = X.shape
     df = n - p
     if df < 1:
@@ -839,11 +807,15 @@ def ols_fit(y, X, intercept):
         C = np.corrcoef(Z, rowvar=False)
         vif = float(np.max(np.diag(np.linalg.inv(C)))) if np.isfinite(C).all() else np.nan
     return {"beta": beta, "V": V, "df": df, "n": n, "p": p, "k": k, "S": S, "r2": r2, "adj_r2": adj, "F": F,
-            "dw": float(np.sum(np.diff(e) ** 2) / ssr) if ssr > 0 else np.nan, "vif": vif}
+            "dw": float(np.sum(np.diff(e) ** 2) / ssr) if ssr > 0 else np.nan, "vif": vif, "e": e}
 
 
-def d1_test(Q, U, nu_com):
-    """D1 (Li, Raghunathan and Rubin 1991); denominator df capped at the complete-data df."""
+def d1_test(Q: np.ndarray, U: np.ndarray, nu_com: float) -> tuple[float, float]:
+    """D1 (Li, Raghunathan and Rubin 1991) for H0: Q = 0 over M imputations, and its denominator df.
+
+    Q: M × k estimates, U: M × k × k covariances. r = (1 + 1/M) tr(B Ū⁻¹)/k; D1 = Q̄'Ū⁻¹Q̄ / (k(1 + r));
+    df: t = k(M - 1); 4 + (t - 4)[1 + (1 - 2/t)/r]² if t > 4, else t(1 + 1/k)(1 + 1/r)²/2; capped at ν_com (with
+    nothing imputed, r = 0 and D1 is the classical F on (k, ν_com) df)."""
     M, k = Q.shape
     qbar, ubar = Q.mean(axis=0), U.mean(axis=0)
     B = np.cov(Q, rowvar=False, ddof=1).reshape(k, k) if M > 1 else np.zeros((k, k))
@@ -857,135 +829,409 @@ def d1_test(Q, U, nu_com):
     return D, float(min(nu, nu_com))
 
 
-def fit_design(stores, family, hiv, region, option):
-    o = CONFIG["index_ols"]
-    intercept = family != "cross" or o["cross_intercept"]
-    key = {"family": family, "hiv": hiv, "region": region, "option": option}
-    fits, reason = [], ""
-    for store in stores:
-        frame = design_frame(store, family, hiv, region, option, o["years"])
-        terms = [c for c in frame.columns if c != "y"]
-        if not len(frame):
-            reason = "no year in the window has every index"
+def il_store(ri: pd.DataFrame) -> dict:
+    """{(region, measure): the observed regional index by year, every calendar year present (NaN where missing)}."""
+    d = ri[~ri["is_estimate"].astype(bool)] if "is_estimate" in ri else ri
+    out = {}
+    for (r, j), g in d.groupby(["region", "disease"]):
+        s = g.set_index("year")["w_bar"].astype(float).dropna()
+        if len(s):
+            out[(r, j)] = s.reindex(range(int(s.index.min()), int(s.index.max()) + 1))
+    return out
+
+
+def lag_frame(store: dict, region: str, target: str, terms: list[tuple[str, int]]) -> pd.DataFrame:
+    """y = the target's index in year t and one column per (measure, lag) with that measure's index in year t - lag.
+    Years with any value missing are dropped, so a gap in the series removes the years whose lags fall in it."""
+    y = store.get((region, target))
+    if y is None:
+        return pd.DataFrame(columns=pd.Index(["y", *terms], tupleize_cols=False), dtype=float)
+    yrs = y.index.to_numpy(int)
+    D = np.full((len(yrs), 1 + len(terms)), np.nan)
+    D[:, 0] = y.to_numpy(float)
+    for i, (j, k) in enumerate(terms, start=1):
+        s = store.get((region, j))
+        if s is not None:                                          # every calendar year is present: position = year - first
+            at = yrs - k - int(s.index[0])
+            ok = (at >= 0) & (at < len(s))
+            D[ok, i] = s.to_numpy(float)[at[ok]]
+    ok = np.isfinite(D).all(axis=1)
+    return pd.DataFrame(D[ok], index=pd.Index(yrs[ok], name="year"),
+                        columns=pd.Index(["y", *terms], tupleize_cols=False))
+
+
+def lasso_path(G: np.ndarray, c: np.ndarray, max_active: int) -> list[tuple[float, np.ndarray]]:
+    """The knots (λ, b) of the LASSO path min_b ½ b'Gb - c'b + λ‖b‖₁ with G = X'X/n and c = X'y/n (X standardised,
+    y centred), from λ_max = max|c| (b = 0) down to 0 or until `max_active` coefficients are non-zero.
+
+    Between knots b is linear in λ: with active set A and signs s, b_A moves by (G_AA)⁻¹ s per unit fall of λ. A knot
+    is where a coefficient enters (its correlation c - Gb reaches ±λ) or leaves (it reaches 0) (Efron, Hastie,
+    Johnstone and Tibshirani 2004)."""
+    p = len(c)
+    b, r = np.zeros(p), np.asarray(c, float).copy()
+    lam = float(np.max(np.abs(r))) if p else 0.0
+    knots = [(lam, b.copy())]
+    if lam <= _EPS:
+        return knots
+    active = [int(np.argmax(np.abs(r)))]
+    signs = {active[0]: np.sign(r[active[0]])}
+    for _ in range(8 * p + 8):
+        if len(active) > max_active:
             break
-        X = frame[terms].to_numpy(float)
-        if intercept:
-            X = np.column_stack([np.ones(len(frame)), X])
-            terms = ["const", *terms]
-        f = ols_fit(frame["y"].to_numpy(float), X, intercept)
-        if isinstance(f, str):
-            reason = f
+        GA = G[np.ix_(active, active)]
+        if np.linalg.matrix_rank(GA) < len(active):
             break
-        f.update(terms=terms, years=frame.index.to_numpy(int), X=X, y=frame["y"].to_numpy(float))
-        fits.append(f)
-    if reason or not fits:
-        return {**key, "ok": False, "reason": reason or "no estimate"}
-    if len({tuple(f["terms"]) for f in fits}) > 1 or len({tuple(f["years"]) for f in fits}) > 1:
-        return {**key, "ok": False, "reason": "the sample differs across imputations"}
-    f0, M = fits[0], len(fits)
-    terms, df = f0["terms"], f0["df"]
-    Q = np.stack([f["beta"] for f in fits])
-    U = np.stack([np.diag(f["V"]) for f in fits])
-    coefs = []
-    for i, t in enumerate(terms):
+        d = np.linalg.solve(GA, np.array([signs[j] for j in active]))
+        a = G[:, active] @ d
+        step, event, who = lam, "end", -1
+        for j in range(p):
+            if j in signs:
+                continue
+            for num, den, s in ((lam - r[j], 1 - a[j], 1.0), (lam + r[j], 1 + a[j], -1.0)):
+                if den > _EPS and _EPS < num / den < step - _EPS:
+                    step, event, who = num / den, "in", (j, s)
+        for i, j in enumerate(active):
+            if abs(d[i]) > _EPS and _EPS < -b[j] / d[i] < step - _EPS:
+                step, event, who = -b[j] / d[i], "out", j
+        b[active] += step * d
+        r -= step * a
+        lam -= step
+        if event == "out":
+            b[who] = 0.0
+            active.remove(who)
+            del signs[who]
+        elif event == "in":
+            active.append(who[0])
+            signs[who[0]] = who[1]
+        knots.append((max(lam, 0.0), b.copy()))
+        if event == "end" or not active:
+            break
+    return knots
+
+
+def aicc(rss: float, n: int, df: int) -> float:
+    """n ln(RSS/n) + 2K + 2K(K + 1)/(n - K - 1), K = df + 2 (the intercept and σ²); infinite when n - K - 1 < 1."""
+    K = df + 2
+    if n - K - 1 < 1:
+        return np.inf
+    return n * np.log(rss / n) + 2 * K + 2 * K * (K + 1) / (n - K - 1)
+
+
+def lasso_aicc(y: np.ndarray, X: np.ndarray) -> dict | str:
+    """The LASSO fit with the smallest AICc on its path, or the reason there is none.
+
+    Only the knots need checking: between two knots the number of non-zero coefficients is fixed and RSS falls with λ,
+    so AICc is smallest at the knot with the lower λ. Coefficients are returned on the index scale; a tie goes to the
+    larger penalty."""
+    n, p = X.shape
+    if n < MIN_ROWS:
+        return f"{n} usable years (at least {MIN_ROWS} needed)"
+    mx, sx, my = X.mean(axis=0), X.std(axis=0), y.mean()
+    yc = y - my
+    tss = float(yc @ yc)
+    if tss <= _EPS ** 2 or (sx <= _EPS).any():
+        return "the index does not vary"
+    Z = (X - mx) / sx
+    G, c = Z.T @ Z / n, Z.T @ yc / n
+    best = None
+    for lam, b in lasso_path(G, c, max_active=min(p, n - 4)):
+        df = int((b != 0).sum())
+        rss = max(float(tss - 2 * n * (c @ b) + n * (b @ G @ b)), 1e-12 * tss)
+        crit = aicc(rss, n, df)
+        if best is None or crit < best["aicc"] - 1e-9:
+            best = {"lam": float(lam), "b": b, "df": df, "aicc": float(crit), "r2": 1 - rss / tss}
+    beta = best.pop("b") / sx
+    return {**best, "beta": beta, "const": float(my - mx @ beta), "n": n}
+
+
+def bg_test(e: np.ndarray, X: np.ndarray, years: np.ndarray) -> float:
+    """p-value of the Breusch-Godfrey LM test of first-order serial correlation in the residuals: n R² of e on X and
+    e_{t-1} (0 for the first year and after a gap), χ²(1). Durbin-Watson is not valid here: the regressors hold lags
+    of the dependent variable."""
+    lag = np.zeros_like(e)
+    lag[1:] = np.where(np.diff(years) == 1, e[:-1], 0.0)
+    W = np.column_stack([X, lag])
+    tss = float(e @ e)
+    if tss <= 0 or np.linalg.matrix_rank(W) < W.shape[1] or len(e) <= W.shape[1]:
+        return np.nan
+    b = np.linalg.lstsq(W, e, rcond=None)[0]
+    u = e - W @ b
+    return float(stats.chi2.sf(len(e) * (1 - float(u @ u) / tss), 1))
+
+
+def il_ols_pooled(frames: list[pd.DataFrame], terms: list, block: list | None = None) -> dict | str:
+    """OLS of y on an intercept and `terms` on every panel, pooled: coefficients, F of all slopes and, when `block`
+    names some of the terms, F of those alone."""
+    fits = []
+    for f in frames:
+        X = np.column_stack([np.ones(len(f)), f[terms].to_numpy(float)]) if terms else np.ones((len(f), 1))
+        o = il_ols(f["y"].to_numpy(float), X, True)
+        if isinstance(o, str):
+            return o
+        o["bg"] = bg_test(o["e"], X, f.index.to_numpy(int))
+        fits.append(o)
+    M, df = len(fits), float(fits[0]["df"])
+    Q = np.stack([o["beta"] for o in fits])
+    V = np.stack([o["V"] for o in fits])
+    coefs = {}
+    for i, t in enumerate(["const", *terms]):
         if M == 1:
-            se = float(np.sqrt(U[0, i]))
-            tval = Q[0, i] / se if se > 0 else np.nan
-            row = {"est": float(Q[0, i]), "se": se, "df": float(df),
-                   "p": float(2 * stats.t.sf(abs(tval), df)) if np.isfinite(tval) else np.nan, "lambda": np.nan}
+            se = float(np.sqrt(V[0, i, i]))
+            p = float(2 * stats.t.sf(abs(Q[0, i]) / se, df)) if se > 0 else np.nan
+            coefs[t] = {"est": float(Q[0, i]), "se": se, "df": df, "p": p, "lambda": np.nan}
         else:
-            r = rubin(Q[:, i], U[:, i], float(df))
-            row = {"est": r["est"], "se": r["se"], "df": r["df"], "p": r["p"], "lambda": r["lambda"]}
-        coefs.append({**key, "term": t, **row})
-    S, k = f0["S"], f0["k"]
-    if M == 1:
-        F, df2 = f0["F"], float(df)
-    elif k:
-        F, df2 = d1_test(Q[:, S], np.stack([f["V"][np.ix_(S, S)] for f in fits]), float(df))
-    else:
-        F, df2 = np.nan, np.nan
-    pF = float(stats.f.sf(F, k, df2)) if k and np.isfinite(F) and np.isfinite(df2) else np.nan
-    beta_bar = Q.mean(axis=0)
-    Xbar = np.mean(np.stack([f["X"] for f in fits]), axis=0)
-    ybar = np.mean(np.stack([f["y"] for f in fits]), axis=0)
-    lam = [c["lambda"] for c in coefs if np.isfinite(c["lambda"])]
-    return {**key, "ok": True, "coefs": coefs,
-            "fit": {**key, "n": int(f0["n"]), "p": int(f0["p"]), "df": int(df), "k": int(k),
-                    "intercept": bool(intercept), "first_year": int(f0["years"].min()),
-                    "last_year": int(f0["years"].max()),
-                    "r2": float(np.mean([f["r2"] for f in fits])), "adj_r2": float(np.mean([f["adj_r2"] for f in fits])),
-                    "F": float(F), "df1": float(k), "df2": float(df2), "p_F": pF,
-                    "dw": float(np.mean([f["dw"] for f in fits])), "vif": float(np.mean([f["vif"] for f in fits])),
-                    "max_lambda": float(max(lam)) if lam else np.nan, "imputations": M if M > 1 else 0},
-            "points": pd.DataFrame({**key, "year": f0["years"], "y": ybar, "yhat": Xbar @ beta_bar})}
+            q = rubin(Q[:, i], V[:, i, i], df)
+            coefs[t] = {k: q[k] for k in ("est", "se", "df", "p", "lambda")}
+
+    def ftest(idx: list[int]) -> tuple[float, float, float, float]:
+        if not idx:
+            return np.nan, np.nan, np.nan, np.nan
+        k, ix = len(idx), np.ix_(range(M), idx, idx)
+        if M == 1:
+            F, df2 = float(Q[0, idx] @ np.linalg.solve(V[ix][0], Q[0, idx]) / k), df
+        else:
+            F, df2 = d1_test(Q[:, idx], V[ix], df)
+        return F, float(k), df2, float(stats.f.sf(F, k, df2))
+
+    return {"coefs": coefs, "F": ftest(list(range(1, len(terms) + 1))),
+            "F_block": ftest([1 + terms.index(t) for t in block or []]),
+            "r2": float(np.mean([o["r2"] for o in fits])) if terms else np.nan,
+            "adj_r2": float(np.mean([o["adj_r2"] for o in fits])) if terms else np.nan,
+            "bg_p": float(np.median([o["bg"] for o in fits])), "df": df}
 
 
-def region_population(pop, years):
+def il_arrays(store: dict, region: str, target: str, terms: list) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """lag_frame as arrays: the years, y and the lags (a column per term)."""
+    f = lag_frame(store, region, target, terms)
+    return f.index.to_numpy(int), f["y"].to_numpy(float), f[terms].to_numpy(float) if terms else np.empty((len(f), 0))
+
+
+def il_forecast(y: np.ndarray, X: np.ndarray, x0: np.ndarray, how: str) -> float:
+    """The forecast of one year, with lags x0, from the training years (y, X): LASSO or OLS; the training mean when no
+    lag was selected; NaN when the model cannot be fitted."""
+    if not X.shape[1]:
+        return float(y.mean())
+    if how == "lasso":
+        f = lasso_aicc(y, X)
+        return np.nan if isinstance(f, str) else f["const"] + float(x0 @ f["beta"])
+    o = il_ols(y, np.column_stack([np.ones(len(y)), X]), True)
+    return np.nan if isinstance(o, str) else float(o["beta"] @ np.r_[1.0, x0])
+
+
+def select_lags(stores: list[dict], region: str, measure: str, before: int | None = None) -> list[tuple[str, int]]:
+    """The lags Section 1 selects for one region and series: those LASSO keeps in at least half of the panels. With
+    `before`, from the years before it only. Empty when the series is missing or too short."""
+    terms = [(measure, k) for k in LAGS]
+    kept = []
+    for s in stores if measure in HIV else stores[:1]:      # the STI series are the same in every panel
+        yrs, y, X = il_arrays(s, region, measure, terms)
+        m = np.ones(len(yrs), bool) if before is None else yrs < before
+        fit = lasso_aicc(y[m], X[m])
+        if isinstance(fit, str):
+            return []
+        kept.append(fit["beta"] != 0)
+    return [t for t, k in zip(terms, np.mean(kept, axis=0)) if k >= KEEP_SHARE]
+
+
+def rolling_origin(stores: list[dict], region: str, target: str, stis: tuple[str, ...] | None) -> list[pd.DataFrame]:
+    """Rolling-origin evaluation in calendar order, one frame per panel: for each test year t, everything is learned
+    from the years before t (standardisation, penalty, lags, coefficients), then t is forecast from its own lags.
+
+    Section 1 (`stis` None): LASSO on the target's three lags. Section 2: the lags are first selected again for HIV and
+    for each STI on the years before t, then LASSO and the regression benchmark (OLS) are fitted on the HIV years
+    before t. The first test year is the one after MIN_ROWS usable years. A year any method cannot forecast is left
+    out for all of them, so every method is scored on the same years."""
+    own = [(target, k) for k in LAGS]
+    cols = ["year", "y", "naive", "lasso", *(["ols"] if stis else [])]
+    rows = [[] for _ in stores]
+    for t in il_arrays(stores[0], region, target, own)[0][MIN_ROWS:]:
+        t = int(t)
+        terms = own if stis is None else [x for j in (target, *stis) for x in select_lags(stores, region, j, t)]
+        for m, s in enumerate(stores):
+            yrs, y, X = il_arrays(s, region, target, terms)
+            now, past = np.flatnonzero(yrs == t), yrs < t
+            if not len(now):
+                continue
+            i = now[0]
+            row = {"year": t, "y": float(y[i]), "naive": float(s[(region, target)].get(t - 1, np.nan)),
+                   "lasso": il_forecast(y[past], X[past], X[i], "lasso")}
+            if stis:
+                row["ols"] = il_forecast(y[past], X[past], X[i], "ols")
+            rows[m].append(row)
+    out = [pd.DataFrame(r, columns=cols) for r in rows]
+    ok = set.intersection(*[set(d.dropna()["year"]) for d in out])
+    return [d[d["year"].isin(ok)].reset_index(drop=True) for d in out]
+
+
+def il_fit(stores: list[dict], region: str, target: str, terms: list[tuple[str, int]],
+               stis: tuple[str, ...] | None = None) -> dict | str:
+    """LASSO on `terms`, the OLS fit and the rolling-origin comparison, for one region and target. Section 1 (`stis`
+    None) refits OLS on the lags LASSO selected; Section 2 fits it on every term (the regression benchmark), and
+    `stis` are the STIs whose lags are selected again at every origin."""
+    section = 1 if stis is None else 2
+    frames = [lag_frame(s, region, target, terms) for s in stores]
+    if not len(frames[0]):
+        return "no index series" if (region, target) not in stores[0] else "no year with every lag observed"
+    if len({tuple(f.index) for f in frames}) > 1:
+        return "the sample differs across imputations"
+    fits = [lasso_aicc(f["y"].to_numpy(float), f[terms].to_numpy(float)) for f in frames]
+    bad = [f for f in fits if isinstance(f, str)]
+    if bad:
+        return bad[0]
+    B = np.stack([f["beta"] for f in fits])
+    kept = (B != 0).mean(axis=0)
+    selected = [t for t, k in zip(terms, kept) if k >= KEEP_SHARE]
+    sti = [t for t in terms if t[0] != target]
+    o = il_ols_pooled(frames, selected if section == 1 else list(terms), sti if section == 2 else None)
+    notes = []
+    if isinstance(o, str):
+        notes.append(f"no OLS fit ({o})")
+        o = None
+    rolls = rolling_origin(stores, region, target, stis)
+    n_fc = len(rolls[0])
+    yrs = frames[0].index.to_numpy(int)
+    rmse = lambda c: float(np.mean([np.sqrt(np.mean((q[c] - q["y"]) ** 2)) for q in rolls]))          # noqa: E731
+    enough = n_fc >= MIN_FORECASTS
+    nv = rmse("naive") if enough else np.nan
+    skill = lambda v: 1 - v / nv if np.isfinite(nv) and nv > 0 else np.nan                           # noqa: E731
+    la = rmse("lasso") if enough else np.nan
+    fit = {"n": len(yrs), "first_year": int(yrs.min()), "last_year": int(yrs.max()),
+           "penalty": float(np.mean([f["lam"] for f in fits])), "r2_lasso": float(np.mean([f["r2"] for f in fits])),
+           "r2": o["r2"] if o else np.nan, "adj_r2": o["adj_r2"] if o else np.nan, "bg_p": o["bg_p"] if o else np.nan,
+           "n_forecasts": n_fc, "fc_first": int(rolls[0]["year"].min()) if enough else np.nan,
+           "fc_last": int(rolls[0]["year"].max()) if enough else np.nan,
+           "rmse_naive": nv, "rmse_lasso": la, "skill_lasso": skill(la)}
+    if section == 2:
+        ov = rmse("ols") if enough else np.nan
+        F, Fb = (o["F"], o["F_block"]) if o else ((np.nan,) * 4, (np.nan,) * 4)
+        fit.update(rmse_ols=ov, skill_ols=skill(ov), F=F[0], df1=F[1], df2=F[2], p_F=F[3],
+                   F_sti=Fb[0], df1_sti=Fb[1], df2_sti=Fb[2], p_F_sti=Fb[3])
+    if not enough:
+        notes.append(f"{n_fc} test year{'' if n_fc == 1 else 's'}, too few to compare")
+    coefs = []
+    for i, (t, k) in enumerate(zip(terms, kept)):
+        c = (o["coefs"].get(t) if o else None) or {"est": np.nan, "se": np.nan, "df": np.nan, "p": np.nan,
+                                                   "lambda": np.nan}
+        coefs.append({"term": t[0], "lag": int(t[1]), "lasso": float(B[:, i].mean()), "kept": float(k),
+                      "selected": bool(k >= KEEP_SHARE), **c})
+    fc = pd.concat(rolls).groupby("year", as_index=False).mean()
+    return {"fit": fit, "coefs": coefs, "forecasts": fc, "notes": notes}
+
+
+def longest_run(s: pd.Series) -> pd.Series:
+    """The longest stretch of consecutive observed years (the later one in a tie): ACF and PACF need no gaps."""
+    best, cur = [], []
+    for y, v in s.items():
+        cur = [*cur, y] if np.isfinite(v) else []
+        if len(cur) >= len(best) and cur:
+            best = cur
+    return s.loc[best]
+
+
+def il_acf(x: np.ndarray, nlag: int) -> np.ndarray:
+    """r_k = Σ_{t>k}(x_t - x̄)(x_{t-k} - x̄) / Σ(x_t - x̄)², k = 1..nlag."""
+    d = np.asarray(x, float) - np.mean(x)
+    return np.array([float(d[k:] @ d[:-k]) for k in range(1, nlag + 1)]) / float(d @ d)
+
+
+def il_pacf(r: np.ndarray) -> np.ndarray:
+    """Partial autocorrelations from r_1..r_K by the Durbin-Levinson recursion."""
+    out, phi = [], np.array([])
+    for k in range(1, len(r) + 1):
+        prev = r[:k - 1]
+        a = (r[k - 1] - phi @ prev[::-1]) / (1 - phi @ prev) if k > 1 else r[0]
+        phi = np.r_[phi - a * phi[::-1], a]
+        out.append(float(a))
+    return np.array(out)
+
+
+def correlograms(store: dict, regions, measures) -> pd.DataFrame:
+    """One row per region, measure and lag: ACF, PACF, the series length used and the ±1.96/√n band."""
     rows = []
-    for t in range(int(years[0]), int(years[1]) + 1):
-        P = pop_weights(pop, CONFIG["pop_source"], t)
-        for r in REGIONS:
-            rows.append({"region": r, "year": t, "population": float(P.reindex(CONFIG["assignment"][r]).sum())})
-    return pd.DataFrame(rows, columns=["region", "year", "population"])
+    for j in measures:
+        for r in regions:
+            s = store.get((r, j))
+            x = longest_run(s) if s is not None else pd.Series(dtype=float)
+            K = min(ACF_LAGS, len(x) // 2)
+            if len(x) < MIN_ROWS or float(x.std(ddof=0)) <= _EPS:
+                continue
+            a = il_acf(x.to_numpy(float), K)
+            for k, (u, v) in enumerate(zip(a, il_pacf(a)), start=1):
+                rows.append({"measure": j, "region": r, "lag": k, "acf": float(u), "pacf": float(v), "n": len(x),
+                             "first_year": int(x.index.min()), "last_year": int(x.index.max()),
+                             "band": float(1.96 / np.sqrt(len(x)))})
+    return pd.DataFrame(rows, columns=["measure", "region", "lag", "acf", "pacf", "n", "first_year", "last_year",
+                                       "band"])
 
 
-def index_ols(ri, hiv_m, pop):
-    """Every Index OLS model: fits, coefficients, figure points and the designs with no estimate."""
-    base = series_store(ri)
+def il_collect(items: list[tuple[str, str, dict | str]]) -> dict:
+    fits, coefs, fcs, missing, notes = [], [], [], [], []
+    for j, r, out in items:
+        key = {"measure": j, "region": r}
+        if isinstance(out, str):
+            missing.append({**key, "reason": out})
+            continue
+        fits.append({**key, **out["fit"]})
+        coefs += [{**key, **c} for c in out["coefs"]]
+        fcs.append(out["forecasts"].assign(**key))
+        notes += [{**key, "note": n} for n in out["notes"]]
+    return {"fits": pd.DataFrame(fits), "coefs": pd.DataFrame(coefs),
+            "forecasts": pd.concat(fcs, ignore_index=True) if fcs else pd.DataFrame(),
+            "missing": pd.DataFrame(missing, columns=["measure", "region", "reason"]),
+            "notes": pd.DataFrame(notes, columns=["measure", "region", "note"])}
+
+
+def il_selected(s1: dict, region: str, measure: str) -> list[tuple[str, int]]:
+    """The lags of one region and series that Section 1 selected, as (measure, lag)."""
+    C = s1["coefs"]
+    if not len(C):
+        return []
+    q = C[(C["region"] == region) & (C["measure"] == measure) & C["selected"].astype(bool)]
+    return [(measure, int(k)) for k in sorted(q["lag"])]
+
+
+def index_lasso(ri, hiv_m):
+    """Both sections for the regions and series in CONFIG: {"section1": ..., "section2": ... or None}."""
+    C = CONFIG["index_lasso"]
+    base = il_store(ri)
     stores = [base]
     if hiv_m is not None and len(hiv_m):
-        stores = []
-        for m in sorted(hiv_m["m"].unique()):
-            s = dict(base)
-            s.update(series_store(hiv_m[hiv_m["m"] == m]))
-            stores.append(s)
-    fits, coefs, points, missing = [], [], [], []
-    for fam, hiv, r, opt in ols_designs():
-        out = fit_design(stores, fam, hiv, r, opt)
-        if not out["ok"]:
-            missing.append({"family": fam, "hiv": hiv, "region": r, "option": opt, "reason": out["reason"]})
-            continue
-        fits.append(out["fit"])
-        coefs += out["coefs"]
-        points.append(out["points"])
-    P = pd.concat(points, ignore_index=True) if points else pd.DataFrame(
-        columns=["family", "hiv", "region", "option", "year", "y", "yhat"])
-    P = P.merge(region_population(pop, CONFIG["index_ols"]["years"]), on=["region", "year"], how="left")
-    return (pd.DataFrame(fits), pd.DataFrame(coefs), P,
-            pd.DataFrame(missing, columns=["family", "hiv", "region", "option", "reason"]))
+        stores = [{**base, **il_store(g)} for _, g in hiv_m.groupby("m", sort=True)]
+    measures = [m for s in C["series"] for m in (HIV if s == "hiv" else [s])]
+    s1 = il_collect([(j, r, il_fit(stores, r, j, [(j, k) for k in LAGS]) if r in REGIONS else "no county assigned")
+                     for j in measures for r in C["regions"]])
+    s1["acf"] = correlograms(base, [r for r in C["regions"] if r in REGIONS], measures)
+    if not C["section2"]:
+        return {"section1": s1, "section2": None}
+    stis, items = tuple(s for s in SERIES[1:] if s in C["series"]), []
+    for h in HIV:
+        for r in C["regions"]:
+            own = il_selected(s1, r, h)
+            sti = [t for s in stis for t in il_selected(s1, r, s)]
+            items.append((h, r, "no county assigned" if r not in REGIONS else "Section 1 selected no STI lag" if not sti
+                          else il_fit(stores, r, h, own + sti, stis)))
+    return {"section1": s1, "section2": il_collect(items)}
 
 
-def index_ols_figures(points, fits):
-    """Observed regional HIV index against the fitted X'b, one panel per region (stacked), y = x line, point diameter
-    proportional to the region's population that year, year labels; one figure per HIV measure for the primary and
-    each ad hoc model."""
+def index_lasso_figures(A):
+    """ACF (left) and PACF (right) of each series, a row per region, with the +-1.96/sqrt(n) band."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    for (fam, hiv, opt), pts in points.groupby(["family", "hiv", "option"], sort=False):
-        if fam == "dynamic":
-            continue
-        fig, axes = plt.subplots(len(REGIONS), 1, figsize=(5.6, 2.15 * len(REGIONS)), squeeze=False)
-        pmax = float(pts["population"].max())
-        for i, r in enumerate(REGIONS):
-            ax, d = axes[i, 0], pts[pts["region"] == r]
-            fr = fits[(fits["family"] == fam) & (fits["hiv"] == hiv) & (fits["option"] == opt) & (fits["region"] == r)]
-            ax.set_title(region_label(r) + (f": R² {fr['r2'].iat[0]:.2f}, F p = {fr['p_F'].iat[0]:.3f}, "
-                                            f"n = {int(fr['n'].iat[0])}" if len(fr) else ": no estimate"),
-                         loc="left", fontsize=7.5)
-            if d.empty:
-                continue
-            lo, hi = float(min(d["y"].min(), d["yhat"].min())), float(max(d["y"].max(), d["yhat"].max()))
-            pad = 0.06 * (hi - lo or 1.0)
-            ax.plot([lo - pad, hi + pad], [lo - pad, hi + pad], color="#9a9992", lw=0.8)
-            ax.scatter(d["yhat"], d["y"], s=np.clip(15 * d["population"] / pmax, 3, None) ** 2, color=COLORS[r],
-                       alpha=0.75, edgecolors="white", linewidths=0.5)
-            for t, x, y in zip(d["year"], d["yhat"], d["y"]):
-                ax.annotate(str(int(t)), (x, y), xytext=(3, -3), textcoords="offset points", fontsize=5.2)
-            ax.set_ylabel(f"{LABEL[hiv]} index", fontsize=7)
-        axes[-1, 0].set_xlabel("Fitted index X'b", fontsize=7)
+    for j, d in A.groupby("measure", sort=False):
+        regions = [r for r in REGIONS if r in set(d["region"])]
+        fig, axes = plt.subplots(len(regions), 2, figsize=(6.4, 1.6 * len(regions) + 0.4), squeeze=False, sharey=True)
+        for i, r in enumerate(regions):
+            g = d[d["region"] == r]
+            for ax, col in zip(axes[i], ("acf", "pacf")):
+                ax.axhspan(-g["band"].iat[0], g["band"].iat[0], color=COLORS[r], alpha=0.13, lw=0)
+                ax.axhline(0, color="#888888", lw=0.6)
+                ax.vlines(g["lag"], 0, g[col], color=COLORS[r], lw=2.2)
+                ax.set_ylim(-1.08, 1.08)
+                ax.set_title(f"{region_label(r)}: {col.upper()}", fontsize=7, loc="left")
+        fig.suptitle(f"{LABEL[j]} index", fontsize=9, x=0.02, ha="left")
         fig.tight_layout()
-        fig.savefig(OUT_DIR / f"fig_index_ols_{fam}_{hiv}{'_' + opt if opt else ''}.png", dpi=200)
+        fig.savefig(OUT_DIR / f"fig_index_lasso_acf_{j}.png", dpi=200)
         plt.close(fig)
 
 
@@ -1397,14 +1643,14 @@ def main():
     perf = index_performance_mi(rates, P_all, draws) if draws is not None else index_performance(rates, P_all)
     perf.to_csv(OUT_DIR / "index_performance.csv", index=False)
     figures(ri, res, main_sample, perf)
-    if CONFIG.get("index_ols"):
-        fits, coefs, points, missing = index_ols(ri, hiv_m, pop)
-        fits.to_csv(OUT_DIR / "index_ols_fits.csv", index=False)
-        coefs.to_csv(OUT_DIR / "index_ols_coefs.csv", index=False)
-        points.to_csv(OUT_DIR / "index_ols_points.csv", index=False)
-        missing.to_csv(OUT_DIR / "index_ols_missing.csv", index=False)
-        index_ols_figures(points, fits)
-        print(f"Index OLS: {len(fits)} models, {CONFIG['index_ols']['years'][0]}-{CONFIG['index_ols']['years'][1]}.")
+    if CONFIG.get("index_lasso"):
+        il = index_lasso(ri, hiv_m)
+        for sec in ("section1", "section2"):
+            for k, d in (il[sec] or {}).items():               # fits, coefs, forecasts, missing, notes, acf
+                d.to_csv(OUT_DIR / f"index_lasso_{sec}_{k}.csv", index=False)
+        index_lasso_figures(il["section1"]["acf"])
+        print(f"Index LASSO: {len(il['section1']['fits'])} lag checks, "
+              f"{len(il['section2']['fits']) if il['section2'] else 0} Section 2 models.")
     if CONFIG.get("pooled_ols"):
         fits, coefs, missing, pts = pooled_ols(wide, county_hiv, P, main_sample)
         fits.to_csv(OUT_DIR / "pooled_ols_fits.csv", index=False)

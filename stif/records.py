@@ -49,9 +49,9 @@ def weighting_block(index_cfg, notes=()) -> dict:
 
 
 def index_ols_block(ols_cfg, cfg) -> dict:
-    """What the record says about the Index OLS models (D-50, D-52): settings and specifications only, so the block (and
+    """Index OLS is retired (D-85); kept so that the hash of an archived record can still be checked. What it says about the Index OLS models (D-50, D-52): settings and specifications only, so the block (and
     the hash) depends on the configuration, never on results."""
-    from .index_ols import DYNAMIC_OPTIONS
+    from .archive.index_ols.model import DYNAMIC_OPTIONS
     o = ols_cfg.normalised()
     return {"years": list(o.years),
             "unit": "regional index series w_bar(j,R,t), one observation per year",
@@ -74,6 +74,29 @@ def index_ols_block(ols_cfg, cfg) -> dict:
                           POP_SOURCES.get(cfg.pop_source, cfg.pop_source) + ")"}
 
 
+def index_lasso_block(lcfg, cfg) -> dict:
+    """What the record says about Index LASSO (D-85): settings and specification only, never results."""
+    from . import index_lasso as il
+    c = lcfg.normalised()
+    return {"regions": list(c.regions), "series": list(c.series), "section2": "run" if c.section2 else "not run",
+            "unit": "regional index series w_bar(j,R,t), one observation per year; observed years only (no 2024 STI "
+                    "forecasts)",
+            "section1_model": f"w(j,R,t) on an intercept and its own lags t-1 to t-{max(il.LAGS)}, per region and "
+                              "series",
+            "selection": "LASSO on standardised lags, exact path, penalty with the smallest AICc; OLS refit on the "
+                         "selected lags",
+            "evaluation": f"rolling origin, one year ahead: standardisation, penalty, lags and coefficients from the "
+                          f"years before the test year; first test year after {il.MIN_ROWS} usable years; benchmark "
+                          "the last value observed",
+            **({"section2_model": "HIV(R,t) on the lags of HIV and of the STIs selected in Section 1, by LASSO and by "
+                                  "OLS (regression benchmark; t-tests, F-test of the STI lags); the rolling origin "
+                                  "repeats the Section 1 selection on the years before each test year"}
+               if c.section2 else {}),
+            **({"imputation_pooling": f"a lag is selected when at least {il.KEEP_SHARE:.0%} of the panels keep it; LASSO "
+                                      "coefficients and RMSE averaged; OLS by Rubin's rules, F by D1"}
+               if cfg.mode == "impute" else {})}
+
+
 def pooled_ols_block(pooled_cfg, cfg) -> dict:
     """What the record says about the pooled county-year OLS by region (D-53): settings and specification only."""
     p = pooled_cfg.normalised()
@@ -88,9 +111,9 @@ def pooled_ols_block(pooled_cfg, cfg) -> dict:
                if cfg.mode == "impute" else {})}
 
 
-def index_record(res: dict, pc, ols=None, report_type: str = "sti_index", pooled=None) -> dict:
-    """The STI Index record. `ols` (index_ols.OLSConfig) adds the Index OLS block, only when the report builds that
-    section or is the Index OLS report (`report_type` "sti_index_ols"), so other reports keep their hash (D-50).
+def index_record(res: dict, pc, ols=None, report_type: str = "sti_index", pooled=None, lasso=None) -> dict:
+    """The STI Index record. `lasso` (index_lasso.LassoConfig) adds the Index LASSO block, only when the report shows
+    its results, so other reports keep their hash (D-85). `ols` is the same for the retired Index OLS (D-50).
     `pooled` (pooled_ols.PooledConfig) adds the pooled county-year OLS block the same way (report type
     "sti_index_pooled_ols": its tables and reproduction code, D-53)."""
     cfg = res["cfg"]
@@ -154,6 +177,8 @@ def index_record(res: dict, pc, ols=None, report_type: str = "sti_index", pooled
                    else "") + "; the index run's own regressions are recorded below")
             rec["evaluation_period"]["summary"] = f"Index OLS years {a}-{b}"
         rec["evaluation_period"]["index_ols_years"] = [a, b]
+    if lasso is not None:
+        rec["index_lasso"] = index_lasso_block(lasso, cfg)
     if pooled is not None:
         rec["pooled_ols"] = pooled_ols_block(pooled, cfg)
         a, b = pooled.normalised().years

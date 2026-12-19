@@ -217,8 +217,8 @@ def test_reports_have_no_author_unless_one_is_given(vt):
     """The author defaults to blank (no name under the title, none in the PDF metadata or the assets' report.qmd)."""
     import inspect
     from stif import pipeline, reports
-    for f in (pipeline.index_pdf, pipeline.index_assets, pipeline.index_ols_pdf, pipeline.index_ols_assets,
-              pipeline.ml_pdf, pipeline.ml_assets, reports.index_report, reports.index_ols_report, reports.ml_report):
+    for f in (pipeline.index_pdf, pipeline.index_assets, pipeline.ml_pdf, pipeline.ml_assets,
+              reports.index_report, reports.ml_report):
         assert inspect.signature(f).parameters["author"].default == "", f.__name__
     pdf, _ = pipeline.index_pdf(vt, archive=False, appendix=False)
     named, _ = pipeline.index_pdf(vt, author="A. Writer", archive=False, appendix=False)

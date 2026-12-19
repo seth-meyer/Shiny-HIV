@@ -81,8 +81,20 @@ regressions of the HIV index on each STI index (4 regions × HIV diagnoses and p
 effects and, beside them, county and year (two-way) fixed effects. Inference is CR2 with Satterthwaite degrees of
 freedom by default, or a wild cluster restricted bootstrap-t (Webb weights), or whichever of the two a placebo test
 shows has the truer 5% size. Also: robustness checks (between vs within, leave one county out, single-year
-cross-sections), pooled OLS by region, and **Index OLS**, regional time-series regressions of each HIV index on the
-STI indexes (own-region, cross-region and AR(1) models), with tables you can export as Markdown, LaTeX or PNG.
+cross-sections), pooled OLS by region, and **Index LASSO**, which selects the lags that predict each regional
+index and tests whether the STI lags predict the HIV index, with tables you can export as Markdown, LaTeX or PNG.
+
+**Index LASSO** works in two steps. Section 1 takes the regions and series you tick (HIV, gonorrhea, chlamydia, P&S
+syphilis) and lets LASSO choose among each index's values one, two and three years earlier; it also plots the ACF and
+PACF. Section 2 unlocks once HIV and at least one STI have been checked. It predicts the HIV index from the selected
+lags and compares LASSO with the last value observed and with a regression benchmark (OLS on all of those lags). Every
+test year is forecast from earlier years only.
+
+Index LASSO replaces Index OLS (releases 1.5.0 to 1.7.6), whose code is kept in
+[`stif/archive/index_ols`](stif/archive/index_ols/README.md):
+
+> The usefulness of Index OLS was not realized, as it needed additional refinement in methodology design to be useful.
+> It has been replaced by Index LASSO.
 
 <p align="center"><img src="docs/images/sti-index-performance.png" width="640" alt="Index performance for California: skill of an index-based HIV forecast over a naive persistence forecast for each region, HIV measure and STI, unweighted (hollow) and population-weighted (filled)"></p>
 
@@ -136,7 +148,7 @@ excluding them, or entering them at 1, 2.5 or 4 cases, is one click in the sideb
 
 ![Four pages of a Georgia HIV diagnoses forecast report: the configuration summary, the county forecast charts, the local Moran cluster map and a page of the mathematical appendix](docs/images/report-pages.png)
 
-The Forecasts and STI Index tabs (and Index OLS on its own) build **PDF reports**, section by section if you like, with
+The Forecasts and STI Index tabs build **PDF reports**, section by section if you like, with
 the full mathematical appendix. Every report records its state, counties, regional assignments, base year, weighting, model specification,
 evaluation period and suppression setting. A 12-character **configuration hash**, printed in each page footer,
 fingerprints the settings and the content of every data file. The hash identifies a configuration record; it is
@@ -257,10 +269,9 @@ configuration:
 uv run python scripts/make_report.py index --state TX --base-year 2019 --weighted
 uv run python scripts/make_report.py index --state CA --sections forecast trends     # a la carte
 uv run python scripts/make_report.py index --state CA --sti-forecast ols             # 2024 STIs by pooled OLS on the prior year
-uv run python scripts/make_report.py index_ols --state CA --ols-years 2008 2024 \
-    --ols-cross gonorrhea --ols-dynamic ar1 syphilis                                  # the Index OLS report
-uv run python scripts/make_report.py index --state CA --sections summary pooled_ols index_ols \
-    --pooled-years 2016 2024                                                         # pooled OLS and Index OLS in the main report
+uv run python scripts/make_report.py index --state CA --sections summary index_lasso \
+    --lasso-regions R1 R2 --lasso-series hiv gonorrhea --lasso-section2              # Index LASSO, Sections 1 and 2
+uv run python scripts/make_report.py index --state CA --sections summary pooled_ols --pooled-years 2016 2024    # pooled OLS
 uv run python scripts/make_report.py forecast --state CA --interactions own_x_cov --spatial own \
     --models Ridge LASSO "Elastic net" --county 06037
 uv run python scripts/make_report.py index --state MN --weighted --assets ~/Desktop/mn --no-appendix   # Report Assets

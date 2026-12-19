@@ -15,7 +15,7 @@ import numpy as np
 from . import assets, codegen, data
 from . import forecast as fc
 from . import imputation as imp
-from . import index_ols as io
+from . import index_lasso as il
 from . import pooled_ols as po
 from . import records, reports
 from . import sti_forecast as sf
@@ -152,15 +152,6 @@ def _no_overlap_message(cfg: si.IndexConfig, res: dict) -> str:
     return msg + notes.get(cfg.state, "")
 
 
-def _ols_for(run: dict, sections: list[str], ols) -> tuple:
-    """(OLSConfig, Index OLS results) when the report builds the Index OLS section, else (None, None)."""
-    if "index_ols" not in sections:
-        return None, None
-    o = (ols or io.OLSConfig()).normalised()
-    watchdog.beat("Index OLS")
-    return o, io.compute(run["res"], o)
-
-
 def _pooled_for(run: dict, sections: list[str], pooled) -> tuple:
     """(PooledConfig, pooled results) when the report builds the pooled OLS section, else (None, None). Default
     window: the main sample's years (D-54)."""
@@ -172,41 +163,41 @@ def _pooled_for(run: dict, sections: list[str], pooled) -> tuple:
 
 
 def index_pdf(run: dict, author: str = "", archive: bool = True, appendix: bool = True,
-              sections: list[str] | None = None, ols=None, pooled=None) -> tuple[bytes, dict]:
+              sections: list[str] | None = None, lasso: dict | None = None, pooled=None) -> tuple[bytes, dict]:
     """The STI Index PDF; `sections` (keys of reports.INDEX_SECTION_LABELS) builds only those sections, a la carte
-    (D-46); None builds the default set (all but the opt-in Index OLS and pooled OLS). `ols` (index_ols.OLSConfig)
-    sets the Index OLS section's models and `pooled` (pooled_ols.PooledConfig) the pooled OLS section's window when
-    those sections are chosen. The configuration summary and record are always included."""
+    (D-46); None builds the default set (all but the opt-in Index LASSO and pooled OLS). `lasso` is the
+    result of run_index_lasso on this run, or None when it was not run (the section then says so); `pooled`
+    (pooled_ols.PooledConfig) sets the pooled OLS section's window. The configuration summary and record are always included."""
     sections = reports.index_sections(sections)
-    o, ols_res = _ols_for(run, sections, ols)
+    lasso = lasso if "index_lasso" in sections else None
     p, pooled_res = _pooled_for(run, sections, pooled)
-    rec = {**records.index_record(run["res"], run["pc"], ols=o, pooled=p), "math_appendix": bool(appendix),
-           "report_sections": sections}
+    rec = {**records.index_record(run["res"], run["pc"], lasso=lasso["cfg"] if lasso else None, pooled=p),
+           "math_appendix": bool(appendix), "report_sections": sections}
     if pooled_res is not None:
         pooled_res["config_hash"] = rec["config_hash"]           # the tables cite the report's own hash
     with BUILD_LOCK:
         pdf = reports.index_report(run["res"], run["pc"], run["bt"], rec, author=author, appendix=appendix,
-                                   sections=sections, ols_res=ols_res, pooled_res=pooled_res)
+                                   sections=sections, lasso_res=lasso, pooled_res=pooled_res)
     if archive:
         reports.archive(pdf, rec)
     return pdf, rec
 
 
 def index_assets(run: dict, author: str = "", appendix: bool = True,
-                 archive: bool = True, sections: list[str] | None = None, ols=None,
+                 archive: bool = True, sections: list[str] | None = None, lasso: dict | None = None,
                  pooled=None) -> tuple[bytes, str]:
     """Report Assets (stif/assets.py): report.qmd + the PDF's figures and tables, same configuration hash."""
     sections = reports.index_sections(sections)
-    o, ols_res = _ols_for(run, sections, ols)
+    lasso = lasso if "index_lasso" in sections else None
     p, pooled_res = _pooled_for(run, sections, pooled)
-    rec = {**records.index_record(run["res"], run["pc"], ols=o, pooled=p), "math_appendix": bool(appendix),
-           "report_sections": sections}
+    rec = {**records.index_record(run["res"], run["pc"], lasso=lasso["cfg"] if lasso else None, pooled=p),
+           "math_appendix": bool(appendix), "report_sections": sections}
     if pooled_res is not None:
         pooled_res["config_hash"] = rec["config_hash"]
     cap = {"pdf": False}
     with BUILD_LOCK:
         reports.index_report(run["res"], run["pc"], run["bt"], rec, author=author, appendix=appendix, capture=cap,
-                             sections=sections, ols_res=ols_res, pooled_res=pooled_res)
+                             sections=sections, lasso_res=lasso, pooled_res=pooled_res)
         zbytes, name = assets.build(cap, rec, rec["report_type"])
     if archive:
         reports.archive_extra(zbytes, rec, "assets")
@@ -214,11 +205,12 @@ def index_assets(run: dict, author: str = "", appendix: bool = True,
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Index OLS (D-50): on demand after an index run; its own report
+# Index LASSO (D-85) and pooled OLS (D-53): on demand after an index run
 # ---------------------------------------------------------------------------------------------------------------------
-def run_index_ols(run: dict, ols) -> dict:
-    """The Index OLS models of a finished index run (fast: closed-form OLS on yearly regional series)."""
-    return io.compute(run["res"], ols)
+def run_index_lasso(run: dict, lcfg, previous: dict | None = None) -> dict:
+    """Index LASSO on a finished index run. With `previous`, a Section 1 result, only Section 2 is computed."""
+    watchdog.beat("Index LASSO")
+    return il.add_section2(run["res"], previous) if previous is not None else il.compute(run["res"], lcfg)
 
 
 def run_pooled_ols(run: dict, pooled) -> dict:
@@ -229,36 +221,6 @@ def run_pooled_ols(run: dict, pooled) -> dict:
     out["config_hash"] = records.index_record(run["res"], run["pc"], pooled=p,
                                               report_type="sti_index_pooled_ols")["config_hash"]
     return out
-
-
-def index_ols_pdf(run: dict, ols, author: str = "", archive: bool = True,
-                  appendix: bool = True) -> tuple[bytes, dict]:
-    """The Index OLS report: its own record (report type sti_index_ols, the index configuration plus the Index OLS
-    block), so its hash differs from the index report's."""
-    o = ols.normalised()
-    ols_res = io.compute(run["res"], o)
-    rec = {**records.index_record(run["res"], run["pc"], ols=o, report_type="sti_index_ols"),
-           "math_appendix": bool(appendix)}
-    with BUILD_LOCK:
-        pdf = reports.index_ols_report(run["res"], ols_res, rec, author=author, appendix=appendix)
-    if archive:
-        reports.archive(pdf, rec)
-    return pdf, rec
-
-
-def index_ols_assets(run: dict, ols, author: str = "", appendix: bool = True,
-                     archive: bool = True) -> tuple[bytes, str]:
-    o = ols.normalised()
-    ols_res = io.compute(run["res"], o)
-    rec = {**records.index_record(run["res"], run["pc"], ols=o, report_type="sti_index_ols"),
-           "math_appendix": bool(appendix)}
-    cap = {"pdf": False}
-    with BUILD_LOCK:
-        reports.index_ols_report(run["res"], ols_res, rec, author=author, appendix=appendix, capture=cap)
-        zbytes, name = assets.build(cap, rec, rec["report_type"])
-    if archive:
-        reports.archive_extra(zbytes, rec, "assets")
-    return zbytes, name
 
 
 def default_index_config(state: str, **overrides) -> si.IndexConfig:
@@ -279,19 +241,17 @@ def default_index_config(state: str, **overrides) -> si.IndexConfig:
 # ---------------------------------------------------------------------------------------------------------------------
 # Reproduction code (stif/codegen.py): the same record, so the bundle carries the PDF's configuration hash
 # ---------------------------------------------------------------------------------------------------------------------
-def index_code(run: dict, langs: list[str], archive: bool = True, ols=None, pooled=None,
+def index_code(run: dict, langs: list[str], archive: bool = True, lasso=None, pooled=None,
                report_type: str | None = None) -> tuple[bytes, str]:
-    """Reproduction code for the index report; with `ols` (index_ols.OLSConfig) the scripts also rebuild the Index OLS
-    models and the record carries their block (the Index OLS report's own code, D-50); with `pooled`
-    (pooled_ols.PooledConfig) the pooled county-year OLS by region (D-53). `report_type` "sti_index" gives the STI
-    Index report's own record, so code for a report with those sections carries the PDF's hash (D-54); by default
-    the type follows the models (the Index OLS report, or the pooled tables)."""
-    o = ols.normalised() if ols is not None else None
+    """Reproduction code for the index report. With `lasso` (index_lasso.LassoConfig) the scripts also rebuild Index
+    LASSO (D-85); with `pooled` (pooled_ols.PooledConfig) the pooled county-year OLS by region (D-53). `report_type`
+    "sti_index" gives the STI Index report's own record, so code for a report with those sections carries the PDF's
+    hash (D-54); by default pooled OLS alone is the pooled tables' own record."""
+    c = lasso.normalised() if lasso is not None else None
     p = pooled.normalised() if pooled is not None else None
-    kind = report_type or ("sti_index_ols" if o is not None else "sti_index_pooled_ols" if p is not None
-                           else "sti_index")
-    rec = records.index_record(run["res"], run["pc"], ols=o, report_type=kind, pooled=p)
-    zbytes, name = codegen.index_bundle(run, rec, langs, ols=o, pooled=p)
+    kind = report_type or ("sti_index_pooled_ols" if p is not None else "sti_index")
+    rec = records.index_record(run["res"], run["pc"], lasso=c, report_type=kind, pooled=p)
+    zbytes, name = codegen.index_bundle(run, rec, langs, lasso=c, pooled=p)
     if archive:
         reports.archive_code(zbytes, rec)
     return zbytes, name

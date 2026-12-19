@@ -31,104 +31,47 @@ def series(cache, region: str) -> pd.DataFrame:
     return ri[ri["region"] == region].pivot(index="year", columns="disease", values="w_bar").sort_index()
 
 
-def fit_and_trends_fig(cache) -> go.Figure:
-    """Index OLS, one point per year: a dropdown over region x HIV measure shows that region's yearly HIV index
-    (dots), the value the three-STI model fits for each year (line) and the three STI indexes (thin lines). The
-    year the STI values are forecasts is shaded; the dotted line is the base year, where every regional index is 1.
-    # R: ggplot(d, aes(year, value, colour = series)) + geom_line() + facet by dropdown (plotly::layout updatemenus)"""
-    o, run = cache["ols_res"], cache["run"]
-    cfg = run["cfg"]
-    fits, pts = o["fits"], o["points"]
-    combos = [(r, h) for h in HIV for r in cfg.regions]
-    fig = go.Figure()
-    buttons = []
-    n_tr = 5
+def rolling_fig(cache) -> go.Figure:
+    """Index LASSO, Section 2, year by year: a dropdown over HIV measure x region shows the observed HIV index and, for
+    each test year, the last value observed, LASSO's forecast and the regression benchmark's. Each forecast uses
+    earlier years only.
+    # R: ggplot(fc, aes(year, value, colour = method)) + geom_line(), one plot per design behind a dropdown"""
+    res, cfg = cache["lasso_res"], cache["run"]["cfg"]
+    fits, fc = res["section2"]["fits"], res["section2"]["forecasts"]
+    combos = [(q.region, q.measure) for q in fits.itertuples() if q.n_forecasts > 0]
+    fig, buttons, titles = go.Figure(), [], []
     for k, (r, h) in enumerate(combos):
-        s = series(cache, r)
-        p = pts[(pts["family"] == "own") & (pts["hiv"] == h) & (pts["region"] == r)].sort_values("year")
-        vis = k == 0
-        fig.add_trace(go.Scatter(x=p["year"], y=p["y"], mode="lines+markers", name=f"{LABEL[h]} index (observed)",
-                                 visible=vis, line=dict(color=INK, width=2), marker=dict(size=7),
-                                 hovertemplate="%{x}: %{y:.2f}<extra>observed</extra>"))
-        fig.add_trace(go.Scatter(x=p["year"], y=p["yhat"], mode="lines", name="fitted by the three STI indexes",
-                                 visible=vis, line=dict(color=REGION_COLORS[r], width=3, dash="dash"),
-                                 hovertemplate="%{x}: %{y:.2f}<extra>fitted</extra>"))
-        for j in STI:
-            fig.add_trace(go.Scatter(x=s.index, y=s[j], mode="lines", name=f"{LABEL[j]} index", visible=vis,
-                                     line=dict(color=STI_COLOR[j], width=1.3),
-                                     hovertemplate="%{x}: %{y:.2f}<extra>" + LABEL[j] + "</extra>"))
-        f = fits[(fits["family"] == "own") & (fits["hiv"] == h) & (fits["region"] == r)].iloc[0]
-        title = (f"{_label(cache, r)}, {LABEL[h]}: R² {f['r2']:.2f}, F-test p "
-                 f"{'< 0.001' if f['p_F'] < 0.001 else '= ' + format(f['p_F'], '.3f')}, Durbin-Watson {f['dw']:.2f}, "
-                 f"{int(f['n'])} yearly values")
-        mask = [False] * (len(combos) * n_tr)
-        for i in range(n_tr):
-            mask[k * n_tr + i] = True
-        buttons.append(dict(label=f"{r} {LABEL[h]}", method="update",
-                            args=[{"visible": mask}, {"title.text": title}]))
-        if k == 0:
-            first_title = title
-    base = cfg.base_year
-    fig.add_hline(y=1, line_dash="dot", line_color=MUTED)
-    fig.add_vline(x=base, line_dash="dot", line_color=MUTED, annotation_text=f"base year {base}",
-                  annotation_position="top left")
-    for y in o["estimated_years"]:
-        fig.add_vrect(x0=y - 0.5, x1=y + 0.5, fillcolor=MUTED, opacity=0.15, line_width=0,
-                      annotation_text="STI forecast", annotation_position="top left")
-    fig.update_layout(title=dict(text=first_title, font=dict(size=13)), height=470, hovermode="x unified",
-                      xaxis_title="Year", yaxis_title=f"Index (1 = region's {base} average)",
+        s = series(cache, r)[h].dropna()
+        d = fc[(fc["region"] == r) & (fc["measure"] == h)]
+        f = fits[(fits["region"] == r) & (fits["measure"] == h)].iloc[0]
+        for x, y, name, color, width in (
+                (s.index, s, f"{LABEL[h]} index (observed)", INK, 2.5),
+                (d["year"], d["naive"], "Last value observed (naive)", MUTED, 1.8),
+                (d["year"], d["lasso"], "LASSO", REGION_COLORS[r], 2.2),
+                (d["year"], d["ols"], "Regression benchmark", "#7a5195", 1.5)):
+            fig.add_trace(go.Scatter(x=x, y=y, mode="lines+markers", name=name, visible=k == 0,
+                                     line=dict(color=color, width=width, dash=None if width == 2.5 else "dot"),
+                                     hovertemplate="%{x}: %{y:.2f}<extra>" + name + "</extra>"))
+        titles.append(f"{_label(cache, r)}, {LABEL[h]}: typical error {f['rmse_naive']:.3f} last value, "
+                      f"{f['rmse_lasso']:.3f} LASSO, {f['rmse_ols']:.3f} benchmark")
+        mask = [i // 4 == k for i in range(4 * len(combos))]
+        buttons.append(dict(label=f"{r} {LABEL[h]}", method="update", args=[{"visible": mask},
+                                                                           {"title.text": titles[-1]}]))
+    fig.update_layout(title=dict(text=titles[0], font=dict(size=13)), height=440, hovermode="x unified",
+                      xaxis_title="Year", yaxis_title=f"Index (1 = region's {cfg.base_year} average)",
                       margin=dict(l=60, r=20, t=110, b=50), legend=dict(orientation="h", y=-0.2),
                       paper_bgcolor="rgba(0,0,0,0)",
-                      updatemenus=[dict(buttons=buttons, direction="down", x=0, xanchor="left", y=1.22,
+                      updatemenus=[dict(buttons=buttons, direction="down", x=0, xanchor="left", y=1.24,
                                         yanchor="top", showactive=True)])
     return menu_header(fig)
 
 
-def levels_vs_changes(cache) -> pd.DataFrame:
-    """For each primary Index OLS design: R² of the yearly regression (levels, as in the Index OLS table) and R² of the
-    same regression on year-to-year changes (each index minus the year before). A fit that comes from shared upward
-    trends loses most of its R² once the trends are removed. The changes regression is computed here, from the run's
-    regional series, with the same window as Index OLS.
-    # R: summary(lm(diff(hiv) ~ diff(gon) + diff(chl) + diff(syp)))$r.squared"""
-    o, cfg = cache["ols_res"], cache["run"]["cfg"]
-    a, b = o["cfg"].years
-    fits = o["fits"]
-    rows = []
-    for h in HIV:
-        for r in cfg.regions:
-            s = series(cache, r).loc[a:b]
-            d = s.diff().dropna()
-            X = np.column_stack([np.ones(len(d)), d[list(STI)].to_numpy()])
-            y = d[h].to_numpy()
-            beta, *_ = np.linalg.lstsq(X, y, rcond=None)
-            e = y - X @ beta
-            r2c = 1 - float(e @ e) / float(((y - y.mean()) ** 2).sum())
-            f = fits[(fits["family"] == "own") & (fits["hiv"] == h) & (fits["region"] == r)].iloc[0]
-            rows.append({"region": r, "hiv": h, "design": f"{r} {LABEL[h]}", "r2_levels": float(f["r2"]),
-                         "r2_changes": r2c, "n_changes": len(d)})
-    return pd.DataFrame(rows)
-
-
-def levels_vs_changes_fig(cache) -> go.Figure:
-    """Grouped bars: R² of the yearly regression in levels beside R² on year-to-year changes, one pair per design.
-    # R: ggplot(d, aes(design, r2, fill = kind)) + geom_col(position = "dodge")"""
-    d = levels_vs_changes(cache)
-    fig = go.Figure()
-    fig.add_bar(x=d["design"], y=d["r2_levels"], name="Yearly values (the Index OLS table)", marker_color=INK,
-                hovertemplate="%{x}<br>R² of yearly values %{y:.2f}<extra></extra>")
-    fig.add_bar(x=d["design"], y=d["r2_changes"], name="Year-to-year changes (trend removed)", marker_color="#c9a227",
-                hovertemplate="%{x}<br>R² of year-to-year changes %{y:.2f}<extra></extra>")
-    fig.update_layout(barmode="group", height=380, yaxis=dict(title="R²", range=[0, 1]), margin=dict(l=60, r=20, t=20, b=90),
-                      legend=dict(orientation="h", y=1.12), paper_bgcolor="rgba(0,0,0,0)")
-    return fig
-
-
 def trend_correlations(cache) -> pd.DataFrame:
-    """Correlation of each index with the calendar year, by region, over the Index OLS window: how strongly each series
-    simply trends. Hover-free table; read across a row to see the series share a direction.
+    """Correlation of each index with the calendar year, by region, over the years both HIV and the STIs are
+    observed: how strongly each series simply trends. Hover-free table; read across a row to see the series share a direction.
     # R: sapply(series, cor, y = year)"""
     cfg = cache["run"]["cfg"]
-    a, b = cache["ols_res"]["cfg"].years
+    a, b = 2008, 2023
     rows = []
     for r in cfg.regions:
         s = series(cache, r).loc[a:b]
@@ -204,39 +147,15 @@ def performance_bars_fig(cache) -> go.Figure:
     return menu_header(fig)
 
 
-def ols_summary(cache, region: str, hiv: str) -> str:
-    """The Index OLS fit of one region and HIV measure, in sentences (the practice cell's output).
-    # R: broom::glance(lm(...)); car::durbinWatsonTest(); car::vif()"""
-    o = cache["ols_res"]
-    f = o["fits"][(o["fits"]["family"] == "own") & (o["fits"]["hiv"] == hiv) & (o["fits"]["region"] == region)]
-    if f.empty:
-        return f"No Index OLS estimate for {region}, {LABEL[hiv]}."
-    f = f.iloc[0]
-    c = o["coefs"][(o["coefs"]["family"] == "own") & (o["coefs"]["hiv"] == hiv) & (o["coefs"]["region"] == region)]
-    c = c[c["term"] != "const"]
+def lasso_summary(cache, region: str, hiv: str) -> str:
+    """Both sections of Index LASSO for one region and HIV measure, in sentences (the practice cell's output).
+    # R: cat(script_lines(section1), script_lines(section2), sep = "\\n")"""
+    from stif import index_lasso as il
+    res = cache["lasso_res"]
     lab = _label(cache, region)
-    pF = "< 0.001" if f["p_F"] < 0.001 else f"= {f['p_F']:.3f}"
-    lines = [f"{lab}, {LABEL[hiv]} index on the gonorrhea, chlamydia and syphilis indexes, {int(f['n'])} yearly values "
-             f"({int(f['first_year'])}-{int(f['last_year'])}), {int(f['df'])} residual degrees of freedom.",
-             f"R² = {f['r2']:.2f}: the three indexes together account for {f['r2']:.0%} of the yearly ups and downs "
-             f"of the HIV index. F-test p {pF}.",
-             "Single coefficients: " + "; ".join(f"{LABEL[t]} {e:+.2f} (p = {p:.3f})" for t, e, p in
-                                                  zip(c["term"], c["est"], c["p"])) + "."]
-    sig = int((c["p"] < 0.05).sum())
-    if f["p_F"] < 0.05 and sig == 0:
-        lines.append("The F-test is significant but no single coefficient is: the three indexes move together, so "
-                     "together they track the HIV index but none can be singled out.")
-    elif f["p_F"] < 0.05:
-        lines.append(f"The F-test is significant and {sig} of the 3 coefficients {'is' if sig == 1 else 'are'} "
-                     "individually significant: read them with the overlap in mind.")
-    else:
-        lines.append("The F-test is not significant: with this few yearly values, the three indexes do not clearly "
-                     "track this HIV index.")
-    lines.append(f"Largest VIF {f['vif']:.1f}" + (" (above 10: the indexes overlap strongly)." if f["vif"] > 10 else ".")
-                 + f" Durbin-Watson {f['dw']:.2f}"
-                 + (" (far from 2: yearly leftovers follow each other, so the standard errors are too small)."
-                    if abs(f["dw"] - 2) > 1 else " (near 2: no strong sign of that problem)."))
-    return "\n".join(lines)
+    pick = lambda sec, j: next(x for x in il.script_lines(res, sec, j) if x.startswith(lab + ":"))      # noqa: E731
+    return "\n".join(["Section 1, the lags selected:", *[f"  {pick(1, j)}" for j in (hiv, *STI)],
+                      "Section 2, the HIV index on those lags:", f"  {pick(2, hiv)}"])
 
 
 def skill_summary(cache, region: str, hiv: str, sti: str) -> str:

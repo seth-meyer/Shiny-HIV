@@ -1,4 +1,4 @@
-"""Index OLS (D-50): regional time-series regressions of the HIV index on regional STI indexes.
+"""Archived Index OLS (D-50, D-85): regional time-series regressions of the HIV index on regional STI indexes.
 
 Checks, each cheap (CLAUDE.md: treat each reused formula and sign convention as wrong until a test passes):
 * OLS, its F-test, R², Durbin-Watson and VIF against independent formulas (lstsq, the R² form of F, regressions of
@@ -10,21 +10,18 @@ Checks, each cheap (CLAUDE.md: treat each reused formula and sign convention as 
 * centring the interaction leaves the fit, γ and F unchanged and makes ρ the persistence at the mean STI index;
 * D1 is the classical F, on the classical df, when nothing is imputed; Rubin pooling of identical imputations is OLS;
 * tables print, export to Markdown / LaTeX / PNG, and R prints them as Python does;
-* reports: the Index OLS report builds, the section enters the main report only when ticked, and a report without it
-  keeps the hash it had before D-50;
-* reproduction: the Python script reproduces the app exactly (exclude and multiple imputation), R to rounding.
+* the archived report builds and its hash still verifies; the app offers Index OLS nowhere; its note is documented.
+
+Index OLS is retired (D-85): this file keeps stif/archive/index_ols working. The tests of its reproduction scripts are in
+stif/archive/index_ols/removed/test_index_ols.py.txt.
 
 # R: testthat::expect_equal(coef(lm(y ~ g + c + s)), app$est, tolerance = 1e-12)
 """
 from __future__ import annotations
 
 import dataclasses
-import io as _io
-import os
 import shutil
 import subprocess
-import sys
-import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -46,7 +43,7 @@ def _toy(n=14, seed=3):
 
 
 def test_ols_matches_independent_formulas():
-    from stif import index_ols as io
+    from stif.archive.index_ols import model as io
     y, X = _toy()
     f = io.ols(y, X, intercept=True)
     beta, *_ = np.linalg.lstsq(X, y, rcond=None)
@@ -70,7 +67,7 @@ def test_ols_matches_independent_formulas():
 
 
 def test_no_intercept_is_uncentred_and_tests_every_coefficient():
-    from stif import index_ols as io
+    from stif.archive.index_ols import model as io
     y, X = _toy()
     f = io.ols(y, X[:, 1:], intercept=False)
     e = y - X[:, 1:] @ f["beta"]
@@ -79,7 +76,7 @@ def test_no_intercept_is_uncentred_and_tests_every_coefficient():
 
 
 def test_too_few_years_and_collinearity_are_reasons_not_crashes():
-    from stif import index_ols as io
+    from stif.archive.index_ols import model as io
     y, X = _toy(n=4)
     assert io.ols(y, X, True) == "4 years for 4 parameters"
     y, X = _toy()
@@ -88,7 +85,7 @@ def test_too_few_years_and_collinearity_are_reasons_not_crashes():
 
 
 def test_d1_is_the_classical_f_when_nothing_is_imputed():
-    from stif import index_ols as io
+    from stif.archive.index_ols import model as io
     y, X = _toy()
     f = io.ols(y, X, True)
     S = f["S"]
@@ -99,7 +96,7 @@ def test_d1_is_the_classical_f_when_nothing_is_imputed():
 
 
 def test_d1_shrinks_and_loses_df_with_between_imputation_variance():
-    from stif import index_ols as io
+    from stif.archive.index_ols import model as io
     y, X = _toy()
     f = io.ols(y, X, True)
     S = f["S"]
@@ -112,7 +109,7 @@ def test_d1_shrinks_and_loses_df_with_between_imputation_variance():
 
 
 def test_markdown_and_latex_exports_keep_the_stars():
-    from stif import index_ols as io
+    from stif import ols_tools as io
     from stif.tables import NumTable, fmt_coefse, fmt_ftest
     assert fmt_coefse(0.1234, 0.0456, 0.004) == "0.123*** (0.046)"
     assert fmt_coefse(-0.5, 0.2, 0.07) == "-0.500* (0.200)"
@@ -136,14 +133,14 @@ def nh_run():
 
 @pytest.fixture(scope="module")
 def nh_ols(nh_run):
-    from stif import index_ols as io
+    from stif.archive.index_ols import model as io
     o = io.OLSConfig(years=(2009, 2024), cross=("gonorrhea", "syphilis"), dynamic=("ar1", "chlamydia"))
     return io.compute(nh_run["res"], o)
 
 
 @needs_data
 def test_alignment_y_regressors_and_lag(nh_run, nh_ols):
-    from stif import index_ols as io
+    from stif.archive.index_ols import model as io
     ri = nh_run["res"]["region_index"]
     w = ri.set_index(["region", "disease", "year"])["w_bar"]
     P = nh_ols["points"]
@@ -168,7 +165,8 @@ def test_alignment_y_regressors_and_lag(nh_run, nh_ols):
 def test_prev_lag_is_prevalence_of_t_minus_1_in_the_diagnoses_model_only(nh_run, nh_ols):
     """D-52. Diagnoses(t) on own STI(t) and prevalence(t-1): the lag is t-1 (not t, not t+1), a window from 2008 starts
     in 2009, the coefficients are OLS on that frame, and every other design is exactly as without the option."""
-    from stif import index_ols as io
+    from stif.ols_tools import export_latex
+    from stif.archive.index_ols import model as io
     ri = nh_run["res"]["region_index"]
     w = ri.set_index(["region", "disease", "year"])["w_bar"]
     regions = list(nh_run["cfg"].regions)
@@ -207,12 +205,12 @@ def test_prev_lag_is_prevalence_of_t_minus_1_in_the_diagnoses_model_only(nh_run,
     assert "HIV prev.(t−1) δ" in nt_d.display().columns and "HIV prev.(t−1) δ" not in nt_p.display().columns
     assert "HIV prev.(t−1) δ" not in io.table_num(off, "own", "hiv_diagnoses").display().columns
     assert any(n.startswith("δ is the coefficient") for n in io.table_notes(on, "own", "hiv_diagnoses"))
-    assert r"$\delta$" in io.export_latex(nt_d, "T", io.table_notes(on, "own", "hiv_diagnoses"))
+    assert r"$\delta$" in export_latex(nt_d, "T", io.table_notes(on, "own", "hiv_diagnoses"))
 
 
 @needs_data
 def test_prev_lag_is_recorded_and_hashed_only_when_on(nh_run):
-    from stif import index_ols as io
+    from stif.archive.index_ols import model as io
     from stif import records
     o = io.OLSConfig(years=(2009, 2024))
     assert io.OLSConfig.from_record(o.as_record()) == o and o.diag_prev_lag is False
@@ -245,7 +243,7 @@ def test_fitted_plus_residual_is_observed_and_ols_reproduces(nh_ols):
 def test_centring_changes_rho_only(nh_run):
     """Uncentred and centred interactions span the same columns: same fit, same γ, same F; ρ moves to the
     persistence at the mean STI index (ρ_c = ρ_u + γ mean(z))."""
-    from stif import index_ols as io
+    from stif.archive.index_ols import model as io
     store = io.series_store(nh_run["res"]["region_index"])
     regions = list(nh_run["cfg"].regions)
     fr, _ = io.design_frame(store, "dynamic", "hiv_prevalence", "R3", "gonorrhea", regions, (2009, 2024))
@@ -270,7 +268,7 @@ def test_missing_designs_say_why(nh_ols):
 
 @needs_data
 def test_tables_have_one_row_per_region_and_r_prints_them_as_python(nh_ols, tmp_path):
-    from stif import index_ols as io
+    from stif.archive.index_ols import model as io
     from stif.tables import R_HELPERS
     for k in io.tables_in(nh_ols):
         nt = io.table_num(nh_ols, *k)
@@ -292,115 +290,25 @@ def test_tables_have_one_row_per_region_and_r_prints_them_as_python(nh_ols, tmp_
 
 
 @needs_data
-def test_reports_and_hash(nh_run):
-    from stif import index_ols as io
-    from stif import pipeline, records, reports
+def test_the_archived_report_builds_and_the_app_no_longer_offers_it(nh_run):
+    from stif import pipeline, records, reports, restore
+    from stif.archive.index_ols import methods, model as io, report
     o = io.OLSConfig(years=(2010, 2024), cross=("chlamydia",), dynamic=("ar1",))
-    pdf, rec = pipeline.index_ols_pdf(nh_run, o, archive=False, appendix=True)
+    pdf, rec = report.index_ols_pdf(nh_run, o, appendix=True)
     assert pdf[:5] == b"%PDF-" and rec["report_type"] == "sti_index_ols"
     assert rec["index_ols"]["years"] == [2010, 2024] and rec["index_ols"]["cross_stis"] == ["chlamydia"]
-    # a report without the section keeps the hash it had before D-50; with it, the block is recorded and hashed
-    base = records.index_record(nh_run["res"], nh_run["pc"])
-    _, r0 = pipeline.index_pdf(nh_run, archive=False, appendix=False, sections=["limits"], ols=o)
-    _, r1 = pipeline.index_pdf(nh_run, archive=False, appendix=False, sections=["limits", "index_ols"], ols=o)
-    assert "index_ols" not in r0 and r0["config_hash"] == base["config_hash"]
-    assert "index_ols" in r1 and r1["config_hash"] != r0["config_hash"]
-    _, r2 = pipeline.index_pdf(nh_run, archive=False, appendix=False, sections=["limits", "index_ols"],
-                               ols=io.OLSConfig(years=(2011, 2024)))
-    assert r2["config_hash"] != r1["config_hash"]                     # the window is configuration
-    assert "index_ols" not in reports.index_sections(None)            # off by default
-    cap = {"pdf": False}
-    reports.index_report(nh_run["res"], nh_run["pc"], nh_run["bt"], r1, appendix=False, capture=cap,
-                         sections=["index_ols"], ols_res=io.compute(nh_run["res"], o))
-    heads = [e["text"] for e in cap["log"] if e["kind"] in ("h1", "h2")]
-    assert "Index OLS: regional time-series regressions" in heads
-    assert any(e["kind"] == "table" and e["num"] is not None for e in cap["log"])
-    z, name = pipeline.index_ols_assets(nh_run, o, archive=False)
-    names = zipfile.ZipFile(_io.BytesIO(z)).namelist()
-    assert name.startswith("report_assets_index_ols_") and any(n.endswith("report.qmd") for n in names)
+    assert reports.record_hash(rec) == records.index_record(nh_run["res"], nh_run["pc"], ols=o,
+                                                            report_type="sti_index_ols")["config_hash"]
+    assert "index_ols" in methods.sections()
+    assert "index_ols" not in reports.INDEX_SECTION_LABELS and not hasattr(pipeline, "index_ols_pdf")
+    assert restore.INDEX_OLS_RETIRED in restore.settings(rec)["notes"]
 
 
-# ---- reproduction code -----------------------------------------------------------------------------------------------
-@pytest.fixture(scope="module")
-def data_dir(tmp_path_factory):
-    from stif import codegen
-    d = tmp_path_factory.mktemp("bundle_ols")
-    zipfile.ZipFile(_io.BytesIO(codegen.data_zip(include_restricted=False))).extractall(d)
-    return d / "parquet_data"
-
-
-def _script(run, o, lang, folder):
-    from stif import codegen, records
-    rec = records.index_record(run["res"], run["pc"], ols=o, report_type="sti_index_ols")
-    conf = codegen.index_config(run, rec, o)
-    folder.mkdir(parents=True, exist_ok=True)
-    for name, text in codegen.index_extras(run).items():
-        (folder / name).write_text(text, encoding="utf-8")
-    p = folder / codegen.script_name(conf, lang)
-    p.write_text(codegen.script(conf, lang), encoding="utf-8")
-    return p
-
-
-def _compare(ols_res, out: Path, tol: float):
-    for name, keys, cols in (("fits", ["family", "hiv", "region", "option"],
-                              ["n", "r2", "adj_r2", "F", "df2", "p_F", "dw", "vif", "max_lambda"]),
-                             ("coefs", ["family", "hiv", "region", "option", "term"], ["est", "se", "df", "p", "lambda"]),
-                             ("points", ["family", "hiv", "region", "option", "year"], ["y", "yhat", "population"])):
-        a = ols_res[name].copy()
-        b = pd.read_csv(out / f"index_ols_{name}.csv", keep_default_na=False, na_values=[""])
-        for d in (a, b):
-            d["option"] = d["option"].fillna("").astype(str)
-        m = a.merge(b, on=keys, suffixes=("_a", "_b"))
-        assert len(m) == len(a) == len(b), (name, len(a), len(b), len(m))
-        for c in cols:
-            u, v = m[f"{c}_a"].astype(float).to_numpy(), m[f"{c}_b"].astype(float).to_numpy()
-            assert (np.isnan(u) == np.isnan(v)).all(), (name, c)
-            if np.isfinite(u).any():
-                err = np.nanmax(np.abs(u - v) / np.maximum(1, np.abs(u)))
-                assert err <= tol, (name, c, err)
-
-
-@needs_data
-@pytest.mark.parametrize("mode,prev_lag", [("exclude", False), ("exclude", True), ("impute", True)])
-def test_python_script_reproduces_index_ols_exactly(mode, prev_lag, data_dir, tmp_path):
-    from stif import index_ols as io
-    from stif import pipeline
-    kw = dict(wcb_draws=199, mode="exclude") if mode == "exclude" else dict(wcb_draws=199, mi_imputations=6)
-    run = pipeline.run_index(pipeline.default_index_config("NH", **kw))
-    o = io.OLSConfig(years=(2009, 2024), cross=("gonorrhea",), dynamic=("ar1", "syphilis"), diag_prev_lag=prev_lag)
-    res = io.compute(run["res"], o)
-    if mode == "impute":
-        assert res["imputations"] == 6 and (res["fits"]["df2"] <= res["fits"]["df"]).all()
-    assert (res["coefs"]["term"] == "prev_lag").any() == prev_lag
-    p = _script(run, o, "python", tmp_path / "s")
-    out = tmp_path / "out"
-    env = dict(os.environ, STIF_DATA_DIR=str(data_dir), STIF_OUT_DIR=str(out), MPLBACKEND="Agg")
-    r = subprocess.run([sys.executable, "-I", p.name], cwd=p.parent, env=env, capture_output=True, text=True,
-                       timeout=1800)
-    assert r.returncode == 0, r.stderr[-3000:]
-    _compare(res, out, 0.0)
-    assert (out / "fig_index_ols_own_hiv_prevalence.png").exists()
-
-
-@needs_data
-@pytest.mark.skipif(RSCRIPT is None, reason="Rscript not installed")
-def test_r_script_reproduces_index_ols_to_rounding(nh_run, data_dir, tmp_path):
-    from stif import index_ols as io
-    sys.path.insert(0, str(Path(__file__).parent))
-    from test_codegen import CSV_HOOK, r_has
-    if not (r_has("arrow") or r_has("nanoparquet")):
-        for p in data_dir.rglob("*.parquet"):
-            if not p.with_suffix(".csv").exists():
-                pd.read_parquet(p).to_csv(p.with_suffix(".csv"), index=False)
-    for o in (io.OLSConfig(years=(2009, 2024), cross=("gonorrhea", "syphilis"), dynamic=("ar1", "chlamydia"),
-                           diag_prev_lag=True),
-              io.OLSConfig(years=(2008, 2016), cross=("chlamydia",), cross_intercept=False, dynamic=("gonorrhea",))):
-        res = io.compute(nh_run["res"], o)
-        p = _script(nh_run, o, "r", tmp_path / f"r{o.years[1]}")
-        out = tmp_path / f"out{o.years[1]}"
-        cmd = ([RSCRIPT, p.name] if (r_has("arrow") or r_has("nanoparquet"))
-               else [RSCRIPT, "-e", CSV_HOOK + f'source("{p.name}")'])
-        r = subprocess.run(cmd, cwd=p.parent, env=dict(os.environ, STIF_DATA_DIR=str(data_dir), STIF_OUT_DIR=str(out)),
-                           capture_output=True, text=True, timeout=1800)
-        assert r.returncode == 0, r.stderr[-3000:]
-        _compare(res, out, 1e-6)
+def test_the_note_on_its_retirement_is_in_the_documentation():
+    note = ("The usefulness of Index OLS was not realized, as it needed additional refinement in methodology design to "
+            "be useful. It has been replaced by Index LASSO.")
+    root = Path(__file__).resolve().parents[1]
+    for f in ("stif/archive/index_ols/README.md", "README.md", "docs/METHODS.md", "docs/DECISIONS.md",
+              "scripts/manual_pages/p07_index_models.py"):
+        text = (root / f).read_text(encoding="utf-8").replace('"', " ").replace(">", " ")
+        assert note in " ".join(text.split()), f

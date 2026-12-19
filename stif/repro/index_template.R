@@ -597,138 +597,257 @@ index_performance <- function(rates, P) {
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
-# 4c. Index OLS: regional time-series regressions (the app's stif/index_ols.py; Methods M9; D-50)
+# 4c. Index LASSO: lag selection and prediction of the HIV index (the app's stif/index_lasso.py; Methods M11; D-85)
 # ---------------------------------------------------------------------------------------------------------------------
-# One observation per year: the regional index w_bar of section 2 over the window CONFIG$index_ols$years.
-#   own      HIV(R,t) = b0(R) + bG G(R,t) + bC C(R,t) + bS S(R,t) + e            (primary; b0(R) the region's intercept)
-#            with CONFIG$index_ols$diag_prev_lag: the HIV diagnoses model also + d PREV(R,t-1)           (D-52)
-#   cross    HIV(k,t) = b0 + sum_R bR STI(R,t) + e                                (ad hoc; one STI, every region)
-#   dynamic  primary + rho HIV(R,t-1) [+ gamma (HIV(t-1) - mean)(STI_t - mean)]  (supplemental; AR(1), cross interaction)
-# Classical OLS, as lm() would give: summary(lm(y ~ ., data = frame))$coefficients and $fstatistic.
-OLS_STIS <- c("gonorrhea", "chlamydia", "syphilis")
-OLS_DYNAMIC <- c("ar1", "gonorrhea", "chlamydia", "syphilis")
+# One observation per year: the regional index w_bar of section 2, observed years only (no 2024 STI forecasts).
+#   Section 1, per region and series:  w(R,t) = a + f1 w(R,t-1) + f2 w(R,t-2) + f3 w(R,t-3) + e
+#       LASSO on the exact path (as lars::lars would give), the penalty with the smallest AICc; OLS on the lags kept.
+#   Section 2, HIV only:  HIV(R,t) on the HIV and STI lags Section 1 selected, by LASSO and by lm() with all of them.
+# Rolling origin: year t is forecast from a model whose lags, penalty and coefficients come from the years before t,
+# against the last value observed.
+IL_SERIES <- c("hiv", "gonorrhea", "chlamydia", "syphilis")
+IL_LAGS <- 1:3; IL_MIN_ROWS <- 8; IL_MIN_FC <- 3; IL_ACF_LAGS <- 10; IL_EPS <- 1e-10
 
-ols_designs <- function() {
-  o <- CONFIG$index_ols
-  out <- list()
-  add <- function(f, h, r, opt) out[[length(out) + 1]] <<- list(family = f, hiv = h, region = r, option = opt)
-  for (h in HIV) for (r in REGIONS) add("own", h, r, "")
-  for (s in OLS_STIS[OLS_STIS %in% o$cross]) for (h in HIV) for (r in REGIONS) add("cross", h, r, s)
-  for (d in OLS_DYNAMIC[OLS_DYNAMIC %in% o$dynamic]) for (h in HIV) for (r in REGIONS) add("dynamic", h, r, d)
-  out
+il_series <- function(ri, r, j) {
+  # the observed index by year, every calendar year present (NA where missing); NULL without a series
+  g <- ri[ri$region == r & ri$disease == j & !(ri$is_estimate %in% TRUE) & is.finite(ri$w_bar), ]
+  if (!nrow(g)) return(NULL)
+  yrs <- seq(min(g$year), max(g$year))
+  setNames(as.numeric(g$w_bar[match(yrs, g$year)]), yrs)
 }
 
-series_get <- function(ri, r, j, yrs) {
-  g <- ri[ri$region == r & ri$disease == j, ]
-  as.numeric(g$w_bar[match(yrs, g$year)])
-}
-
-has_prev_lag <- function(family, hiv)       # the primary HIV diagnoses model + HIV prevalence(t-1), D-52
-  isTRUE(CONFIG$index_ols$diag_prev_lag) && family == "own" && hiv == "hiv_diagnoses"
-
-design_frame <- function(ri, family, hiv, region, option, years) {
-  yrs <- seq(as.integer(years[1]), as.integer(years[2]))
-  fr <- data.frame(year = yrs, y = series_get(ri, region, hiv, yrs))
-  if (family %in% c("own", "dynamic")) {
-    for (j in OLS_STIS) fr[[j]] <- series_get(ri, region, j, yrs)
-  } else {
-    for (r in REGIONS) fr[[r]] <- series_get(ri, r, option, yrs)
+il_lags <- function(ri, r, target, terms) {
+  # terms: data.frame(term, lag). Years with y and every lag observed
+  y <- il_series(ri, r, target)
+  if (is.null(y)) return(NULL)
+  yrs <- as.integer(names(y))
+  X <- matrix(NA_real_, length(yrs), nrow(terms))
+  for (i in seq_len(nrow(terms))) {
+    s <- il_series(ri, r, terms$term[i])
+    if (!is.null(s)) X[, i] <- unname(s[match(yrs - terms$lag[i], as.integer(names(s)))])
   }
-  if (has_prev_lag(family, hiv)) fr$prev_lag <- series_get(ri, region, "hiv_prevalence", yrs - 1)  # t-1, never t
-  if (family == "dynamic") fr$hiv_lag <- series_get(ri, region, hiv, yrs - 1)   # the lag from the full series
-  regs <- setdiff(names(fr), c("year", "y"))
-  empty <- regs[vapply(regs, function(k) all(is.na(fr[[k]])), logical(1))]
-  fr <- fr[, setdiff(names(fr), empty), drop = FALSE]
-  fr <- fr[stats::complete.cases(fr), , drop = FALSE]
-  if (family == "dynamic" && option != "ar1" && all(c("hiv_lag", option) %in% names(fr)) && nrow(fr))
-    fr[[paste0("x_", option)]] <- (fr$hiv_lag - mean(fr$hiv_lag)) * (fr[[option]] - mean(fr[[option]]))
-  fr
+  ok <- is.finite(y) & rowSums(!is.finite(X)) == 0
+  list(year = yrs[ok], y = unname(y[ok]), X = X[ok, , drop = FALSE])
 }
 
-ols_fit <- function(y, X, intercept) {
-  # b = (X'X)^-1 X'y; V = s2 (X'X)^-1, s2 = e'e/(n - p); F of the slopes; DW; max VIF = max diag(cor(Z)^-1)
-  n <- nrow(X); p <- ncol(X); df <- n - p
-  if (df < 1) return(sprintf("%d years for %d parameters", n, p))
-  if (qr(X)$rank < p) return("regressors are collinear in this window")
-  XtX <- crossprod(X)
-  beta <- drop(solve(XtX, crossprod(X, y)))
-  e <- drop(y - X %*% beta)
-  ssr <- sum(e^2)
-  V <- ssr / df * solve(XtX)
-  tss <- if (intercept) sum((y - mean(y))^2) else sum(y^2)
-  r2 <- if (tss > 0) 1 - ssr / tss else NA_real_
-  adj <- 1 - (1 - r2) * (if (intercept) n - 1 else n) / df
-  S <- if (intercept) seq_len(p)[-1] else seq_len(p)
-  k <- length(S)
-  Fs <- if (k > 0 && ssr > 0) drop(beta[S] %*% solve(V[S, S, drop = FALSE], beta[S])) / k else NA_real_
-  Z <- if (intercept) X[, -1, drop = FALSE] else X
-  vif <- if (ncol(Z) < 2) (if (ncol(Z) == 1) 1 else NA_real_) else {
-    C <- suppressWarnings(stats::cor(Z))
-    if (all(is.finite(C))) max(diag(solve(C))) else NA_real_
+lasso_path <- function(G, c, max_active) {
+  # knots (lambda, b) of min 1/2 b'Gb - c'b + lambda |b|_1, from max|c| to 0: between knots b moves by solve(G_AA, s)
+  p <- length(c); b <- numeric(p); r <- c; lam <- max(abs(r)); s <- numeric(p)
+  knots <- list(list(lam = lam, b = b))
+  if (lam <= IL_EPS) return(knots)
+  active <- which.max(abs(r)); s[active] <- sign(r[active])
+  for (it in seq_len(8 * p + 8)) {
+    if (length(active) > max_active) break
+    GA <- G[active, active, drop = FALSE]
+    if (qr(GA)$rank < length(active)) break
+    d <- solve(GA, s[active]); a <- drop(G[, active, drop = FALSE] %*% d)
+    step <- lam; event <- "end"; who <- 0; sg <- 0
+    for (j in setdiff(seq_len(p), active)) for (sj in c(1, -1)) {
+      den <- 1 - sj * a[j]; num <- lam - sj * r[j]
+      if (den > IL_EPS && num / den > IL_EPS && num / den < step - IL_EPS) {
+        step <- num / den; event <- "in"; who <- j; sg <- sj
+      }
+    }
+    for (i in seq_along(active)) if (abs(d[i]) > IL_EPS) {
+      q <- -b[active[i]] / d[i]
+      if (q > IL_EPS && q < step - IL_EPS) { step <- q; event <- "out"; who <- active[i] }
+    }
+    b[active] <- b[active] + step * d; r <- r - step * a; lam <- lam - step
+    if (event == "out") { b[who] <- 0; s[who] <- 0; active <- setdiff(active, who) }
+    if (event == "in") { active <- c(active, who); s[who] <- sg }
+    knots[[length(knots) + 1]] <- list(lam = max(lam, 0), b = b)
+    if (event == "end" || !length(active)) break
   }
-  list(beta = beta, V = V, df = df, n = n, p = p, k = k, r2 = r2, adj_r2 = adj, F = Fs,
-       dw = if (ssr > 0) sum(diff(e)^2) / ssr else NA_real_, vif = vif)
+  knots
 }
 
-index_ols <- function(ri, pop) {
-  o <- CONFIG$index_ols
-  fits <- list(); coefs <- list(); pts <- list(); miss <- list()
-  for (d in ols_designs()) {
-    key <- data.frame(family = d$family, hiv = d$hiv, region = d$region, option = d$option)
-    intercept <- d$family != "cross" || isTRUE(o$cross_intercept)
-    fr <- design_frame(ri, d$family, d$hiv, d$region, d$option, o$years)
-    if (!nrow(fr)) { miss[[length(miss) + 1]] <- cbind(key, reason = "no year in the window has every index"); next }
-    terms <- setdiff(names(fr), c("year", "y"))
-    X <- as.matrix(fr[, terms, drop = FALSE])
-    if (intercept) { X <- cbind(const = 1, X); terms <- c("const", terms) }
-    f <- ols_fit(fr$y, X, intercept)
-    if (is.character(f)) { miss[[length(miss) + 1]] <- cbind(key, reason = f); next }
-    se <- sqrt(diag(f$V))
-    tv <- ifelse(se > 0, f$beta / se, NA_real_)
-    coefs[[length(coefs) + 1]] <- cbind(key[rep(1, length(terms)), ], term = terms, est = unname(f$beta),
-                                        se = unname(se), df = f$df,
-                                        p = unname(2 * stats::pt(abs(tv), f$df, lower.tail = FALSE)), lambda = NA_real_)
-    pF <- if (f$k > 0 && is.finite(f$F)) stats::pf(f$F, f$k, f$df, lower.tail = FALSE) else NA_real_
-    fits[[length(fits) + 1]] <- cbind(key, n = f$n, p = f$p, df = f$df, k = f$k, intercept = intercept,
-                                      first_year = min(fr$year), last_year = max(fr$year), r2 = f$r2,
-                                      adj_r2 = f$adj_r2, F = f$F, df1 = f$k, df2 = f$df, p_F = pF, dw = f$dw,
-                                      vif = f$vif, max_lambda = NA_real_, imputations = 0)
-    pts[[length(pts) + 1]] <- cbind(key[rep(1, nrow(fr)), ], year = fr$year, y = fr$y, yhat = drop(X %*% f$beta))
+aicc <- function(rss, n, df) {
+  K <- df + 2
+  if (n - K - 1 < 1) Inf else n * log(rss / n) + 2 * K + 2 * K * (K + 1) / (n - K - 1)
+}
+
+lasso_aicc <- function(y, X) {
+  # the fit with the smallest AICc over the knots, coefficients on the index scale; a tie goes to the larger penalty
+  n <- nrow(X); p <- ncol(X)
+  if (n < IL_MIN_ROWS) return(sprintf("%d usable years (at least %d needed)", n, IL_MIN_ROWS))
+  mx <- colMeans(X); sx <- sqrt(colMeans(sweep(X, 2, mx)^2)); yc <- y - mean(y); tss <- sum(yc^2)
+  if (tss <= IL_EPS^2 || any(sx <= IL_EPS)) return("the index does not vary")
+  Z <- sweep(sweep(X, 2, mx), 2, sx, "/"); G <- crossprod(Z) / n; c <- drop(crossprod(Z, yc)) / n
+  best <- NULL
+  for (k in lasso_path(G, c, min(p, n - 4))) {
+    rss <- max(tss - 2 * n * sum(c * k$b) + n * drop(k$b %*% G %*% k$b), 1e-12 * tss)
+    crit <- aicc(rss, n, sum(k$b != 0))
+    if (is.null(best) || crit < best$aicc - 1e-9) best <- list(lam = k$lam, b = k$b, aicc = crit, r2 = 1 - rss / tss)
   }
-  yrs <- seq(as.integer(o$years[1]), as.integer(o$years[2]))
-  popr <- do.call(rbind, lapply(yrs, function(t) {
-    P <- pop_weights(pop, CONFIG$pop_source, t)
-    data.frame(region = REGIONS, year = t,
-               population = vapply(REGIONS, function(r) sum(P[CONFIG$assignment[[r]]], na.rm = TRUE), numeric(1)))
-  }))
-  P <- if (length(pts)) do.call(rbind, pts) else NULL
-  if (!is.null(P)) P <- merge(P, popr, by = c("region", "year"), all.x = TRUE, sort = FALSE)
-  list(fits = if (length(fits)) do.call(rbind, fits) else NULL, coefs = if (length(coefs)) do.call(rbind, coefs) else NULL,
-       points = P, missing = if (length(miss)) do.call(rbind, miss) else
-         data.frame(family = character(0), hiv = character(0), region = character(0), option = character(0),
-                    reason = character(0)))
+  best$beta <- best$b / sx; best$const <- mean(y) - sum(mx * best$beta)
+  best
 }
 
-index_ols_figures <- function(io) {
-  # Observed regional HIV index against the fitted X'b, one panel per region (stacked), y = x line, point radius
-  # proportional to the region's population that year (one scale), year labels.
-  if (!requireNamespace("ggplot2", quietly = TRUE) || is.null(io$points)) return(invisible())
+il_ols <- function(y, X) {
+  # classical OLS with an intercept, as lm(y ~ X); NULL when it cannot be fitted
+  X <- cbind(1, X); n <- nrow(X); p <- ncol(X); df <- n - p
+  if (df < 1 || qr(X)$rank < p) return(NULL)
+  beta <- drop(solve(crossprod(X), crossprod(X, y))); e <- drop(y - X %*% beta); ssr <- sum(e^2)
+  r2 <- 1 - ssr / sum((y - mean(y))^2)
+  list(beta = beta, V = ssr / df * solve(crossprod(X)), df = df, e = e, X = X, r2 = r2,
+       adj_r2 = 1 - (1 - r2) * (n - 1) / df)
+}
+
+il_ftest <- function(o, idx) {
+  if (!length(idx)) return(c(NA_real_, NA_real_, NA_real_, NA_real_))
+  k <- length(idx); b <- o$beta[idx]
+  f <- drop(b %*% solve(o$V[idx, idx, drop = FALSE], b)) / k
+  c(f, k, o$df, pf(f, k, o$df, lower.tail = FALSE))
+}
+
+il_bg <- function(o, years) {
+  # Breusch-Godfrey LM test of first-order serial correlation: lmtest::bgtest(fit, order = 1), 0 after a gap
+  e <- o$e; n <- length(e)
+  W <- cbind(o$X, c(0, ifelse(diff(years) == 1, e[-n], 0)))
+  if (sum(e^2) <= 0 || n <= ncol(W) || qr(W)$rank < ncol(W)) return(NA_real_)
+  u <- qr.resid(qr(W), e)
+  pchisq(n * (1 - sum(u^2) / sum(e^2)), 1, lower.tail = FALSE)
+}
+
+il_terms <- function(j, lags = IL_LAGS) data.frame(term = rep(j, length(lags)), lag = lags)
+
+il_select <- function(ri, r, j, before = Inf) {
+  # the lags LASSO keeps, from the years before `before` only
+  d <- il_lags(ri, r, j, il_terms(j))
+  if (is.null(d)) return(il_terms(j, integer(0)))
+  m <- d$year < before
+  f <- lasso_aicc(d$y[m], d$X[m, , drop = FALSE])
+  il_terms(j, if (is.character(f)) integer(0) else IL_LAGS[f$beta != 0])
+}
+
+il_forecast <- function(y, X, x0, how) {
+  if (!ncol(X)) return(mean(y))
+  if (how == "lasso") {
+    f <- lasso_aicc(y, X)
+    return(if (is.character(f)) NA_real_ else f$const + sum(x0 * f$beta))
+  }
+  o <- il_ols(y, X)
+  if (is.null(o)) NA_real_ else sum(o$beta * c(1, x0))
+}
+
+il_rolling <- function(ri, r, target, stis = NULL) {
+  # every test year forecast from earlier years only; Section 2 (stis) selects the lags again at every origin
+  yrs <- il_lags(ri, r, target, il_terms(target))$year
+  s <- il_series(ri, r, target)
+  rows <- list()
+  for (t in yrs[seq_along(yrs) > IL_MIN_ROWS]) {
+    terms <- if (is.null(stis)) il_terms(target) else
+      do.call(rbind, lapply(c(target, stis), function(j) il_select(ri, r, j, before = t)))
+    d <- il_lags(ri, r, target, terms)
+    i <- which(d$year == t); past <- d$year < t
+    if (!length(i)) next
+    y <- d$y[past]; X <- d$X[past, , drop = FALSE]
+    row <- data.frame(year = t, y = d$y[i], naive = unname(s[as.character(t - 1)]),
+                      lasso = il_forecast(y, X, d$X[i, ], "lasso"))
+    if (!is.null(stis)) row$ols <- il_forecast(y, X, d$X[i, ], "ols")
+    rows[[length(rows) + 1]] <- row
+  }
+  out <- do.call(rbind, rows)
+  if (is.null(out)) out else out[stats::complete.cases(out), , drop = FALSE]
+}
+
+il_fit <- function(ri, r, target, terms, stis = NULL) {
+  d <- il_lags(ri, r, target, terms)
+  if (is.null(d)) return("no index series")
+  if (!length(d$y)) return("no year with every lag observed")
+  f <- lasso_aicc(d$y, d$X)
+  if (is.character(f)) return(f)
+  keep <- f$beta != 0
+  use <- if (is.null(stis)) which(keep) else seq_len(nrow(terms))
+  o <- il_ols(d$y, d$X[, use, drop = FALSE])
+  fc <- il_rolling(ri, r, target, stis); nfc <- NROW(fc); enough <- nfc >= IL_MIN_FC
+  rmse <- function(v) if (enough) sqrt(mean((fc[[v]] - fc$y)^2)) else NA_real_
+  skill <- function(v) if (enough && rmse("naive") > 0) 1 - rmse(v) / rmse("naive") else NA_real_
+  has <- !is.null(o) && length(use) > 0
+  fit <- data.frame(n = length(d$y), first_year = min(d$year), last_year = max(d$year), penalty = f$lam,
+                    r2_lasso = f$r2, r2 = if (has) o$r2 else NA_real_, adj_r2 = if (has) o$adj_r2 else NA_real_,
+                    bg_p = if (is.null(o)) NA_real_ else il_bg(o, d$year), n_forecasts = nfc,
+                    fc_first = if (enough) min(fc$year) else NA_real_, fc_last = if (enough) max(fc$year) else NA_real_,
+                    rmse_naive = rmse("naive"), rmse_lasso = rmse("lasso"), skill_lasso = skill("lasso"))
+  if (!is.null(stis)) {
+    all_f <- if (has) il_ftest(o, 1 + use) else rep(NA_real_, 4)
+    sti_f <- if (has) il_ftest(o, 1 + which(terms$term != target)) else rep(NA_real_, 4)
+    fit <- cbind(fit, rmse_ols = rmse("ols"), skill_ols = skill("ols"), F = all_f[1], df1 = all_f[2], df2 = all_f[3],
+                 p_F = all_f[4], F_sti = sti_f[1], df1_sti = sti_f[2], df2_sti = sti_f[3], p_F_sti = sti_f[4])
+  }
+  cf <- data.frame(terms, lasso = f$beta, kept = as.numeric(keep), selected = keep, est = NA_real_, se = NA_real_,
+                   df = NA_real_, p = NA_real_, lambda = NA_real_)
+  if (has) {
+    cf$est[use] <- o$beta[-1]; cf$se[use] <- sqrt(diag(o$V))[-1]; cf$df[use] <- o$df
+    cf$p[use] <- 2 * pt(abs(cf$est[use] / cf$se[use]), o$df, lower.tail = FALSE)
+  }
+  list(fit = fit, coefs = cf, forecasts = fc)
+}
+
+il_correlogram <- function(ri, r, j) {
+  # stats::acf and stats::pacf on the longest run of consecutive observed years (the later one in a tie)
+  s <- il_series(ri, r, j)
+  if (is.null(s)) return(NULL)
+  q <- rle(is.finite(s)); last <- cumsum(q$lengths)
+  len <- ifelse(q$values, q$lengths, 0); i <- max(which(len == max(len)))
+  x <- s[(last[i] - q$lengths[i] + 1):last[i]]; n <- length(x); K <- min(IL_ACF_LAGS, n %/% 2)
+  if (n < IL_MIN_ROWS || sd(x) <= IL_EPS) return(NULL)
+  data.frame(measure = j, region = r, lag = seq_len(K), acf = drop(stats::acf(x, K, plot = FALSE)$acf)[-1],
+             pacf = drop(stats::pacf(x, K, plot = FALSE)$acf), n = n, first_year = as.integer(names(x)[1]),
+             last_year = as.integer(names(x)[n]), band = 1.96 / sqrt(n))
+}
+
+il_collect <- function(items) {
+  ok <- !vapply(items, function(z) is.character(z$out), logical(1))
+  part <- function(k) do.call(rbind, lapply(items[ok], function(z)
+    if (NROW(z$out[[k]])) cbind(measure = z$measure, region = z$region, z$out[[k]], row.names = NULL)))
+  miss <- do.call(rbind, lapply(items[!ok], function(z)
+    data.frame(measure = z$measure, region = z$region, reason = z$out)))
+  list(fits = part("fit"), coefs = part("coefs"), forecasts = part("forecasts"),
+       missing = if (is.null(miss)) data.frame(measure = character(0), region = character(0), reason = character(0))
+                 else miss)
+}
+
+index_lasso <- function(ri) {
+  C <- CONFIG$index_lasso; series <- unlist(C$series); regions <- unlist(C$regions)
+  measures <- unlist(lapply(series, function(s) if (s == "hiv") HIV else s))
+  items <- list(); ac <- list()
+  for (j in measures) for (r in regions) {
+    out <- if (r %in% REGIONS) il_fit(ri, r, j, il_terms(j)) else "no county assigned"
+    items[[length(items) + 1]] <- list(measure = j, region = r, out = out)
+    if (r %in% REGIONS) ac[[length(ac) + 1]] <- il_correlogram(ri, r, j)
+  }
+  s1 <- c(il_collect(items), list(acf = do.call(rbind, ac)))
+  if (!isTRUE(C$section2)) return(list(section1 = s1, section2 = NULL))
+  stis <- intersect(IL_SERIES[-1], series)
+  items <- list()
+  for (h in HIV) for (r in regions) {
+    out <- "no county assigned"
+    if (r %in% REGIONS) {
+      own <- il_select(ri, r, h); sti <- do.call(rbind, lapply(stis, function(s) il_select(ri, r, s)))
+      out <- if (!nrow(sti)) "Section 1 selected no STI lag" else il_fit(ri, r, h, rbind(own, sti), stis)
+    }
+    items[[length(items) + 1]] <- list(measure = h, region = r, out = out)
+  }
+  list(section1 = s1, section2 = il_collect(items))
+}
+
+index_lasso_figures <- function(A) {
+  # ACF and PACF of each series, a row per region, with the +-1.96/sqrt(n) band
+  if (!requireNamespace("ggplot2", quietly = TRUE) || is.null(A)) return(invisible())
   library(ggplot2)
-  P <- io$points[io$points$family != "dynamic", ]
-  for (g in split(P, list(P$family, P$hiv, P$option), drop = TRUE)) {
-    g$panel <- factor(vapply(g$region, region_label, character(1)), levels = vapply(REGIONS, region_label, character(1)))
-    p <- ggplot(g, aes(yhat, y)) + geom_abline(colour = "#9a9992", linewidth = 0.4) +
-      geom_point(aes(size = population, colour = region), alpha = 0.75) +
-      geom_text(aes(label = year), size = 1.9, hjust = -0.25, vjust = 1.3, colour = "#52514e") +
-      facet_wrap(~ panel, ncol = 1, scales = "free") + scale_colour_manual(values = COLORS, guide = "none") +
-      scale_radius(limits = c(0, max(g$population)), range = c(0, 6), guide = "none") +
-      labs(x = "Fitted index X'b", y = paste(LABEL[[g$hiv[1]]], "index")) + theme_minimal(base_size = 8)
-    opt <- if (nzchar(g$option[1])) paste0("_", g$option[1]) else ""
-    ggsave(file.path(OUT_DIR, paste0("fig_index_ols_", g$family[1], "_", g$hiv[1], opt, ".png")), p,
-           width = 5.6, height = 2.15 * length(REGIONS), dpi = 160)
+  for (j in unique(A$measure)) {
+    d <- A[A$measure == j, ]
+    d <- rbind(data.frame(d[c("region", "lag", "band")], what = "ACF", value = d$acf),
+               data.frame(d[c("region", "lag", "band")], what = "PACF", value = d$pacf))
+    g <- ggplot(d, aes(lag, value, fill = region)) +
+      geom_rect(data = d[d$lag == 1, ], aes(xmin = -Inf, xmax = Inf, ymin = -band, ymax = band), alpha = 0.13) +
+      geom_col(width = 0.3) + geom_hline(yintercept = 0, linewidth = 0.3) + facet_grid(region ~ what) +
+      scale_fill_manual(values = COLORS, guide = "none") + coord_cartesian(ylim = c(-1, 1)) +
+      labs(x = "Lag (years)", y = NULL, title = paste(LABEL[[j]], "index")) + theme_minimal(base_size = 8)
+    ggsave(file.path(OUT_DIR, paste0("fig_index_lasso_acf_", j, ".png")), g, width = 6.4, height = 6, dpi = 200)
   }
 }
-
 
 # ---------------------------------------------------------------------------------------------------------------------
 # 4d. Pooled OLS by region: county-years pooled, one STI at a time (the app's stif/pooled_ols.py; Methods M10; D-53)
@@ -1046,15 +1165,12 @@ main <- function() {
   perf <- index_performance(rates, P_all)
   write_out(perf, "index_performance.csv")
   figures(ri, res, main_sample, perf)
-  if (!is.null(CONFIG$index_ols)) {
-    io <- index_ols(ri, L$pop)
-    write_out(io$fits, "index_ols_fits.csv")
-    write_out(io$coefs, "index_ols_coefs.csv")
-    write_out(io$points, "index_ols_points.csv")
-    write_out(io$missing, "index_ols_missing.csv")
-    index_ols_figures(io)
-    message(sprintf("Index OLS: %d models, %d-%d.", NROW(io$fits), as.integer(CONFIG$index_ols$years[1]),
-                    as.integer(CONFIG$index_ols$years[2])))
+  if (!is.null(CONFIG$index_lasso)) {
+    il <- index_lasso(ri)
+    for (sec in c("section1", "section2")) for (k in names(il[[sec]]))
+      if (!is.null(il[[sec]][[k]])) write_out(il[[sec]][[k]], paste0("index_lasso_", sec, "_", k, ".csv"))
+    index_lasso_figures(il$section1$acf)
+    message(sprintf("Index LASSO: %d lag checks, %d Section 2 models.", NROW(il$section1$fits), NROW(il$section2$fits)))
   }
   if (!is.null(CONFIG$pooled_ols)) {
     po <- pooled_ols(wide, P, rg$samples[[main_sample]])

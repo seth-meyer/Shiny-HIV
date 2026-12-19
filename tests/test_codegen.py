@@ -116,14 +116,14 @@ def nh_index(data_dir, tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def nh_index_ols(data_dir, tmp_path_factory):
+def nh_sti_ols(data_dir, tmp_path_factory):
     """The paper's pooled-OLS 2024 STI forecast (D-25), which the scripts refit themselves."""
     from stif import codegen, pipeline, records
     run = pipeline.run_index(pipeline.default_index_config("NH", wcb_draws=199, mode="exclude", sti_forecast="ols"))
     rec = records.index_record(run["res"], run["pc"])
     conf = codegen.index_config(run, rec)
     assert "sti_forecasts_2024.csv" not in codegen.index_extras(run)
-    scripts = write_scripts(conf, tmp_path_factory.mktemp("nh_index_ols"), codegen.index_extras(run))
+    scripts = write_scripts(conf, tmp_path_factory.mktemp("nh_sti_ols"), codegen.index_extras(run))
     return run, rec, conf, scripts
 
 
@@ -275,8 +275,8 @@ def test_python_index_script_reproduces_the_app_exactly(nh_index, data_dir, tmp_
         assert max(d.values()) < 1e-10, (f, d)
 
 
-def test_python_index_script_reproduces_the_ols_forecast_path(nh_index_ols, data_dir, tmp_path):
-    run, _, _, scripts = nh_index_ols
+def test_python_index_script_reproduces_the_ols_forecast_path(nh_sti_ols, data_dir, tmp_path):
+    run, _, _, scripts = nh_sti_ols
     out = tmp_path / "out"
     run_python(scripts["python"], data_dir, out)
     res = run["res"]

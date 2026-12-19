@@ -578,40 +578,30 @@ def spec_bars(tab: pd.DataFrame, title: str) -> bytes:
 
 
 # =====================================================================================================================
-# Index OLS (D-50)
+# Index LASSO (D-85)
 # =====================================================================================================================
-def index_ols(ols_res: dict, family: str, hiv: str, option: str = "") -> bytes:
-    """The app's Index OLS figure (figures.index_ols_fig) for the PDF: one panel per region, stacked, observed HIV
-    index against the fitted X'β̂, y = x line, point diameter proportional to the region's population that year,
-    year as a subscript."""
-    from .index_ols import figure_points, panel_title
-    regions = ols_res["regions"]
-    pts = figure_points(ols_res, family, hiv, option)
-    n = max(len(regions), 1)
-    fig, axes = plt.subplots(n, 1, figsize=(5.6, 2.15 * n), squeeze=False)
-    pmax = float(pts["population"].max()) if len(pts) and pts["population"].notna().any() else 1.0
-    for i, r in enumerate(regions):
-        ax = axes[i, 0]
-        ax.set_title(panel_title(ols_res, family, hiv, option, r), loc="left", fontsize=7.5)
-        d = pts[pts["region"] == r]
-        if d.empty:
-            ax.text(0.5, 0.5, "no estimate", transform=ax.transAxes, ha="center", va="center", color=INK_SOFT)
-            ax.set_xticks([])
-            ax.set_yticks([])
-            continue
-        lo = float(min(d["y"].min(), d["yhat"].min()))
-        hi = float(max(d["y"].max(), d["yhat"].max()))
-        pad = 0.06 * (hi - lo or 1.0)
-        ax.plot([lo - pad, hi + pad], [lo - pad, hi + pad], color="#9a9992", lw=0.8, zorder=1)
-        diam = np.clip(15 * d["population"].to_numpy(float) / pmax, 3, None)
-        ax.scatter(d["yhat"], d["y"], s=diam ** 2, color=REGION_COLORS[r], alpha=0.75, edgecolors="white",
-                   linewidths=0.5, zorder=2)
-        for t, x, y in zip(d["year"], d["yhat"], d["y"]):
-            ax.annotate(str(int(t)), (x, y), xytext=(3, -3), textcoords="offset points", fontsize=5.2,
-                        color=INK_SOFT, ha="left", va="top")
-        ax.set_xlim(lo - 2 * pad, hi + 2 * pad)
-        ax.set_ylim(lo - 2 * pad, hi + 2 * pad)
-        ax.set_ylabel(f"{LABEL[hiv]} index", fontsize=7)
-    axes[-1, 0].set_xlabel("Fitted index X′β̂", fontsize=7)
-    fig.tight_layout(h_pad=1.0)
+def acf_pacf(lres: dict, measure: str) -> bytes:
+    """ACF (left) and PACF (right) of one regional index series, a row per region R1-R4: bars by lag, the ±1.96/√n band
+    shaded. A region that was not run, or has too few years, says so in its row.
+    # R: par(mfrow = c(4, 2)); for (r in regions) { acf(w[[r]]); pacf(w[[r]]) }"""
+    from .config import REGIONS
+    from .index_lasso import acf_note, region_label
+    A = lres["section1"]["acf"]
+    fig, axes = plt.subplots(len(REGIONS), 2, figsize=(6.4, 1.45 * len(REGIONS)), sharex=True, sharey=True)
+    for i, r in enumerate(REGIONS):
+        d = A[(A["measure"] == measure) & (A["region"] == r)]
+        for ax, col in zip(axes[i], ("acf", "pacf")):
+            ax.set_title(f"{region_label(lres, r)}: {col.upper()}" + (f", {acf_note(lres, measure, r)}" if col == "acf"
+                                                                      else ""), loc="left", fontsize=7)
+            ax.set_ylim(-1.08, 1.08)
+            ax.set_xlim(0.3, 10.7)
+            ax.axhline(0, color=INK_SOFT, lw=0.6)
+            if len(d):
+                ax.axhspan(-d["band"].iat[0], d["band"].iat[0], color=REGION_COLORS[r], alpha=0.13, lw=0)
+                ax.vlines(d["lag"], 0, d[col], color=REGION_COLORS[r], lw=2.2)
+                ax.plot(d["lag"], d[col], "o", color=REGION_COLORS[r], ms=3.2)
+            ax.xaxis.set_major_locator(MaxNLocator(integer=True, nbins=10))
+    for ax in axes[-1]:
+        ax.set_xlabel("Lag (years)", fontsize=7)
+    fig.tight_layout(h_pad=0.7)
     return _png(fig)

@@ -122,11 +122,11 @@ the base year is stated.
   in).
 - **Weighting: unweighted**: every county counts equally within its region.
 - **Population source: AtlasPlus-implied population aged 13+, base year {F['base']}.** (With weighting off this only
-  changes the population-weighted variant of the Index-performance check and the point sizes in the Index OLS figures.)
+  changes the population-weighted variant of the Index-performance check.)
 - **Regions:** {F['regions']}, the preset's four regions with **Mono County in R4** (the app's *Preset regions* button
   gives these regions and the base years above, D-71).
 - **Configuration hashes** (12 characters; each report footer and the **Report log** show them): STI Index
-  **{F['h_ix']}**, Index OLS **{F['h_ols']}**, pooled OLS **{F['h_pool']}**, forecasts **{F['h_fc']}**.
+  **{F['h_ix']}**, Index LASSO **{F['h_lasso']}**, pooled OLS **{F['h_pool']}**, forecasts **{F['h_fc']}**.
 - The same settings were archived on 2026-11-25 as run **3a9da21e9bdf**. Re-running them today gives **{F['h_ix']}**,
   because the record behind the hash changed after that run: data files are now fingerprinted by content (D-59) and the
   two-way model is recorded (D-60). The settings are the same; the hash labels settings plus data plus what the record

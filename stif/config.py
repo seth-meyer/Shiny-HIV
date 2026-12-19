@@ -34,7 +34,7 @@ REPORTS_DIR = APP_DIR / "reports"
 REPORT_LOG = REPORTS_DIR / "report_log.jsonl"
 # The release, shown on screen and written into every PDF, record, Report Assets and code bundle (D-56). Bump it with
 # each PROGRESS.md release; pyproject.toml carries the same number.
-APP_VERSION = "1.7.6"
+APP_VERSION = "1.8.0"
 # Frozen: the version stamp inside every configuration hash (D-56). A release does not move a hash; a code change that
 # alters the numbers of an existing configuration must add a hashed record key instead (the D-50 to D-55 rule). Change
 # this only to retire every hash on purpose. 1.4.0 from v1.4.0 to v1.5.6; 1.6.0 since D-59, when data files are
@@ -146,7 +146,7 @@ WEIGHT_TYPES = {"queen": "Contiguity (Census county adjacency)",
                 "distance": "Inverse distance within a band"}
 
 # ---------------------------------------------------------------------------------------------------------------------
-# STI index (docs/METHODS.md, M5-M10).
+# STI index (docs/METHODS.md, M5-M11).
 # ---------------------------------------------------------------------------------------------------------------------
 REGIONS = ("R1", "R2", "R3", "R4")
 DEFAULT_BASE_YEAR = 2019

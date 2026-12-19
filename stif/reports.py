@@ -398,6 +398,7 @@ def _record_section(b: Builder, rec: dict, full: bool):
                 "Regional assignments", col_widths=[1.2 * inch, 0.6 * inch, 4.7 * inch], font_size=6.6)
     for key, title in (("counties", "Counties"), ("weighting", "Weighting configuration"),
                        ("model_specifications", "Model specifications"), ("evaluation_period", "Evaluation period"),
+                       ("index_lasso", "Index LASSO"),
                        ("data_versions", "Data files (SHA-256 of contents; before D-59, modification time)"),
                        ("data_release", "Data release (local folder or public release, D-62)")):
         val = rec.get(key)
@@ -446,7 +447,7 @@ def _flatten(d, prefix="") -> list[tuple[str, str]]:
     return [(prefix.rstrip("."), str(d))]
 
 
-def _methods_appendix(b: Builder, keys, rec: dict):
+def _methods_appendix(b: Builder, keys, rec: dict, S: dict | None = None):
     b.page_break()
     b.h1("Mathematical appendix: models, assumptions, weightings and formulas")
     w = rec.get("weighting", {})
@@ -454,7 +455,7 @@ def _methods_appendix(b: Builder, keys, rec: dict):
         f"force: suppression mode *{SUPPRESSION_MODES.get(rec.get('suppression_mode'), '')}*; weighting "
         f"*{'population-weighted (' + w.get('source_label', '') + ', ' + str(w.get('pop_year', '')) + ')' if w.get('enabled') else 'unweighted'}*"
         f"; {rec.get('model_specifications', {}).get('summary', '')}.")
-    S = methods.sections()
+    S = S or methods.sections()
     for k in keys:
         sec = S[k]
         b.h2(sec["title"])
@@ -480,7 +481,7 @@ INDEX_SECTION_LABELS = {
     "regressions": "Regressions (inference, slopes, Table 2)",
     "scatter": "County scatter (HIV prevalence and diagnoses)",
     "pooled_ols": "Pooled OLS by region (county-years, one STI at a time; off by default)",
-    "index_ols": "Index OLS (regional time-series regressions; off by default)",
+    "index_lasso": "Index LASSO (lag selection, ACF and PACF; run it on its tab first; off by default)",
     "levels": "Levels: statewide-base index",
     "cross_section": "2024 cross-section",
     "performance": "Index performance (predictive check)",
@@ -491,16 +492,16 @@ INDEX_SECTION_LABELS = {
 }
 
 
-# The Index OLS (D-50) and pooled OLS (D-54) sections are the sections whose settings are configuration (their year
-# windows and models change their numbers), so their blocks enter the record, and the hash, only when they are built.
+# The Index LASSO (D-85) and pooled OLS (D-54) sections are the sections whose settings are configuration (their year
+# windows, regions and series change their numbers), so their blocks enter the record, and the hash, only when they are built.
 # They are off by default so that a default report, and every configuration hash cited so far, is unchanged.
-INDEX_OPT_IN_SECTIONS = ("pooled_ols", "index_ols")
+INDEX_OPT_IN_SECTIONS = ("pooled_ols", "index_lasso")
 INDEX_DEFAULT_SECTIONS = [k for k in INDEX_SECTION_LABELS if k not in INDEX_OPT_IN_SECTIONS]
 
 
 def index_sections(sections) -> list[str]:
-    """The sections to build, in report order (None: the default set, every section but the opt-in ones, Index OLS
-    and pooled OLS). Unknown keys are ignored."""
+    """The sections to build, in report order (None: the default set, every section but the opt-in ones, Index
+    LASSO and pooled OLS). Unknown keys are ignored."""
     if sections is None:
         return list(INDEX_DEFAULT_SECTIONS)
     chosen = set(sections)
@@ -513,7 +514,7 @@ def _fmt(v, d=2):
 
 def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict, author: str = "",
                  appendix: bool = True, capture: dict | None = None, sections: list[str] | None = None,
-                 ols_res: dict | None = None, pooled_res: dict | None = None) -> bytes:
+                 lasso_res: dict | None = None, pooled_res: dict | None = None) -> bytes:
     """The full workup for one state, mirroring Paper STI Index (STI_Index_v2.qmd) section by section.
 
     `sections` builds only the chosen sections (a la carte, D-46; keys of INDEX_SECTION_LABELS, None = all): a
@@ -896,9 +897,9 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
     if "pooled_ols" in sections and pooled_res is not None:
         pooled_ols_section(b, pooled_res)
 
-    # ---- Index OLS (D-50) ------------------------------------------------------------------------------------------
-    if "index_ols" in sections and ols_res is not None:
-        index_ols_section(b, ols_res)
+    # ---- Index LASSO (D-85) ----------------------------------------------------------------------------------------
+    if "index_lasso" in sections:
+        index_lasso_section(b, lasso_res)
 
     # ---- Levels ----------------------------------------------------------------------------------------------------
     if "levels" in sections:
@@ -1082,90 +1083,66 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
     _record_section(b, rec, full=True)
     if appendix:
         keys = methods.INDEX_SECTIONS
-        if "index_ols" in sections and ols_res is not None:
-            keys = (*keys[:-1], "index_ols", keys[-1])
+        if "index_lasso" in sections and lasso_res is not None:
+            keys = (*keys[:-1], "index_lasso", keys[-1])
         _methods_appendix(b, keys, rec)
     return _finish(b, f"{sname} STI and HIV Indexes by Region", author, rec, capture)
 
 
 # =====================================================================================================================
-# Index OLS (D-50): a section of the STI Index report, and a report of its own
+# Sections built on demand: Index LASSO (D-85) and pooled OLS by region (D-54)
 # =====================================================================================================================
-def index_ols_section(b: Builder, ols_res: dict):
-    """The Index OLS results: primary (own-index) models, the ad hoc cross-region tests and the supplemental dynamic
-    models that were chosen, each as stacked region figures (primary and ad hoc) and a table per HIV measure."""
-    from . import index_ols as io
-    from .config import HIV_MEASURES, POP_SOURCES
-    o, cfg = ols_res["cfg"], ols_res["index_cfg"]
-    a, z = o.years
-    M = ols_res.get("imputations") or 0
-    b.h1("Index OLS: regional time-series regressions")
-    b.p(f"Each model below is fitted by OLS to the regional index series, one observation per year from {a} to {z}: "
-        f"the region's {'population-weighted' if cfg.weighted else 'unweighted'} mean of its county indexes "
-        f"(base {cfg.base_year}). The primary model regresses a region's HIV index on its own gonorrhea, chlamydia "
-        "and P&S syphilis indexes, with the region's intercept (its fixed effect; each region has its own "
-        "regression). These are associations over a handful of years: serial correlation is likely (Durbin-Watson "
-        "in the tables) and the three STI indexes trend together (largest VIF). "
-        + (f"Suppressed HIV counts are multiply imputed: every model is fitted on each of the {M} completed panels "
-           "and pooled by Rubin's rules, the F-test by the D1 statistic (Methods M9)." if M else
-           "Inference is classical OLS (Methods M9)."))
-    b.equation(r"$\bar{w}^{HIV}_{R,t}=\beta_{0,R}+\beta_{G}\,\bar{w}^{G}_{R,t}+\beta_{C}\,\bar{w}^{C}_{R,t}+"
-               r"\beta_{S}\,\bar{w}^{S}_{R,t}+\varepsilon_{R,t}$")
-    cap = ("Observed index against the fitted X′β̂, one panel per region. Grey line: y = x (a point's vertical "
-           "distance from it is that year's residual). Point diameter ∝ the region's population that year "
-           f"({POP_SOURCES.get(cfg.pop_source, cfg.pop_source).split(' (')[0]}; one scale); labels are years.")
+def index_lasso_section(b: Builder, lres: dict | None):
+    """Index LASSO as it was run on its tab: Section 1 (ACF and PACF, tables, selected lags), then Section 2 when it
+    was run. With no run, the section is one sentence."""
+    from . import index_lasso as il
+    from .config import HIV_MEASURES
+    b.h1("Index LASSO: lag selection and prediction of the HIV index")
+    if lres is None:
+        b.p(il.NOT_RUN)
+        return
+    c, cfg = lres["cfg"], lres["index_cfg"]
 
-    def block(family, hiv, option="", figure=True):
-        nt = io.table_num(ols_res, family, hiv, option)
-        title = io.table_title(ols_res, family, hiv, option)
-        if nt is None:
-            b.p(f"*{title}: no region has enough years for this model.*", "note")
-            return
-        if figure:
-            b.figure(pf.index_ols(ols_res, family, hiv, option), f"{title}. {cap}", width=4.4 * inch)
-        b.table(nt.display(), title, notes=io.table_notes(ols_res, family, hiv, option), num=nt, font_size=6.2,
-                col_widths=[w * inch for w in io.pdf_col_widths(nt)])
+    def block(section, kind, measure):
+        nt = il.table_num(lres, section, kind, measure)
+        b.table(nt.display(), il.table_title(lres, section, kind, measure), num=nt, font_size=6.2,
+                notes=il.table_notes(lres, section, kind, measure), col_widths=[w * inch for w in il.pdf_col_widths(nt)])
 
-    b.h2("Primary: each region's HIV index on its own STI indexes")
-    if o.diag_prev_lag:
-        b.p("The HIV diagnoses model also takes the region's HIV prevalence index a year earlier (δ), read from the "
-            "full series, so a window starting in 2008 loses its first year. Prevalence in t is not put on diagnoses "
-            "in t−1: prevalence is a stock that holds every diagnosis through its year, so that association is "
-            "mechanical, while prevalence in t−1 holds none of year t's diagnoses (Methods M9). The prevalence model "
-            "is unchanged.")
-        b.equation(r"$\bar{w}^{D}_{R,t}=\beta_{0,R}+\beta_{G}\,\bar{w}^{G}_{R,t}+\beta_{C}\,\bar{w}^{C}_{R,t}+"
-                   r"\beta_{S}\,\bar{w}^{S}_{R,t}+\delta\,\bar{w}^{P}_{R,t-1}+\varepsilon_{R,t}$")
-    for hiv in HIV_MEASURES:
-        block("own", hiv)
-    if o.cross:
-        b.h2("Ad hoc: each region's HIV index on every region's index of one STI")
-        b.p("Does a region's HIV index move with the other regions' STI indexes, holding its own fixed? One STI at a "
-            "time, every assigned region's index of it on the right-hand side, one regression per dependent region"
-            + ("." if o.cross_intercept else "; fitted without an intercept, as asked, so R² is uncentred and F "
-               "tests that every coefficient is 0."))
-        b.equation(r"$\bar{w}^{HIV}_{k,t}=" + (r"\beta_{0}+" if o.cross_intercept else "")
-                   + r"\sum_{R}\beta_{R}\,\bar{w}^{j}_{R,t}+\varepsilon_{k,t},\quad j\in\{G,C,S\}$")
-        for sti in o.cross:
-            for hiv in HIV_MEASURES:
-                block("cross", hiv, sti)
-    if o.dynamic:
-        b.h2("Supplemental equations: AR(1) behaviour of the HIV index and interactions")
-        b.p("The primary model plus the region's HIV index a year earlier (ρ, its AR(1) coefficient), alone or with "
-            "one cross interaction: the lagged HIV index times one STI index. Both factors of the interaction are "
-            "centred at the sample means, so ρ is the persistence at the mean STI index and each STI coefficient the "
-            "effect at the mean lagged HIV index. The lag is read from the full series; HIV data begin in 2008, so a "
-            "window starting in 2008 loses its first year.")
-        b.equation(r"$\bar{w}^{HIV}_{R,t}=\beta_{0,R}+\sum_{j}\beta_{j}\,\bar{w}^{j}_{R,t}+\rho\,"
-                   r"\bar{w}^{HIV}_{R,t-1}+\gamma\,(\bar{w}^{HIV}_{R,t-1}-\bar{h})(\bar{w}^{j}_{R,t}-\bar{z}_{j})+"
-                   r"\varepsilon_{R,t}$")
-        for opt in o.dynamic:
-            for hiv in HIV_MEASURES:
-                block("dynamic", hiv, opt, figure=False)
+    b.p(f"Regions run: {', '.join(cfg.region_label(r) if r in cfg.regions else r for r in c.regions)}. Series run: "
+        f"{', '.join(il.LOW[j] for j in c.measures)}. Every model uses the regional index, one value per year, in "
+        "observed years only; county values are not used (Methods M11).")
+    b.h2("Section 1: which lags of each index predict it")
+    b.p("For each region and series, LASSO chooses among the index one, two and three years earlier. The "
+        "rolling-origin error compares its one-year-ahead forecasts with the naive forecast, the last value observed; "
+        "each test year is forecast from earlier years only.")
+    b.equation(r"$\bar{w}_{R,t}=\alpha_{R}+\phi_{1}\,\bar{w}_{R,t-1}+\phi_{2}\,\bar{w}_{R,t-2}+"
+               r"\phi_{3}\,\bar{w}_{R,t-3}+\varepsilon_{R,t}$")
+    for j in c.measures:
+        b.figure(pf.acf_pacf(lres, j), il.acf_caption(lres, j), width=5.2 * inch)
+        block(1, "coef", j)
+        first, *rest = il.script_lines(lres, 1, j)
+        b.p(first)
+        b.bullets(rest)
+        block(1, "forecast", j)
+    b.h2("Section 2: do the STI lags predict the HIV index?")
+    if not lres.get("section2"):
+        b.p(il.NOT_RUN_2)
+        return
+    b.p("The HIV index on the HIV and STI lags that Section 1 selected, by LASSO, against two references: the last HIV "
+        "index observed (naive), and the regression benchmark, OLS on all of those lags. The rolling origin repeats "
+        "the Section 1 selection for every test year, on the years before it.")
+    b.equation(r"$\bar{w}^{HIV}_{R,t}=\alpha_{R}+\sum_{k\in S_{HIV}}\phi_{k}\,\bar{w}^{HIV}_{R,t-k}+"
+               r"\sum_{j\in\{G,C,S\}}\sum_{k\in S_{j}}\beta_{j,k}\,\bar{w}^{j}_{R,t-k}+\varepsilon_{R,t}$")
+    done = il.tables_in(lres)
+    for h in HIV_MEASURES:
+        for k in [x for x in done if x[0] == 2 and x[2] == h]:
+            block(*k)
+        b.bullets(il.script_lines(lres, 2, h))
 
 
 def pooled_ols_section(b: Builder, pres: dict):
-    """Pooled OLS by region (D-53, D-54): per HIV measure, the scatter with each pooled fit, the slopes summary in the
-    Index OLS column order, then one full table per STI (intercept, slope, df, N, counties, R²)."""
+    """Pooled OLS by region (D-53, D-54): per HIV measure, the scatter with each pooled fit, the slopes summary (G, C,
+    S), then one full table per STI (intercept, slope, df, N, counties, R²)."""
     from . import pooled_ols as po
     from .config import HIV_MEASURES
     cfg = pres["index_cfg"]
@@ -1180,8 +1157,8 @@ def pooled_ols_section(b: Builder, pres: dict):
         "pooled slope is a weighted mix of the two (Methods M10) and differs from the county scatter's line. Standard "
         "errors are CR2, clustered by county, with Satterthwaite df"
         + (f"; coefficients are pooled over the {M} imputations by Rubin's rules." if M else ".")
-        + " The slopes summary puts the three single-STI slopes in the Index OLS column order for comparison; they are "
-        "not held at the other STI indexes, as the Index OLS coefficients are.")
+        + " The slopes summary puts the three single-STI slopes side by side; they are "
+        "not held at the other STI indexes.")
     b.equation(r"$w^{HIV}_{i,t}=\alpha_{R}+\beta_{R,j}\,w^{j}_{i,t}+\varepsilon_{i,t},\qquad i\in R,\ "
                rf"t\in[{a},{z}],\ j\in\{{G,C,S\}}$")
     for hiv in HIV_MEASURES:
@@ -1197,27 +1174,6 @@ def pooled_ols_section(b: Builder, pres: dict):
                 b.p(f"*{title}: no region has enough county-years.*", "note")
                 continue
             b.table(nt.display(), title, notes=po.table_notes(pres, kind, h, sti), num=nt, font_size=6.6)
-
-
-def index_ols_report(res: dict, ols_res: dict, rec: dict, author: str = "", appendix: bool = True,
-                     capture: dict | None = None) -> bytes:
-    """The Index OLS tab's own report: configuration summary, region map, the Index OLS section, the configuration
-    record and (optionally) the mathematical appendix."""
-    cfg = res["cfg"]
-    sname = STATE_NAMES.get(cfg.state, cfg.state)
-    o = ols_res["cfg"]
-    b = Builder()
-    b.title_block(f"{sname} Index OLS by Region",
-                  [f"Regional time-series regressions, {o.years[0]}-{o.years[1]} · {datetime.now():%B %-d, %Y}"],
-                  author)
-    _record_section(b, rec, full=False)
-    b.figure(pf.region_map(cfg.state, dict(cfg.assignment), cfg.names, f"{sname}: regional assignment"),
-             "Regions R1-R4 as assigned for this run; every model below uses the regional index series.")
-    index_ols_section(b, ols_res)
-    _record_section(b, rec, full=True)
-    if appendix:
-        _methods_appendix(b, methods.INDEX_OLS_SECTIONS, rec)
-    return _finish(b, f"{sname} Index OLS by Region", author, rec, capture)
 
 
 # =====================================================================================================================
