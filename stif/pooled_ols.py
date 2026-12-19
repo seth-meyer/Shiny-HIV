@@ -30,6 +30,7 @@ from . import imputation as imp
 from . import inference as inf
 from .config import HIV_MEASURES, LABEL, SUPPRESSION_MODES
 from .ols_tools import STARS_NOTE, STI_ORDER
+from .region_suggest import exploratory_note, hiv_note
 from .sti_index import get_panel
 from .tables import NumTable
 
@@ -211,7 +212,7 @@ def figure_caption(pres: dict, hiv: str) -> str:
             "and line differ from the county scatter of the main regression. Hollow points: 2024 (STI value "
             "forecast)." + (" Point size: the county's population weight." if cfg.weighted else "")
             + (" Dark-ringed points: suppressed county-years at their mean imputed value." if pres.get("imputations")
-               else ""))
+               else "") + "".join(f" {x}" for x in (exploratory_note(cfg), hiv_note(cfg, pooled=True)) if x))
 
 
 # =====================================================================================================================
@@ -284,7 +285,9 @@ def table_notes(pres: dict, kind: str, hiv: str, sti: str = "") -> list[str]:
     p, cfg = pres["cfg"], pres["index_cfg"]
     a, b = p.years
     M = pres.get("imputations") or 0
-    out = [STARS_NOTE + (f" Coefficients and CR2 standard errors pooled over {M} imputations by Rubin's rules "
+    # D-86: first, so an exported table carries what its regions were drawn on
+    src = [x for x in (hiv_note(cfg, pooled=True), exploratory_note(cfg)) if x]
+    out = src + [STARS_NOTE + (f" Coefficients and CR2 standard errors pooled over {M} imputations by Rubin's rules "
                          "(Barnard-Rubin df); λ is the share of a coefficient's variance due to the imputation."
                          if M else " CR2 standard errors clustered by county (Satterthwaite df).")
            + " Stars use those df, which are small when a few counties carry the slope, so a large t can carry "

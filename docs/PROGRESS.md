@@ -243,6 +243,17 @@
 - [x] Merged (PR 17, fbeb37c) and released 2026-12-19 on Seth's instruction; app footer, manual page 7 and website read
       back live at 1.8.0; Index LASSO and its PDF run on the live app (New Hampshire)
 
+## Branch `region-selector-sti` (2026-12-19): suggested regions (D-86; merged to `main`, not deployed, no version bump)
+
+- [x] Phase 1: Ward merging against basins, k-means and random regions; suppression rules; stability
+- [x] Phase 2: simulation of selecting on the outcome (500 data sets per state)
+- [x] Phase 3: Regions tab (source, preview, "Use these regions"), warnings in the app, PDF, assets and exports, two-way
+      results first for HIV-drawn regions, record block, restore, command line, Python and R scripts, Methods M12
+- [x] README, Rosetta, manual sources (pages 5 and 11), D-86; tests/test_region_suggest.py
+- [x] Fallback to a minimum of 3 counties when 5 leaves a single region, with its proviso everywhere; help text and manual on
+      why STI-drawn regions are less precise (Seth, 2026-12-19)
+- [ ] Manual not rebuilt: it needs fresh California runs (`scripts/build_manual.py --refresh`); do it at release
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -600,7 +611,12 @@
   live at 1.8.0. It is not archived on Zenodo, where the latest version is 1.7.6. Work log: `Changelog/2026-12-18-index-lasso-worklog.md`. In California LASSO rarely beats the
   last value observed, and the STI lags do not improve the HIV forecast.
 
-**Next action:** Seth decides whether to archive 1.8.0 on Zenodo (a GitHub release; its DOI is permanent).
+- 2026-12-19 (later): suggested regions built on the branch `region-selector-sti` (D-86) and merged to `main` on Seth's
+  instruction. Not released: the live app, manual and website are still 1.8.0, whose R script stops before its figures when every
+  regression has an estimate (fixed on `main`). Archiving 1.8.0 on
+  Zenodo is still undecided (a GitHub release; its DOI is permanent).
+
+**Next action:** Seth says when to release (version bump, manual rebuild, website, deploy); it also ships the R script fix.
 
 ## Open questions for Seth
 
@@ -713,3 +729,7 @@
     F-test), a p-value that allows for the selection step, and an adjustment for the eight F-tests.
 37. (2026-12-18, D-85) The R script still has no imputation path (open question 4), so it covers Index LASSO in exclude mode
     only.
+38. [Closed 2026-12-19, D-86: the app falls back to 3 counties.] (2026-12-19, D-86) At the default minimum of 5 counties, AZ, MA, MD, NH and WY get no chlamydia suggestion, because joining
+    neighbours greedily ends in one region. Accept (the app suggests a smaller minimum), or add a search that can undo a join?
+39. [Closed 2026-12-19, D-86: STI rates stay the default; the cost is explained.] (2026-12-19, D-86) STI-drawn regions are unbiased but their standard errors were 1.6 to 1.8 times those of geographic
+    regions. Keep "Suggested from STI rates" as the selected source?

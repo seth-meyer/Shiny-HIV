@@ -17,10 +17,11 @@ from . import forecast as fc
 from . import imputation as imp
 from . import index_lasso as il
 from . import pooled_ols as po
-from . import records, reports
+from . import records, region_suggest, reports
 from . import sti_forecast as sf
 from . import sti_index as si
 from . import watchdog
+from .region_suggest import RegionSource
 
 # matplotlib's pyplot and the report Builder's temporary files are not safe for two builds at once; report downloads
 # now run in worker threads (so the app stays responsive and the hang watchdog can speak), so they take turns.
@@ -238,6 +239,15 @@ def default_index_config(state: str, **overrides) -> si.IndexConfig:
     return si.IndexConfig(**kw)
 
 
+def suggested_index_config(state: str, src: RegionSource, **overrides) -> si.IndexConfig:
+    """The configuration with the regions `src` suggests (D-86), unnamed, and the source recorded, with the minimum
+    actually used when the default was lowered.
+    # R: cfg <- index_config(state, assignment = suggest_regions(state, metric, years, k, m))"""
+    s = region_suggest.suggest(state, src)
+    return si.IndexConfig(**{**dict(state=state, assignment=tuple(sorted(s["assignment"].items())), region_source=s["src"],
+                                    region_names=tuple((r, "") for r in ("R1", "R2", "R3", "R4"))), **overrides})
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Reproduction code (stif/codegen.py): the same record, so the bundle carries the PDF's configuration hash
 # ---------------------------------------------------------------------------------------------------------------------
@@ -282,6 +292,7 @@ def index_config_from_record(rec: dict, **overrides) -> si.IndexConfig:
               inference=ms.get("inference_setting", "WCB"), wcb_draws=int(ms.get("wcb_draws", si.WCB_DRAWS)),
               forecast_2024=ms.get("sti_2024_forecast", "") != "not used",
               # records written before D-45 have no method key: they used the pooled OLS
-              sti_forecast=ms.get("sti_2024_forecast_method", "ols"))
+              sti_forecast=ms.get("sti_2024_forecast_method", "ols"),
+              region_source=RegionSource.from_record(rec.get("region_selection")))
     kw.update(overrides)
     return si.IndexConfig(**kw)

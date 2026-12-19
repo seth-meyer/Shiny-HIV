@@ -188,6 +188,11 @@ def panel_server(input, output, session, ctx):
     def run_label(r) -> str:
         c = r["cfg"]
         regs = ", ".join(f"{c.region_label(x)} ({len(v)})" for x, v in c.regions.items())
+        src = c.region_source                                          # D-86
+        if src is not None:
+            regs += (f", suggested by an algorithm from {src.described}" + (" and modified by hand" if src.modified else "")
+                     + (f", minimum lowered to {src.m} counties per region" if src.lowered else "")
+                     + " (exploratory)")
         return (f"{STATE_NAMES.get(c.state, c.state)}: {regs}; base year {c.base_year}; "
                 f"{'population-weighted' if c.weighted else 'unweighted'}; suppression "
                 f"{SUPPRESSION_MODES.get(c.mode, c.mode).lower()}")

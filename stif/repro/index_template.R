@@ -99,6 +99,140 @@ load_rates <- function() {
   list(rates = out, pop = pop[pop$state == CONFIG$state, ])
 }
 
+# ---------------------------------------------------------------------------------------------------------------------
+# 1b. Suggested regions (the app's stif/region_suggest.py; Methods M12; D-86): run when the app suggested the regions
+# ---------------------------------------------------------------------------------------------------------------------
+suggestion_rates <- function() {
+  # County x year rates of the measure in the selection window. A suppressed HIV count (1 to 4 cases) enters at
+  # suppressed_cases over the 13+ population, whatever the report's own suppression mode; never as zero.
+  g <- CONFIG$region_suggestion
+  d <- read_pq(file.path(DATA_DIR, "atlas", "atlas_county_panel.parquet"))
+  d$year <- as.integer(d$year)
+  d <- d[d$disease == g$metric & d$year >= g$years[1] & d$year <= g$years[2] & d$fips %in% g$counties, ]
+  d$rate <- as.numeric(d$rate)
+  if (g$metric %in% HIV) {
+    pop <- read_pq(file.path(DATA_DIR, "population", "county_population.parquet"))
+    pop <- pop[pop$source == "atlas_13plus", ]
+    p13 <- pop$population[match(paste(d$fips, d$year), paste(pop$fips, as.integer(pop$year)))]
+    m <- d$obs_status == "suppressed" & is.na(d$rate) & !is.na(p13) & p13 > 0
+    d$rate[m] <- g$suppressed_cases / p13[m] * 1e5
+  }
+  yrs <- sort(unique(d$year[!is.na(d$rate)]))
+  Y <- matrix(NA_real_, length(g$counties), length(yrs), dimnames = list(g$counties, yrs))
+  d <- d[!is.na(d$rate), ]
+  Y[cbind(match(d$fips, g$counties), match(d$year, yrs))] <- d$rate
+  Y
+}
+
+suggestion_graph <- function(fips) {
+  # Neighbours by position (shared border or corner); pieces with no land border between them are joined by the
+  # shortest centroid distance.
+  adj <- read_pq(file.path(DATA_DIR, "geo", "adjacency.parquet"))
+  a <- match(adj$fips, fips); b <- match(adj$nbr, fips)
+  ok <- !is.na(a) & !is.na(b) & a != b
+  N <- matrix(FALSE, length(fips), length(fips))
+  N[cbind(a[ok], b[ok])] <- TRUE
+  N <- N | t(N)
+  pieces <- function() {
+    out <- integer(length(fips)); c <- 0L
+    for (s in seq_along(fips)) if (out[s] == 0L) {
+      c <- c + 1L; out[s] <- c; stack <- s
+      while (length(stack)) {
+        v <- which(N[stack[1], ] & out == 0L); stack <- c(stack[-1], v); out[v] <- c
+      }
+    }
+    out
+  }
+  comp <- pieces()
+  if (max(comp) > 1L) {
+    info <- read_pq(file.path(DATA_DIR, "geo", "county_info.parquet"))
+    i <- match(fips, info$fips)
+    lon <- info$lon[i] * pi / 180; lat <- info$lat[i] * pi / 180
+    h <- sin(outer(lat, lat, "-") / 2)^2 + outer(cos(lat), cos(lat)) * sin(outer(lon, lon, "-") / 2)^2
+    D <- asin(sqrt(pmin(pmax(h, 0), 1)))
+    D[!is.finite(D)] <- 1e9
+    while (max(comp) > 1L) {
+      E <- ifelse(outer(comp, comp, "!="), D, Inf)
+      w <- which(E == min(E), arr.ind = TRUE)
+      w <- w[order(w[, 1], w[, 2]), , drop = FALSE][1, ]
+      N[w[1], w[2]] <- N[w[2], w[1]] <- TRUE
+      comp <- pieces()
+    }
+  }
+  N
+}
+
+suggest_regions <- function() {
+  # One row per county: level, suggested region, region used. Level: mean over the window of log1p(rate) minus the
+  # state mean that year. Regions: adjacent groups joined at the lowest Ward cost n_a n_b / (n_a + n_b) (gap of the
+  # means)^2, first pairs with a group under the minimum, then any pair until max_regions are left; R1 has the highest
+  # mean level. The minimum is min_counties_first; when that leaves one region and the app lowered it, min_counties.
+  g <- CONFIG$region_suggestion
+  z <- log1p(suggestion_rates())
+  dev <- sweep(z, 2, colMeans(z, na.rm = TRUE))
+  level <- rowMeans(dev, na.rm = TRUE)
+  level[rowMeans(!is.na(dev)) < g$min_share] <- NA
+  level[!is.finite(level)] <- NA
+  use <- which(!is.na(level))
+  L <- unname(level[use]); N <- suggestion_graph(g$counties[use])
+  lab <- suggestion_merge(L, N, g$min_counties_first, g$max_regions)
+  if (length(unique(lab)) < 2 && g$min_counties < g$min_counties_first)
+    lab <- suggestion_merge(L, N, g$min_counties, g$max_regions)
+  ids <- sort(unique(lab))
+  ids <- ids[order(-sapply(ids, function(c) mean(L[lab == c])), ids)]
+  sug <- rep("", length(g$counties))
+  sug[use] <- paste0("R", match(lab, ids))
+  used <- unname(REGION_OF[g$counties]); used[is.na(used)] <- ""
+  data.frame(fips = g$counties, level = unname(level), suggested = sug, used = used)
+}
+
+suggestion_merge <- function(L, N, min_counties, max_regions) {
+  # The group of each county after merging with this minimum size
+  lab <- seq_along(L); n <- rep(1, length(L)); s <- L; alive <- rep(TRUE, length(L))
+  cost <- function(a, b) n[a] * n[b] / (n[a] + n[b]) * (s[a] / n[a] - s[b] / n[b])^2
+  e <- which(N & upper.tri(N), arr.ind = TRUE)
+  C <- matrix(Inf, length(L), length(L))                     # cost of each adjacent pair, a < b
+  for (i in seq_len(nrow(e))) C[e[i, 1], e[i, 2]] <- cost(e[i, 1], e[i, 2])
+  while (any(is.finite(C))) {
+    small <- alive & n < min_counties
+    if (!any(small) && sum(alive) <= max_regions) break
+    P <- C
+    if (any(small)) P[!outer(small, small, "|")] <- Inf
+    if (!any(is.finite(P))) break
+    w <- which(P == min(P), arr.ind = TRUE)
+    w <- w[order(w[, 1], w[, 2]), , drop = FALSE][1, ]         # ties: the lowest positions
+    a <- w[1]; b <- w[2]
+    lab[lab == b] <- a
+    n[a] <- n[a] + n[b]; s[a] <- s[a] + s[b]; alive[b] <- FALSE
+    N[a, ] <- N[a, ] | N[b, ]; N[, a] <- N[a, ]
+    N[b, ] <- FALSE; N[, b] <- FALSE; N[a, a] <- FALSE
+    C[b, ] <- Inf; C[, b] <- Inf
+    for (c in which(N[a, ])) C[min(a, c), max(a, c)] <- cost(min(a, c), max(a, c))
+  }
+  lab
+}
+
+write_region_suggestion <- function() {
+  g <- CONFIG$region_suggestion
+  t <- suggest_regions()
+  write.csv(t, file.path(OUT_DIR, "region_suggestion.csv"), row.names = FALSE, na = "")
+  w <- c(g$exploratory, if (nzchar(g$hiv_warning)) c(g$hiv_warning, paste(
+    "This applies to results_cr2.csv, results_wcb.csv, table2_regressions.csv, robustness.csv, cross_section.csv and",
+    "fig_coefficients.png. The two-way results are in results_twfe.csv and table2_twfe.csv.", g$hiv_pooled,
+    "(pooled_ols_*.csv, fig_pooled_ols_*.png)")))
+  writeLines(paste(w, collapse = "\n\n"), file.path(OUT_DIR, "WARNINGS.txt"))
+  message(sprintf("Suggested regions drawn again from %s, %d-%d: %d counties differ from the regions used%s", g$metric,
+                  as.integer(g$years[1]), as.integer(g$years[2]), sum(t$suggested != t$used),
+                  if (isTRUE(g$modified)) " (they were changed by hand)." else "."))
+  message(paste(w, collapse = "\n"))
+}
+
+# The one-line caution printed on the year-effects and pooled OLS figures when the regions were drawn on HIV rates
+hiv_subtitle <- function() {
+  x <- CONFIG$region_suggestion$hiv_short
+  if (is.null(x) || !nzchar(x)) NULL else x
+}
+
 forecast_sti_2024 <- function(rates) {
   # Per STI, pooled over the state's counties: OLS rate_t = a + b rate_{t-1} on 2015-2023, predicted for 2024 from
   # 2023 with a 95% prediction interval, floored at zero.
@@ -946,7 +1080,8 @@ pooled_ols_figures <- function(po) {
       facet_grid(sti ~ region, scales = "free") +
       labs(x = "STI index (region base = 1)", y = paste(hiv, "index (region base = 1)"),
            title = sprintf("%s: pooled OLS by region, county-years %d-%d", hiv,
-                           as.integer(CONFIG$pooled_ols$years[1]), as.integer(CONFIG$pooled_ols$years[2]))) +
+                           as.integer(CONFIG$pooled_ols$years[1]), as.integer(CONFIG$pooled_ols$years[2])),
+           subtitle = hiv_subtitle()) +
       theme_minimal(base_size = 8)
     ggsave(file.path(OUT_DIR, paste0("fig_pooled_ols_", hiv, ".png")), g, width = 9, height = 6.6, dpi = 200)
   }
@@ -1050,7 +1185,8 @@ figures <- function(ri, res, main_sample, perf) {
   used <- REGIONS[REGIONS %in% unique(REGION_OF)]
   grid <- expand.grid(hiv = HIV, sti = STIS, region = used, stringsAsFactors = FALSE)
   none <- grid[!paste(grid$hiv, grid$sti, grid$region) %in% paste(m$hiv, m$sti, m$region), ]
-  none$panel <- paste(LABEL[none$hiv], "on", LABEL[none$sti]); none$slope <- 0
+  none$panel <- sprintf("%s on %s", LABEL[none$hiv], LABEL[none$sti])     # sprintf, not paste: none may have no rows
+  none$slope <- rep(0, nrow(none))
   none$region <- factor(none$region, levels = rev(REGIONS))
   m$region <- factor(m$region, levels = rev(REGIONS))
   p <- ggplot(m, aes(slope, region, colour = region)) + geom_vline(xintercept = 0, colour = "grey60") +
@@ -1059,7 +1195,8 @@ figures <- function(ri, res, main_sample, perf) {
                                       inherit.aes = FALSE)              # no estimate: an empty grey circle at 0
   p <- p + facet_wrap(~panel, scales = "free_x") + scale_y_discrete(drop = FALSE, labels = lab) +
     scale_colour_manual(values = COLORS, guide = "none") +
-    theme_minimal(base_size = 9) + labs(x = "Slope with 95% interval", y = NULL, title = main_sample)
+    theme_minimal(base_size = 9) +
+    labs(x = "Slope with 95% interval", y = NULL, title = main_sample, subtitle = hiv_subtitle())
   ggsave(file.path(OUT_DIR, "fig_coefficients.png"), p, width = 11, height = 6.5, dpi = 160)
 
   if (!is.null(perf) && nrow(perf)) {
@@ -1121,6 +1258,7 @@ main <- function() {
   }
   check_inputs()
   dir.create(OUT_DIR, showWarnings = FALSE, recursive = TRUE)
+  if (!is.null(CONFIG$region_suggestion)) write_region_suggestion()
   L <- load_rates()
   rates <- L$rates
   rates_no_fc <- rates
@@ -1181,6 +1319,12 @@ main <- function() {
     pooled_ols_figures(po)
     message(sprintf("Pooled OLS by region: %d models, county-years %d-%d.", NROW(po$fits),
                     as.integer(CONFIG$pooled_ols$years[1]), as.integer(CONFIG$pooled_ols$years[2])))
+  }
+  if (!is.null(hiv_subtitle())) {                               # drawn on HIV rates: the two-way table first
+    message("\nTwo-way fixed effects (county and year):")
+    print(table2(rt, main_sample), row.names = FALSE)
+    message("\nYear effects only. ", CONFIG$region_suggestion$hiv_warning)
+    print(table2(res, main_sample), row.names = FALSE)
   }
   if (requireNamespace("jsonlite", quietly = TRUE))
     writeLines(jsonlite::toJSON(CONFIG, auto_unbox = TRUE, pretty = TRUE), file.path(OUT_DIR, "config_used.json"))

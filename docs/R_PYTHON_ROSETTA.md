@@ -267,3 +267,15 @@ Each row: what the Python in this project does, and the R you would write for th
 | Rolling origin | `index_lasso.rolling_origin(stores, r, target, stis)` | `for (t in test_years) { past <- subset(d, year < t); ... }` |
 | ACF and PACF | `index_lasso.acf(x, K)`, `index_lasso.pacf(r)` | `acf(x, K)`, `pacf(x, K)` |
 | Lags kept across imputations | `select_lags`: share of panels with a non-zero coefficient >= 0.5 | `rowMeans(sapply(panels, keep)) >= 0.5` |
+
+## Branch `region-selector-sti` (2026-12-19): suggested regions (D-86)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Which counties touch | `region_suggest.county_graph(fips)` (queen adjacency from `geo/adjacency.parquet`; cut-off parts linked to the nearest county) | `spdep::poly2nb(shp, queen = TRUE)`; `spdep::n.comp.nb(nb)$nc` counts the separate parts |
+| A county's level | `region_suggest.levels(rates)`: mean of `log1p(rate)` minus the state mean of that year | `rowMeans(sweep(log1p(Y), 2, colMeans(log1p(Y), na.rm = TRUE)), na.rm = TRUE)` |
+| Cost of joining two groups | `ward_cost(na, sa, nb, sb)`: `na * nb / (na + nb) * (mean_a - mean_b)^2` | the same line; `hclust(d, "ward.D2")` uses it without the map |
+| Contiguous regions | `region_suggest.partition(L, nbr, k, m)` | `rgeoda::schc(k, queen_w, L, "ward")` (no minimum size); `suggest_regions()` in the generated script |
+| Lower the minimum when 5 leaves one region | `region_suggest.suggest()`: `partition(v, nbr, k, 5)`, then `partition(v, nbr, k, 3)` | `lab <- suggestion_merge(L, N, 5, 4); if (length(unique(lab)) < 2) lab <- suggestion_merge(L, N, 3, 4)` |
+| Share of variance between regions | `region_suggest.between_share(L, lab)` | `summary(lm(L ~ factor(region)))$r.squared` |
+| Suggest, then compute | `pipeline.suggested_index_config(state, RegionSource("chlamydia", (2008, 2023)))` | `suggest_regions()` then `assignment <- split(fips, region)` |

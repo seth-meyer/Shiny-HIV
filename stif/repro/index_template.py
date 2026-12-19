@@ -91,6 +91,143 @@ def load_rates():
     return out.reset_index(drop=True), pop[pop["state"] == CONFIG["state"]]
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# 1b. Suggested regions (the app's stif/region_suggest.py; Methods M12; D-86): run when the app suggested the regions
+# ---------------------------------------------------------------------------------------------------------------------
+def suggestion_rates():
+    """County x year rates of the measure in the selection window. A suppressed HIV count (1 to 4 cases) enters at
+    `suppressed_cases` over the 13+ population, whatever the report's own suppression mode; never as zero."""
+    g = CONFIG["region_suggestion"]
+    panel = pd.read_parquet(DATA_DIR / "atlas" / "atlas_county_panel.parquet")
+    for c in ("fips", "disease", "obs_status"):
+        panel[c] = panel[c].astype(str)
+    d = panel[(panel["disease"] == g["metric"]) & panel["year"].astype(int).between(*g["years"])
+              & panel["fips"].isin(g["counties"])].copy()
+    d["year"] = d["year"].astype(int)
+    if g["metric"] in HIV:
+        pop = pd.read_parquet(DATA_DIR / "population" / "county_population.parquet")
+        pop = pop[pop["source"].astype(str) == "atlas_13plus"].assign(fips=lambda p: p["fips"].astype(str))
+        d = d.merge(pop[["fips", "year", "population"]].rename(columns={"population": "pop13"}), on=["fips", "year"],
+                    how="left")
+        m = (d["obs_status"] == "suppressed") & d["rate"].isna() & (d["pop13"] > 0)
+        d.loc[m, "rate"] = g["suppressed_cases"] / d.loc[m, "pop13"] * 1e5
+    return d.pivot_table(index="fips", columns="year", values="rate").reindex(index=g["counties"])
+
+
+def suggestion_graph(fips):
+    """Neighbour sets by position (shared border or corner); pieces with no land border between them are joined by the
+    shortest centroid distance."""
+    idx = {f: i for i, f in enumerate(fips)}
+    nbr = [set() for _ in fips]
+    adj = pd.read_parquet(DATA_DIR / "geo" / "adjacency.parquet")
+    for a, b in zip(adj["fips"], adj["nbr"]):
+        if a in idx and b in idx and a != b:
+            nbr[idx[a]].add(idx[b])
+            nbr[idx[b]].add(idx[a])
+
+    def pieces():
+        out, c = [-1] * len(fips), 0
+        for s in range(len(fips)):
+            if out[s] < 0:
+                out[s], stack = c, [s]
+                while stack:
+                    for v in nbr[stack.pop()]:
+                        if out[v] < 0:
+                            out[v] = c
+                            stack.append(v)
+                c += 1
+        return np.array(out)
+
+    comp = pieces()
+    if comp.max() > 0:
+        info = pd.read_parquet(DATA_DIR / "geo" / "county_info.parquet").drop_duplicates("fips").set_index("fips")
+        lon, lat = (np.radians(info.reindex(fips)[c].to_numpy(float)) for c in ("lon", "lat"))
+        h = (np.sin((lat[None, :] - lat[:, None]) / 2) ** 2
+             + np.cos(lat[:, None]) * np.cos(lat[None, :]) * np.sin((lon[None, :] - lon[:, None]) / 2) ** 2)
+        D = np.arcsin(np.sqrt(np.clip(h, 0, 1)))
+        D = np.where(np.isfinite(D), D, 1e9)
+        while comp.max() > 0:
+            i, j = np.unravel_index(int(np.argmin(np.where(comp[:, None] != comp[None, :], D, np.inf))), D.shape)
+            nbr[i].add(int(j))
+            nbr[j].add(int(i))
+            comp = pieces()
+    return nbr
+
+
+def suggest_regions():
+    """One row per county: level, suggested region, region used. Level: mean over the window of log1p(rate) minus the
+    state mean that year. Regions: adjacent groups joined at the lowest Ward cost n_a n_b / (n_a + n_b) (gap of the
+    means)^2, first pairs with a group under the minimum, then any pair until `max_regions` are left; R1 has the highest
+    mean level. The minimum is `min_counties_first`; when that leaves one region and the app lowered it, `min_counties`."""
+    g = CONFIG["region_suggestion"]
+    z = np.log1p(suggestion_rates())
+    z = z.loc[:, z.notna().any()]
+    dev = z - z.mean(axis=0)
+    level = dev.mean(axis=1).where(dev.notna().mean(axis=1) >= g["min_share"])
+    fips = [f for f in g["counties"] if np.isfinite(level[f])]
+    L, nbr = level[fips].to_numpy(), suggestion_graph(fips)
+    lab, n = suggestion_merge(L, nbr, g["min_counties_first"], g["max_regions"])
+    if len(n) < 2 and g["min_counties"] < g["min_counties_first"]:
+        lab, n = suggestion_merge(L, nbr, g["min_counties"], g["max_regions"])
+    order = sorted(n, key=lambda c: (-L[lab == c].mean(), c))
+    sug = {f: f"R{order.index(c) + 1}" for f, c in zip(fips, lab.tolist())}
+    return pd.DataFrame({"fips": g["counties"], "level": level.to_numpy(),
+                         "suggested": [sug.get(f, "") for f in g["counties"]],
+                         "used": [REGION_OF.get(f, "") for f in g["counties"]]})
+
+
+def suggestion_merge(L, nbr, min_counties, max_regions):
+    """Group of each county and {group: counties} after merging with this minimum size."""
+    lab = np.arange(len(L))
+    n, s, adj = {i: 1 for i in lab.tolist()}, dict(enumerate(L)), {i: set(v) for i, v in enumerate(nbr)}
+
+    def cost(a, b):
+        return n[a] * n[b] / (n[a] + n[b]) * (s[a] / n[a] - s[b] / n[b]) ** 2
+
+    C = {(a, b): cost(a, b) for a in adj for b in adj[a] if a < b}
+    while C:
+        small = {c for c in n if n[c] < min_counties}
+        if not small and len(n) <= max_regions:
+            break
+        pool = [(v, p) for p, v in C.items() if not small or p[0] in small or p[1] in small]
+        if not pool:
+            break
+        a, b = min(pool)[1]
+        lab[lab == b] = a
+        n[a] += n.pop(b)
+        s[a] += s.pop(b)
+        for c in adj.pop(b):
+            adj[c].discard(b)
+            C.pop((min(b, c), max(b, c)), None)
+            if c != a:
+                adj[a].add(c)
+                adj[c].add(a)
+        for c in adj[a]:
+            C[(min(a, c), max(a, c))] = cost(a, c)
+    return lab, n
+
+
+def region_warnings():
+    """The report's warnings about its regions, or [] when they were not suggested."""
+    g = CONFIG.get("region_suggestion") or {}
+    return [w for w in (g.get("exploratory"), g.get("hiv_warning")) if w]
+
+
+def write_region_suggestion():
+    t = suggest_regions()
+    t.to_csv(OUT_DIR / "region_suggestion.csv", index=False)
+    diff = int((t["suggested"] != t["used"]).sum())
+    g, w = CONFIG["region_suggestion"], region_warnings()
+    if g["hiv_warning"]:
+        w.append("This applies to results_cr2.csv, results_wcb.csv, table2_regressions.csv, robustness.csv, "
+                 "cross_section.csv and fig_coefficients.png. The two-way results are in results_twfe.csv and "
+                 "table2_twfe.csv. " + g["hiv_pooled"] + " (pooled_ols_*.csv, fig_pooled_ols_*.png)")
+    (OUT_DIR / "WARNINGS.txt").write_text("\n\n".join(w) + "\n", encoding="utf-8")
+    print(f"Suggested regions drawn again from {g['metric']}, {g['years'][0]}-{g['years'][1]}: {diff} counties differ "
+          "from the regions used" + (" (they were changed by hand)." if g["modified"] else "."))
+    print("\n".join(w))
+
+
 def forecast_sti_2024(rates):
     """Per STI, pooled over the state's counties: OLS rate_t = a + b rate_{t-1} on 2015-2023, predicted for 2024 from
     2023 with a 95% prediction interval, floored at zero."""
@@ -1388,8 +1525,9 @@ def pooled_ols_figures(points, coefs):
                 ax.plot(xs, cs.at["const", "est"] + cs.at["slope", "est"] * xs, color="#0b0b0b", lw=0.8)
                 ax.text(0.03, 0.95, f"b {cs.at['slope', 'est']:.2f}, n {len(d)}", transform=ax.transAxes,
                         fontsize=6, va="top")
+        warn = (CONFIG.get("region_suggestion") or {}).get("hiv_short")
         fig.suptitle(f"{LABEL[hiv]}: pooled OLS by region, county-years {CONFIG['pooled_ols']['years'][0]}-"
-                     f"{CONFIG['pooled_ols']['years'][1]}", fontsize=9, x=0.02, ha="left")
+                     f"{CONFIG['pooled_ols']['years'][1]}" + (f"\n{warn}" if warn else ""), fontsize=9, x=0.02, ha="left")
         fig.tight_layout()
         fig.savefig(OUT_DIR / f"fig_pooled_ols_{hiv}.png", dpi=200)
         plt.close(fig)
@@ -1515,7 +1653,9 @@ def figures(ri, res, main_sample, perf):
             ax.axvline(0, color="#999", lw=0.8)
             ax.set_yticks(ypos, [region_label(r) for r in REGIONS], fontsize=8)
             ax.set_title(f"{LABEL[hiv]} on {LABEL[sti]}", fontsize=9)
-    fig.suptitle(f"Slopes with 95% intervals ({main_sample})")
+    warn = (CONFIG.get("region_suggestion") or {}).get("hiv_short")
+    fig.suptitle(f"Slopes with 95% intervals ({main_sample})" + (f"\n{warn}" if warn else ""),
+                 fontsize=10 if warn else None)
     fig.tight_layout()
     fig.savefig(OUT_DIR / "fig_coefficients.png", dpi=160)
     plt.close(fig)
@@ -1588,6 +1728,8 @@ def figures(ri, res, main_sample, perf):
 def main():
     check_inputs()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    if CONFIG.get("region_suggestion"):
+        write_region_suggestion()
     rates, pop = load_rates()
     rates_no_fc = rates.copy()
     if CONFIG["forecast_2024"] and CONFIG.get("sti_forecast") == "ml":
@@ -1660,6 +1802,11 @@ def main():
         pooled_ols_figures(pts, coefs)
         print(f"Pooled OLS by region: {len(fits)} models, county-years {CONFIG['pooled_ols']['years'][0]}-"
               f"{CONFIG['pooled_ols']['years'][1]}.")
+    if (CONFIG.get("region_suggestion") or {}).get("hiv_warning"):         # drawn on HIV: the two-way table first
+        print("\nTwo-way fixed effects (county and year):")
+        print(table2(res_twfe, main_sample).to_string(index=False))
+        print("\nYear effects only. " + CONFIG["region_suggestion"]["hiv_warning"])
+        print(table2(res, main_sample).to_string(index=False))
     (OUT_DIR / "config_used.json").write_text(json.dumps(CONFIG, indent=2))
     print(f"Inference shown in Table 2: {method}. Outputs written to {OUT_DIR}")
 

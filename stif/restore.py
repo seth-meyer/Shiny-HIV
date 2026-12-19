@@ -148,6 +148,12 @@ def _regions(rec: dict) -> tuple[dict[str, str], dict[str, str]]:
     return assignment, names
 
 
+def _source(rec: dict):
+    """Where the record's regions came from (region_suggest.RegionSource), or None when they were not suggested."""
+    from .region_suggest import RegionSource
+    return RegionSource.from_record(rec.get("region_selection"))
+
+
 def _weighting(rec: dict) -> dict:
     w = rec.get("weighting") or {}
     return {"weighted": bool(w.get("enabled")), "pop_source": w.get("source") or "atlas_total",
@@ -193,7 +199,7 @@ def index_settings(rec: dict) -> dict:
     pooled = rec.get("pooled_ols")
     return {
         "kind": "index", "report_type": rec["report_type"], "hash": rec["config_hash"], "state": rec["state"],
-        "mode": rec["suppression_mode"], "assignment": assignment, "names": names,
+        "mode": rec["suppression_mode"], "assignment": assignment, "names": names, "region_source": _source(rec),
         "base_year": int(rec["index_base_year"]), **_weighting(rec),
         "forecast_2024": forecast_2024, "sti_forecast": method, "inference": inference, "wcb_draws": draws,
         "placebo_reps": int(ms["placebo_reps"]) if ms.get("placebo_reps") else None,
@@ -249,7 +255,7 @@ def forecast_settings(rec: dict) -> dict:
         "year": int(ev["data_through"]) if ev.get("data_through") else None,
         "sections": list(rec.get("report_sections") or ()), "appendix": rec.get("math_appendix"),
         # the Index tab's part of the record
-        "index": {"assignment": assignment, "names": names,
+        "index": {"assignment": assignment, "names": names, "region_source": _source(rec),
                   "base_year": int(rec["index_base_year"]) if rec.get("index_base_year") else None,
                   **(_weighting(rec) if has_regions else {})},
         "notes": notes,
@@ -277,7 +283,8 @@ def index_config(s: dict, placebo_reps: int = PLACEBO_REPS, sti_forecast: str = 
         region_names=tuple((r, s["names"].get(r, "")) for r in REGIONS), base_year=s["base_year"],
         weighted=s["weighted"], pop_source=s["pop_source"], pop_year=s["pop_year"], mode=s["mode"],
         forecast_2024=s["forecast_2024"], sti_forecast=s["sti_forecast"] or sti_forecast, inference=s["inference"],
-        eval_years=tuple(s["eval_years"]), wcb_draws=s["wcb_draws"], placebo_reps=s["placebo_reps"] or placebo_reps)
+        eval_years=tuple(s["eval_years"]), wcb_draws=s["wcb_draws"], placebo_reps=s["placebo_reps"] or placebo_reps,
+        region_source=s.get("region_source"))
 
 
 def ols_config(s: dict):
