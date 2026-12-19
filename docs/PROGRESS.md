@@ -243,7 +243,7 @@
 - [x] Merged (PR 17, fbeb37c) and released 2026-12-19 on Seth's instruction; app footer, manual page 7 and website read
       back live at 1.8.0; Index LASSO and its PDF run on the live app (New Hampshire)
 
-## Branch `region-selector-sti` (2026-12-19): suggested regions (D-86; merged to `main`, not deployed, no version bump)
+## v1.9.0 (2026-12-19): suggested regions (D-86)
 
 - [x] Phase 1: Ward merging against basins, k-means and random regions; suppression rules; stability
 - [x] Phase 2: simulation of selecting on the outcome (500 data sets per state)
@@ -252,7 +252,8 @@
 - [x] README, Rosetta, manual sources (pages 5 and 11), D-86; tests/test_region_suggest.py
 - [x] Fallback to a minimum of 3 counties when 5 leaves a single region, with its proviso everywhere; help text and manual on
       why STI-drawn regions are less precise (Seth, 2026-12-19)
-- [ ] Manual not rebuilt: it needs fresh California runs (`scripts/build_manual.py --refresh`); do it at release
+- [x] R script fix: it stopped before its figures when every regression had an estimate (also in 1.8.0)
+- [x] Manual rebuilt from fresh California runs
 
 ## Where we left off
 

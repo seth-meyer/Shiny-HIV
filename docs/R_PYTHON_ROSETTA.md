@@ -268,7 +268,7 @@ Each row: what the Python in this project does, and the R you would write for th
 | ACF and PACF | `index_lasso.acf(x, K)`, `index_lasso.pacf(r)` | `acf(x, K)`, `pacf(x, K)` |
 | Lags kept across imputations | `select_lags`: share of panels with a non-zero coefficient >= 0.5 | `rowMeans(sapply(panels, keep)) >= 0.5` |
 
-## Branch `region-selector-sti` (2026-12-19): suggested regions (D-86)
+## v1.9.0 (2026-12-19): suggested regions (D-86)
 
 | Step | Python (this project) | R |
 |---|---|---|
