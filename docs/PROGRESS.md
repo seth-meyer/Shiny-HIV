@@ -254,6 +254,8 @@
       why STI-drawn regions are less precise (Seth, 2026-12-19)
 - [x] R script fix: it stopped before its figures when every regression had an estimate (also in 1.8.0)
 - [x] Manual rebuilt from fresh California runs
+- [x] Merged (PR 19, 5914695; release PR 20, 8370fb7) and released 2026-12-19 on Seth's instruction; app footer, manual page 5 and
+      website read back live at 1.9.0; on the live app, Maryland's suggestion, run, PDF and R script work
 
 ## Where we left off
 
@@ -613,11 +615,10 @@
   last value observed, and the STI lags do not improve the HIV forecast.
 
 - 2026-12-19 (later): suggested regions built on the branch `region-selector-sti` (D-86) and merged to `main` on Seth's
-  instruction. Not released: the live app, manual and website are still 1.8.0, whose R script stops before its figures when every
-  regression has an estimate (fixed on `main`). Archiving 1.8.0 on
-  Zenodo is still undecided (a GitHub release; its DOI is permanent).
+  instruction, then released as 1.9.0 the same day: app, manual and website are live. Archiving 1.9.0 on
+  Zenodo, where the latest version is 1.7.6, is undecided (a GitHub release; its DOI is permanent).
 
-**Next action:** Seth says when to release (version bump, manual rebuild, website, deploy); it also ships the R script fix.
+**Next action:** Seth decides whether to archive 1.9.0 on Zenodo (a GitHub release; its DOI is permanent).
 
 ## Open questions for Seth
 
