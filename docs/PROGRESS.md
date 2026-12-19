@@ -231,7 +231,7 @@
 - [x] Committed, merged (PR 13, 0968115) and deployed on Seth's instruction ("Commit, merge, deploy everywhere");
       app footer, manual (chapter 17 table) and website read back live at 1.7.6
 
-## v1.8.0 (2026-12-18): Index LASSO replaces Index OLS (D-85; merged 2026-12-19, not deployed)
+## v1.8.0 (2026-12-18): Index LASSO replaces Index OLS (D-85)
 
 - [x] Index OLS archived in `stif/archive/index_ols/` with its note; out of the tab, reports, command line and scripts
 - [x] `stif/index_lasso.py`: Section 1 (lags of each index), Section 2 (HIV on the selected lags), rolling origin
@@ -240,6 +240,8 @@
 - [x] Python and R reproduction scripts (Python exact, R to rounding)
 - [x] Methods M9 (retired) and M11, manual, README, Rosetta; `scripts/sim_index_lasso.py`
 - [x] Tests: tests/test_index_lasso.py; tests/test_index_ols.py keeps the archive working
+- [x] Merged (PR 17, fbeb37c) and released 2026-12-19 on Seth's instruction; app footer, manual page 7 and website read
+      back live at 1.8.0; Index LASSO and its PDF run on the live app (New Hampshire)
 
 ## Where we left off
 
@@ -594,10 +596,11 @@
   SHA256SUMS.txt still say the zip is deposited: correct them if the report ever gets a new version.
 
 - 2026-12-18: Index LASSO built on the branch `LASSO-lag-switch` (D-85) and merged to `main` on 2026-12-19 (Seth: "Merge and
-  commit and push"). A merge does not deploy: the live app, the manual online and the website are still 1.7.6. Work log: `Changelog/2026-12-18-index-lasso-worklog.md`. In California LASSO rarely beats the
+  commit and push"). Released the same day: the app, the manual and the website are
+  live at 1.8.0. It is not archived on Zenodo, where the latest version is 1.7.6. Work log: `Changelog/2026-12-18-index-lasso-worklog.md`. In California LASSO rarely beats the
   last value observed, and the STI lags do not improve the HIV forecast.
 
-**Next action:** Seth decides whether to release 1.8.0: deploy the app and the manual from `main`, then update the website.
+**Next action:** Seth decides whether to archive 1.8.0 on Zenodo (a GitHub release; its DOI is permanent).
 
 ## Open questions for Seth
 
