@@ -8,7 +8,7 @@
 
 `--sections ... index_lasso` adds Index LASSO (D-85). It runs only when --lasso-series is given; without it the section
 says that Index LASSO was not run. `--sections ... pooled_ols` adds the pooled OLS by region (D-54) over --pooled-years
-(default: the main sample's years).
+(default: the main sample's years). `--suggest chlamydia` uses regions suggested from that measure's rates (D-86).
 
 Every PDF is archived under reports/ with its JSON configuration record, exactly as when built in the app.
 `--code python r` also writes the reproduction-code bundle (standalone scripts in Python and/or R carrying the
@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT))
 from stif import index_lasso as il                        # noqa: E402
 from stif import pipeline, reports                         # noqa: E402
 from stif import pooled_ols as po                          # noqa: E402
+from stif import region_suggest as rs                      # noqa: E402
 from stif import forecast as fc                            # noqa: E402
 from stif.config import (FORECAST_TARGETS, MODELS, POOLS, POP_SOURCES, STIS, SUPPRESSION_MODES,  # noqa: E402
                          WEIGHT_TYPES)
@@ -57,6 +58,15 @@ def _index_args(ix):
     ix.add_argument("--pooled-years", nargs=2, type=int, metavar=("FIRST", "LAST"),
                     help="pooled OLS by region section (--sections ... pooled_ols): county-years window (default: the "
                          "main sample's years, D-54)")
+    ix.add_argument("--suggest", choices=[*rs.METRICS["sti"], *rs.METRICS["hiv"]], metavar="MEASURE",
+                    help="use regions suggested from this measure's rates in place of the starting ones (exploratory, "
+                         "D-86): chlamydia, gonorrhea, syphilis, hiv_prevalence or hiv_diagnoses")
+    ix.add_argument("--suggest-window", nargs=2, type=int, metavar=("FIRST", "LAST"),
+                    help="selection window (default: 2008 to the measure's last published year)")
+    ix.add_argument("--suggest-regions", type=int, default=rs.MAX_REGIONS, help="regions, at most (default 4)")
+    ix.add_argument("--suggest-min-counties", type=int, default=rs.MIN_COUNTIES,
+                    help="counties per region, at least (default 5; if 5 leaves a single region, 3 is tried and the "
+                         "report says so; any other value is used as given)")
 
 
 def main(argv=None) -> int:
@@ -99,8 +109,21 @@ def main(argv=None) -> int:
         lcfg = il.LassoConfig(tuple(a.lasso_regions), tuple(a.lasso_series), a.lasso_section2)
         if a.lasso_section2 and not il.section2_ready(lcfg):
             ap.error("--lasso-section2 needs hiv and at least one of gonorrhea, chlamydia, syphilis in --lasso-series")
-        cfg = pipeline.default_index_config(
-            st, base_year=a.base_year, weighted=a.weighted, pop_source=a.pop_source, pop_year=a.pop_year,
+        def config(**kw):
+            if not a.suggest:
+                return pipeline.default_index_config(st, **kw)
+            yrs = [y for y in rs.published_years(st, a.suggest) if y >= 2008]
+            if not yrs:
+                ap.error(f"{st} has no published {a.suggest} rates to suggest regions from")
+            w = tuple(a.suggest_window) if a.suggest_window else (yrs[0], yrs[-1])
+            try:
+                return pipeline.suggested_index_config(
+                    st, rs.RegionSource(a.suggest, w, a.suggest_regions, a.suggest_min_counties), **kw)
+            except rs.SuggestError as exc:
+                ap.error(str(exc))
+
+        cfg = config(
+            base_year=a.base_year, weighted=a.weighted, pop_source=a.pop_source, pop_year=a.pop_year,
             mode=a.mode, forecast_2024=not a.no_forecast_2024, inference=a.inference, wcb_draws=a.draws,
             sti_forecast=a.sti_forecast)
         run = pipeline.run_index(cfg)

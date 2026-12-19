@@ -84,6 +84,16 @@ shows has the truer 5% size. Also: robustness checks (between vs within, leave o
 cross-sections), pooled OLS by region, and **Index LASSO**, which selects the lags that predict each regional
 index and tests whether the STI lags predict the HIV index, with tables you can export as Markdown, LaTeX or PNG.
 
+**Suggested regions.** The Regions tab can also propose a starting set: neighbouring counties with similar rates of
+chlamydia (the default), gonorrhea, syphilis or HIV over a selection window, joined into at most four contiguous regions of
+at least five counties (three where five leaves a single region, and the app says so). The proposal appears on a preview map and replaces nothing until you press **Use these regions**.
+Suggested regions are exploratory, and say so on screen and in every export. Regions drawn on HIV rates carry a second
+warning, because HIV is the outcome of the regressions: in simulated data with a true slope of 0.50 they gave an average
+year-effects slope of 0.34, and the 95% intervals contained 0.50 in 76% (Georgia) and 82% (Wisconsin) of data sets. The
+two-way slopes are not affected and are shown first. Regions drawn on STI rates do not have this bias, but their intervals are
+wider: the slope is learned from STI differences between counties of the same region, and these regions even them out. For
+inference, use regions set by your research question.
+
 **Index LASSO** works in two steps. Section 1 takes the regions and series you tick (HIV, gonorrhea, chlamydia, P&S
 syphilis) and lets LASSO choose among each index's values one, two and three years earlier; it also plots the ACF and
 PACF. Section 2 unlocks once HIV and at least one STI have been checked. It predicts the HIV index from the selected
@@ -271,6 +281,7 @@ uv run python scripts/make_report.py index --state CA --sections forecast trends
 uv run python scripts/make_report.py index --state CA --sti-forecast ols             # 2024 STIs by pooled OLS on the prior year
 uv run python scripts/make_report.py index --state CA --sections summary index_lasso \
     --lasso-regions R1 R2 --lasso-series hiv gonorrhea --lasso-section2              # Index LASSO, Sections 1 and 2
+uv run python scripts/make_report.py index --state WI --suggest chlamydia --suggest-window 2008 2023   # suggested regions
 uv run python scripts/make_report.py index --state CA --sections summary pooled_ols --pooled-years 2016 2024    # pooled OLS
 uv run python scripts/make_report.py forecast --state CA --interactions own_x_cov --spatial own \
     --models Ridge LASSO "Elastic net" --county 06037
@@ -302,6 +313,7 @@ stif/
   forecast.py            design matrix, Ridge/LASSO/elastic net, back-test, intervals, model choice
   sti_forecast.py        2024 STI values: Ridge / LASSO / elastic net per region, the back-test winner and its bands
   sti_index.py           index, weighting, regressions, robustness, predictive check, tables
+  region_suggest.py      suggested regions: contiguous Ward merging of counties with similar rates, and the warnings
   inference.py           OLS/WLS with year FE, CR2 + Satterthwaite, closed-form wild cluster bootstrap, placebo
   spatial.py, moran.py   neighbour edges (contiguity / k-nearest / inverse distance), W, Moran's I, LISA
   pipeline.py            headless runs shared by the app, scripts/make_report.py and the tests

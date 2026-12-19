@@ -407,6 +407,15 @@ def trends_fig(ri: pd.DataFrame, cfg, bands: pd.DataFrame | None = None) -> go.F
     return fig
 
 
+def _hiv_regions_title(fig, cfg) -> None:
+    """The one-line HIV-regions caution as the figure's title (D-86), so an exported image carries it too.
+    # R: labs(subtitle = hiv_short)"""
+    from .region_suggest import hiv_short
+    if hiv_short(cfg):
+        fig.update_layout(title=dict(text=hiv_short(cfg), font=dict(size=12, color="#9a3412"), x=0.01, y=0.99,
+                                     yanchor="top"), margin_t=70)
+
+
 def coef_fig(res: dict) -> go.Figure:
     """Slopes by region (always R1 to R4, top to bottom); a design with no estimate is an empty grey circle at 0."""
     cfg = res["cfg"]
@@ -457,6 +466,7 @@ def coef_fig(res: dict) -> go.Figure:
                                showarrow=False, font=dict(size=12)),
                           dict(text="HIV prevalence", x=1.0, y=0.22, xref="paper", yref="paper", textangle=90,
                                showarrow=False, font=dict(size=12))])
+    _hiv_regions_title(fig, cfg)
     return fig
 
 
@@ -525,6 +535,7 @@ def scatter_fig(res: dict, hiv: str, years: tuple[int, int] | None = None) -> go
     fig.add_annotation(text=f"{LABEL[hiv]} index, difference from the region's mean that year", x=0, y=0.5,
                        xref="paper", yref="paper", xanchor="right", xshift=-42, textangle=-90,
                        showarrow=False, font=dict(size=12))
+    _hiv_regions_title(fig, cfg)
     return fig
 
 
@@ -587,6 +598,7 @@ def pooled_scatter_fig(pres: dict, hiv: str) -> go.Figure:
                        yref="paper", showarrow=False, font=dict(size=12))
     fig.add_annotation(text=f"{LABEL[hiv]} index (region base = 1)", x=0, y=0.5, xref="paper", yref="paper",
                        xanchor="right", xshift=-42, textangle=-90, showarrow=False, font=dict(size=12))
+    _hiv_regions_title(fig, cfg)
     return fig
 
 

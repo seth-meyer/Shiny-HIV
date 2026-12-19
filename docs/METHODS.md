@@ -127,7 +127,7 @@ Local Moran's I gives the cluster map: HH (high county, high neighbours), LL, HL
 
 ## M5. The STI and HIV indexes
 
-Regions $R_1..R_4$ are drawn by hand (any subset of the state's counties; unassigned counties are left out). $O_{jtR}$ is the set of counties in *R* with an observed rate for measure *j* in year *t*; *b* is the base year (default 2019, the EHE announcement year and pre-COVID).
+Regions $R_1..R_4$ are drawn by hand or suggested by the app (M12), from any subset of the state's counties; unassigned counties are left out. $O_{jtR}$ is the set of counties in *R* with an observed rate for measure *j* in year *t*; *b* is the base year (default 2019, the EHE announcement year and pre-COVID).
 
 $$
 \bar{y}_{jR,b}=\frac{1}{|O_{jbR}|}\sum_{i\in O_{jbR}}y_{ijb},\qquad w_{ijtR}=\frac{y_{ijt}}{\bar{y}_{jR,b}},\qquad \bar{w}_{jtR}=\frac{1}{|O_{jtR}|}\sum_{i\in O_{jtR}}w_{ijtR}
@@ -369,3 +369,66 @@ The HIV series differs between the *M* completed panels of M2; the STI series do
 - **Trends.** Two series that both rise can look related without being so (Granger and Newbold 1974). The risk is largest when Section 1 selects no HIV lag, because then nothing in the model carries HIV's own trend; the tables flag this.
 - **Many tests.** Two HIV measures and up to four regions give eight F-tests, with no adjustment.
 - Association only, not causation. Section 2 is a first version and is planned for development in Spring 2027.
+
+## M12. Suggested regions
+
+The Regions tab can suggest regions: at most *k* groups of neighbouring counties with similar rates, each with at least *m* counties (defaults 4 and 5). The suggestion is a starting point for description. It uses one measure and one range of years, the selection window *W*, which is separate from the index base year.
+
+### County level
+
+$$
+L_{i}=\frac{1}{|W_{i}|}\sum_{t\in W_{i}}\left[\log(1+y_{it})-\frac{1}{n_{t}}\sum_{j}\log(1+y_{jt})\right]
+$$
+
+$W_i$ is the years of *W* in which county *i* has a rate and $n_t$ the number of counties with a rate in year *t*. The state mean is taken out year by year, so a county with a missing year does not look high or low because of the state's trend. A county needs a rate in at least half of the window's years; otherwise it has no level and is left unassigned. One level is used, not the yearly path, because county fixed effects protect against selection on stable levels and not against selection on trends.
+
+**Missing rates.** A suppressed HIV count is 1 to 4 cases, never zero, and enters the level at 2.5 cases over the 13+ population. On published HIV counts of 5 to 9, hidden and then filled in by each rule, the midpoint recovered the county level best (RMSE 0.033 for diagnoses and 0.064 for prevalence, against 0.868 and 1.794 when the rate is set to zero). This matters only for regions suggested from HIV rates: missing STI rates are whole state-years that were not published, and those years drop out of $W_i$.
+
+### Merging
+
+Counties are the vertices of a graph, joined when they share a border or a corner (queen adjacency, M4). Every county starts as its own group. Joining groups *a* and *b*, with $n_a$ and $n_b$ counties and mean levels $\bar L_a$ and $\bar L_b$, raises the within-group sum of squares by Ward's cost:
+
+$$
+\Delta(a,b)=\sum_{i\in a\cup b}(L_{i}-\bar{L}_{ab})^{2}-\sum_{i\in a}(L_{i}-\bar{L}_{a})^{2}-\sum_{i\in b}(L_{i}-\bar{L}_{b})^{2}=\frac{n_{a}n_{b}}{n_{a}+n_{b}}\,(\bar{L}_{a}-\bar{L}_{b})^{2}
+$$
+
+The second equality follows from $\sum_{i\in a}(L_i-\bar L_{ab})^2=\sum_{i\in a}(L_i-\bar L_a)^2+n_a(\bar L_a-\bar L_{ab})^2$, the same for *b*, and $\bar L_{ab}=(n_a\bar L_a+n_b\bar L_b)/(n_a+n_b)$, which gives $\bar L_a-\bar L_{ab}=n_b(\bar L_a-\bar L_b)/(n_a+n_b)$ and $\bar L_b-\bar L_{ab}=-n_a(\bar L_a-\bar L_b)/(n_a+n_b)$.
+
+Only groups that share a border can be joined, always the pair with the lowest $\Delta$, in two passes: first pairs with at least one group smaller than *m*, until no such group is left; then any pair, until at most *k* groups are left. Two connected groups joined by a border are connected, so every region is contiguous. Each step removes one group, so the procedure ends. It is greedy: it does not search every partition, and in a few states the first pass leaves a single region. If that happens at the default $m=5$, the two passes are run again with $m=3$, and the app, the report and the exports say so. A minimum the user chose is not changed, and *m* never goes below 3, because a region with fewer than three counties has no cluster-robust interval (M6). If $m=3$ also leaves one region, nothing is suggested. Regions are numbered by mean level, R1 the highest. Counties that share no boundary with the rest of the state (islands, or counties cut off by one without data) are linked to the nearest county by centroid distance, and the app names each link it adds.
+
+**Water.** Contiguous here means contiguous in the Census county adjacency file, whose boundaries can run through water. Counties that meet only in a bay or a lake are therefore neighbours, and a region can cross it: in Maryland, Talbot County and Anne Arundel County are neighbours across Chesapeake Bay. These links are in the file, not added by the app, so they are not named one by one.
+
+### Why Ward merging
+
+Four ways to draw regions on 2008-2015 rates were compared by how much of the between-county variance of the 2016 and later levels lay between their regions, over 228 state and measure pairs. For chlamydia, Ward merging of single counties explained 33%, the app's clusters of county locations 17%, groups built around local peaks (basins) 15% and random contiguous regions 8%. The order was the same for the other measures. Ward regions explained more than basins in 191 of the 228 pairs (scripts/eval_region_suggest.py).
+
+### What drawing regions on a variable does to the slope
+
+Take one year in one state, with $y_i=\beta x_i+e_i$, *x* the STI rate, *y* the HIV rate and *e* independent of *x*, all normal and centred. Let $R^2=\beta^2\sigma_x^2/\sigma_y^2$ be the share of the variance of *y* that *x* explains. The year-effects slope of a region uses the variation within the region only.
+
+**Regions drawn on the outcome, *y*.** Write $x_i=\delta y_i+u_i$ with $\delta=\beta\sigma_x^2/\sigma_y^2$; *u* is independent of *y*, so it is independent of the regions. If a share *s* of the variance of *y* lies between regions, the regions take $\delta s\sigma_y^2$ out of the covariance and $\delta^2 s\sigma_y^2$ out of the variance of *x*:
+
+$$
+\beta_{within}=\frac{\beta\sigma_{x}^{2}-\delta s\sigma_{y}^{2}}{\sigma_{x}^{2}-\delta^{2}s\sigma_{y}^{2}}=\beta\,\frac{1-s}{1-sR^{2}}
+$$
+
+Because $R^2<1$, the slope is pulled toward zero whenever $s>0$, and more so the better the regions separate HIV rates. This is selecting on the outcome. It does not create a slope where there is none: $\beta=0$ stays 0. The formula pools the within-region variation of all regions; a single region's slope varies around it.
+
+**Regions drawn on the regressor, *x*.** The regions are then independent of *e*, so $\beta_{within}=\beta$. The cost is precision. The slope is learned from differences in STI rates between counties of the same region, and grouping counties with similar STI rates removes much of that difference: with a share $s_x$ of the variance of *x* between regions, the standard error grows by about
+
+$$
+\frac{1}{\sqrt{1-s_{x}}}
+$$
+
+**County fixed effects.** In $y_{it}=\gamma_i+\alpha_t+\beta x_{it}+e_{it}$ the regions depend on the data almost entirely through the stable part of each county's level, and $\gamma_i$ removes it. That is why the two-way results (M6) are the ones to read when the regions were drawn on HIV rates.
+
+### Simulation
+
+500 data sets per setting on the Georgia and Wisconsin county maps, true slope 0.50, 17 years, the app's own estimator and intervals (scripts/sim_region_selection.py):
+
+- **Year effects, regions drawn on HIV rates:** average slope 0.34 in both states; the 95% intervals contained the true slope 76% (Georgia) and 82% (Wisconsin) of the time. Regions drawn on 2008-2015 HIV rates and used for 2016-2024 did little better: 0.37 and 0.38, 84% and 89%.
+- **Year effects, regions drawn on STI rates:** 0.52 and 0.49, 94% and 96%. Fixed geography: 0.50 and 0.51, 93% and 95%.
+- **County and year effects:** 0.49 to 0.50 for every way of drawing the regions, 97% to 98%.
+- **The price of STI-based regions:** year-effects standard errors were 1.8 and 1.6 times those of geographic regions, and the true slope was detected less often (68% against 88% in Georgia, 57% against 68% in Wisconsin). A non-significant result from STI-drawn regions may mean too little variation within regions, not that there is no link.
+
+The simulation assumes that STI rates are not affected by unmeasured causes of HIV and that no rate is suppressed. Pooled OLS (M10) has no county effects either, and its slopes are pulled toward zero in the same way. Suggested regions, from any measure, are not evidence that the regions differ: the algorithm looked for differences, so a test of the same rates would find them.

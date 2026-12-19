@@ -39,7 +39,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table,
                                 TableStyle)
 
-from . import data, methods, watchdog
+from . import data, methods, region_suggest, watchdog
 from . import pdf_figures as pf
 from .tables import NumTable
 from .tables import clean as tables_clean
@@ -351,6 +351,15 @@ def report_log() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _selection_text(b: dict) -> str:
+    """One line on where suggested regions came from (the record's region_selection block, D-86)."""
+    from .region_suggest import RegionSource
+    s = RegionSource.from_record(b)
+    return (f"{s.label}: {s.described}; at least {s.m} counties per region"
+            + (f" (lowered automatically from {s.asked_m})" if s.lowered else "") + f", at most {s.k} regions"
+            + ("; changed by hand afterwards" if s.modified else "") + ". Exploratory.")
+
+
 def _record_summary_rows(rec: dict) -> list[tuple[str, str]]:
     w = rec.get("weighting", {})
     ev = rec.get("evaluation_period", {})
@@ -363,6 +372,7 @@ def _record_summary_rows(rec: dict) -> list[tuple[str, str]]:
         ("State", f"{STATE_NAMES.get(rec['state'], rec['state'])} ({rec['state']})"),
         ("Counties", rec.get("counties_summary", "—")),
         ("Regional assignments", reg),
+        *([("Source of the regions", _selection_text(rec["region_selection"]))] if rec.get("region_selection") else []),
         ("Index base year", str(rec.get("index_base_year", "—"))),
         ("Weighting", ("population-weighted: " + w.get("source_label", "") + f", {w.get('pop_year', '')}")
          if w.get("enabled") else "unweighted (every county counts equally)"),
@@ -396,7 +406,8 @@ def _record_section(b: Builder, rec: dict, full: bool):
             rows.append(("Note", "", "Recorded for completeness; this report does not use the regional assignment."))
         b.table(pd.DataFrame(_chunk_rows(rows, 2), columns=["Region", "Counties", "Assignment (county, FIPS)"]),
                 "Regional assignments", col_widths=[1.2 * inch, 0.6 * inch, 4.7 * inch], font_size=6.6)
-    for key, title in (("counties", "Counties"), ("weighting", "Weighting configuration"),
+    for key, title in (("counties", "Counties"), ("region_selection", "How the regions were suggested"),
+                       ("weighting", "Weighting configuration"),
                        ("model_specifications", "Model specifications"), ("evaluation_period", "Evaluation period"),
                        ("index_lasso", "Index LASSO"),
                        ("data_versions", "Data files (SHA-256 of contents; before D-59, modification time)"),
@@ -529,6 +540,11 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
     b.title_block(f"{sname} STI and HIV Indexes by Region", [f"Analysis summary, {datetime.now():%B %-d, %Y}"],
                   author)
     _record_section(b, rec, full=False)
+    # D-86: what suggested regions can and cannot support, on the first page whatever sections are built
+    explore, hivw = region_suggest.exploratory_note(cfg), region_suggest.hiv_note(cfg)
+    hiv_notes = [f"**{hivw}**"] if hivw else []
+    if explore:
+        b.p(f"**{explore}**" if not hivw else f"**{explore}** **{hivw}**")
 
     facts = si.summary_facts(res)
     ri, ci = res["region_index"], res["county_index"]
@@ -542,13 +558,19 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
     if "summary" in sections:
         b.h1("Summary")
         lead = (f"Across {sname} counties in the same year, this report asks whether counties with higher STI indexes "
-                f"have higher HIV indexes. The state's counties were split by hand into {n_regions} regions "
+                f"have higher HIV indexes. The state's counties were "
+                + ("split by hand " if cfg.region_source is None else
+                   f"split by an algorithm ({cfg.region_source.described}"
+                   + ("; then changed by hand) " if cfg.region_source.modified else ") "))
+                + f"into {n_regions} regions "
                 f"({', '.join(cfg.region_label(r) + f' ({len(v)})' for r, v in regions.items())}); each measure was "
                 f"indexed to its region's {cfg.base_year} "
                 f"{'population-weighted' if cfg.weighted else 'unweighted county'} mean, and "
                 f"{facts['n_designs']} regressions of an HIV index on an STI index were run with year fixed effects and "
                 f"county-clustered inference ({res['method']}).")
         b.p(lead)
+        if hivw:
+            b.p(f"**{hivw}** The slopes below are from the year-effects model unless the line says two-way.")
         bl = [f"**Direction:** {facts['n_positive']} of {facts['n_designs']} slopes are positive.",
               f"**Strength:** the 95% interval excludes zero in {facts['n_sig']} of {facts['n_designs']}: "
               f"{facts['n_sig_hiv_diagnoses']} of {facts['n_hiv_diagnoses']} for HIV diagnoses and "
@@ -619,6 +641,8 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
           bl.append(f"**Suppression:** {SUPPRESSION_MODES[cfg.mode].lower()}"
                   + (f"; {nbound} suppressed HIV county-years enter at the bound." if cfg.mode != "exclude" else
                      "; suppressed rates are left out of every mean and regression, not treated as zero."))
+        if hivw:                              # the two-way results first when the regions were drawn on HIV (D-86)
+            bl.sort(key=lambda t: not t.startswith("**Two-way fixed effects"))
         b.bullets(bl)
         b.p("None of this is causal: these are descriptive associations between county STI and HIV indexes.")
 
@@ -649,6 +673,8 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
             + ". The full county lists are in the configuration record at the end. "
             + (f"{len(rec.get('excluded_counties', []))} counties are not assigned to any region and are left out."
                if rec.get("excluded_counties") else "Every county of the state is assigned."))
+        if explore:
+            b.p("**Where the regions come from.** " + explore + " Methods M12 gives the algorithm.")
         single = [r for r in regions if len(regions[r]) == 1]
         if single:
             b.p(f"{', '.join(single)} has one county, so it has no between-county variation, cannot take year fixed "
@@ -661,7 +687,7 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
                 "cluster-robust standard errors, intervals and p-values (CR2 and the wild bootstrap) need at least three "
                 "counties and are left blank there. The slope and R² are reported.")
         b.figure(pf.region_map(cfg.state, dict(cfg.assignment), cfg.names, f"{sname}: regional assignment"),
-                 "Regional assignment used in this report.", width=3.9 * inch)
+                 "Regional assignment used in this report." + (f" {explore}" if explore else ""), width=3.9 * inch)
         t1 = si.table1_num(res)
         b.table(t1.display(), f"{cfg.base_year} base rates per 100,000 "
                 f"({'population-weighted' if cfg.weighted else 'unweighted county'} mean)",
@@ -805,77 +831,89 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
             dis = int((((both["p_c"] < 0.05) != (both["p_w"] < 0.05)) & both["p_c"].notna()).sum())
             b.p(f"The two methods disagree at the 5% level in {dis} of {len(both)} regressions "
                 f"(WCB finds {int((both['p_w'] < 0.05).sum())} significant, CR2 {int((both['p_c'] < 0.05).sum())}).")
-        b.h2("Results")
-        miss_all = si.missing_note(res)
-        b.figure(pf.coefficients(res), f"HIV index on STI index, by region. 95% intervals ({res['method']}); pale "
-                      "band: leave-one-county-out range." + (f" Empty grey circles: no estimate. {miss_all}" if miss_all
-                                                            else ""))
-        t2 = si.table2_num(res)
-        n_main = b.table(t2.display() if t2 is not None else None,
-                         f"HIV index on STI index, by region: slope, {res['method']} "
-                     "95% interval, and "
-                     "partial R²", notes=[f"OLS{' (WLS)' if cfg.weighted else ''} with year fixed effects, "
-                                          f"{res['main_sample']}, standard errors clustered by county. R² is partial: the "
-                                          "share of within-year HIV variation explained by the STI index.",
-                                          "Single-county regions get OLS without year fixed effects and no interval."]
-                     + ([miss_all] if miss_all else []),
-                     font_size=6.6, num=t2)
-        t2df = si.table2_df_num(res)
-        if t2df is not None:
-            b.table(t2df.display(), "Degrees of freedom and between-imputation variance share (λ) of each interval in the table above",
-                    notes=["CR2 Satterthwaite degrees of freedom; below about 4 the interval rests on little "
-                           "information, often one dominant county (Methods M6).",
-                           "λ = (1 + 1/M)B / T: the between-imputation share of the slope's total variance (multiple "
-                           "imputation only). It is not the share of county-years imputed: many imputed county-years "
-                           "give a small λ when the imputations agree on the slope."],
-                    font_size=6.6, num=t2df)
-        rb = []
-        for hiv in ("hiv_diagnoses", "hiv_prevalence"):
-            q = mm[(mm["hiv"] == hiv) & (mm["counties"] > 1) & mm["r2_partial"].notna()]
-            if q.empty:
-                continue
-            best = q.loc[q["r2_partial"].idxmax()]
-            rb.append(f"**{LABEL[hiv]}:** the highest partial R² is {best.r2_partial:.2f} ({best.region}, "
-                      f"{LABEL[best.sti]}, slope {best.slope:.2f}).")
-        rob = res["robustness"]
-        if len(rob):
-            rob = rob.assign(span=rob["loo_max"] - rob["loo_min"])
-            w = rob.loc[rob["span"].idxmax()] if rob["span"].notna().any() else None
-            if w is not None:
-                rb.append(f"**Most fragile design:** {w.region}, {LABEL[w.hiv]} on {LABEL[w.sti]}: dropping one county "
-                          f"moves the slope between {w.loo_min:.2f} and {w.loo_max:.2f}; the most influential county is "
-                          f"{w.loo_county}.")
-        b.bullets(rb)
-        # D-60: the two-way model, a default output of every run
-        fe = res.get("results_twfe")
-        if fe is not None:
-            fe_method = fe["method"].iat[0] if len(fe) else res["method"]
-            b.h2("Two-way fixed effects: county and year")
-            b.p("The same regressions with a fixed effect for every county added to the year effects. Each slope then "
-                "uses only how a county's two indexes move together over time, relative to the county's own average "
-                "and to its region's year: differences between counties that persist across years no longer count. "
-                + ("Weighted least squares with the same population weights. " if cfg.weighted else "")
-                + f"Standard errors are clustered by county; inference {fe_method}"
-                + (" pooled by Rubin's rules" if (res.get("mi") or {}).get("M") else "") + ".")
-            b.equation(r"$w^{HIV}_{itR}=\gamma_{iR}+\alpha_{tR}+\beta^{FE}_R\,w^{STI}_{itR}+\varepsilon_{itR}$")
-            t2fe = si.table2_num(res, "results_twfe")
-            b.table(t2fe.display() if t2fe is not None else None,
-                    f"HIV index on STI index with county and year fixed effects, by region: slope, {fe_method} 95% "
-                    "interval, and within R²",
-                    notes=[f"OLS{' (WLS)' if cfg.weighted else ''} with county and year fixed effects, "
-                           f"{res['main_sample']}, standard errors clustered by county. R² is the share of the HIV "
-                           "variation left after both sets of fixed effects that the STI index explains.",
-                           "Single-county regions get OLS without fixed effects and no interval. A design with no "
-                           "county-year left over after the county and year effects, or whose STI index does not vary "
-                           "within counties, has no two-way estimate."],
-                    font_size=6.6, num=t2fe)
-            ff = si.twfe_facts(res)
-            if ff:
-                b.p(f"Against the year-effects model" + (f" (Table {n_main})" if n_main else "") + f": "
-                    f"{ff['same_sign']} of {ff['n']} slopes keep their "
-                    f"sign, the median ratio of the two-way slope to the year-effects slope is "
-                    f"{ff['median_ratio']:.2f}, and the 95% interval excludes zero in {ff['n_sig']} of {ff['n']} "
-                    f"regressions ({ff['n_sig_year']} with year effects only).")
+        def year_effects():
+            b.h2("Results" if not hivw else "Year fixed effects only")
+            miss_all = si.missing_note(res)
+            b.figure(pf.coefficients(res), f"HIV index on STI index, by region. 95% intervals ({res['method']}); pale "
+                          "band: leave-one-county-out range." + (f" Empty grey circles: no estimate. {miss_all}" if miss_all
+                                                                else "")
+                         + (f" {hivw}" if hivw else ""))
+            t2 = si.table2_num(res)
+            n_main = b.table(t2.display() if t2 is not None else None,
+                             f"HIV index on STI index, by region: slope, {res['method']} "
+                         "95% interval, and "
+                         "partial R²", notes=[f"OLS{' (WLS)' if cfg.weighted else ''} with year fixed effects, "
+                                              f"{res['main_sample']}, standard errors clustered by county. R² is partial: the "
+                                              "share of within-year HIV variation explained by the STI index.",
+                                              "Single-county regions get OLS without year fixed effects and no interval."]
+                         + ([miss_all] if miss_all else []) + hiv_notes,
+                         font_size=6.6, num=t2)
+            t2df = si.table2_df_num(res)
+            if t2df is not None:
+                b.table(t2df.display(), "Degrees of freedom and between-imputation variance share (λ) of each interval in the table above",
+                        notes=["CR2 Satterthwaite degrees of freedom; below about 4 the interval rests on little "
+                               "information, often one dominant county (Methods M6).",
+                               "λ = (1 + 1/M)B / T: the between-imputation share of the slope's total variance (multiple "
+                               "imputation only). It is not the share of county-years imputed: many imputed county-years "
+                               "give a small λ when the imputations agree on the slope."] + hiv_notes,
+                        font_size=6.6, num=t2df)
+            rb = []
+            for hiv in ("hiv_diagnoses", "hiv_prevalence"):
+                q = mm[(mm["hiv"] == hiv) & (mm["counties"] > 1) & mm["r2_partial"].notna()]
+                if q.empty:
+                    continue
+                best = q.loc[q["r2_partial"].idxmax()]
+                rb.append(f"**{LABEL[hiv]}:** the highest partial R² is {best.r2_partial:.2f} ({best.region}, "
+                          f"{LABEL[best.sti]}, slope {best.slope:.2f}).")
+            rob = res["robustness"]
+            if len(rob):
+                rob = rob.assign(span=rob["loo_max"] - rob["loo_min"])
+                w = rob.loc[rob["span"].idxmax()] if rob["span"].notna().any() else None
+                if w is not None:
+                    rb.append(f"**Most fragile design:** {w.region}, {LABEL[w.hiv]} on {LABEL[w.sti]}: dropping one county "
+                              f"moves the slope between {w.loo_min:.2f} and {w.loo_max:.2f}; the most influential county is "
+                              f"{w.loo_county}.")
+            b.bullets(rb)
+            return n_main
+
+        def two_way(n_main=None):
+            # D-60: the two-way model, a default output of every run
+            fe = res.get("results_twfe")
+            if fe is not None:
+                fe_method = fe["method"].iat[0] if len(fe) else res["method"]
+                b.h2("Two-way fixed effects: county and year")
+                b.p(("Shown first because the regions were drawn on HIV rates. " if hivw else "")
+                    + "The same regressions with a fixed effect for every county added to the year effects. Each slope then "
+                    "uses only how a county's two indexes move together over time, relative to the county's own average "
+                    "and to its region's year: differences between counties that persist across years no longer count. "
+                    + ("Weighted least squares with the same population weights. " if cfg.weighted else "")
+                    + f"Standard errors are clustered by county; inference {fe_method}"
+                    + (" pooled by Rubin's rules" if (res.get("mi") or {}).get("M") else "") + ".")
+                b.equation(r"$w^{HIV}_{itR}=\gamma_{iR}+\alpha_{tR}+\beta^{FE}_R\,w^{STI}_{itR}+\varepsilon_{itR}$")
+                t2fe = si.table2_num(res, "results_twfe")
+                b.table(t2fe.display() if t2fe is not None else None,
+                        f"HIV index on STI index with county and year fixed effects, by region: slope, {fe_method} 95% "
+                        "interval, and within R²",
+                        notes=[f"OLS{' (WLS)' if cfg.weighted else ''} with county and year fixed effects, "
+                               f"{res['main_sample']}, standard errors clustered by county. R² is the share of the HIV "
+                               "variation left after both sets of fixed effects that the STI index explains.",
+                               "Single-county regions get OLS without fixed effects and no interval. A design with no "
+                               "county-year left over after the county and year effects, or whose STI index does not vary "
+                               "within counties, has no two-way estimate."],
+                        font_size=6.6, num=t2fe)
+                ff = si.twfe_facts(res)
+                if ff:
+                    b.p(f"Against the year-effects model" + (f" (Table {n_main})" if n_main else " (next)" if hivw else "") + f": "
+                        f"{ff['same_sign']} of {ff['n']} slopes keep their "
+                        f"sign, the median ratio of the two-way slope to the year-effects slope is "
+                        f"{ff['median_ratio']:.2f}, and the 95% interval excludes zero in {ff['n_sig']} of {ff['n']} "
+                        f"regressions ({ff['n_sig_year']} with year effects only).")
+
+        if hivw:                              # drawn on HIV rates: the two-way results first (D-86)
+            two_way()
+            year_effects()
+        else:
+            two_way(year_effects())
 
     # ---- County scatter ----------------------------------------------------------------------------------------
     if "scatter" in sections:
@@ -891,7 +929,7 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
             if (res.get("mi") or {}).get("M"):
                 cap += (" Dark-ringed points are suppressed county-years at their mean imputed value; the line is the "
                         "pooled slope.")
-            b.figure(pf.scatter(res, hiv), cap)
+            b.figure(pf.scatter(res, hiv), cap + (f" {hivw}" if hivw else ""))
 
     # ---- Pooled OLS by region (D-53, D-54) --------------------------------------------------------------------------
     if "pooled_ols" in sections and pooled_res is not None:
@@ -942,7 +980,9 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
             t4 = NumTable(pd.DataFrame(rows), [("HIV", "text", "HIV"), ("STI", "text", "STI")]
                           + [(reg, "pair", f"{reg} 2023", f"{reg} 2024", 2) for reg in regions])
             b.table(t4.display(), "Single-year county correlation of STI and HIV indexes: 2023 (published STI) / "
-                    "2024 (forecast STI)", font_size=6.8, num=t4)
+                    "2024 (forecast STI)", font_size=6.8, num=t4,
+                    notes=["A correlation across counties within one year, as in the year-effects model. " + hiv_notes[0]]
+                    if hivw else None)
 
     # ---- Index performance ---------------------------------------------------------------------------------------
     if "performance" in sections:
@@ -1078,11 +1118,14 @@ def index_report(res: dict, pc: pd.DataFrame, backtest: pd.DataFrame, rec: dict,
             b.table(rr.rename(columns={"hiv": "HIV", "sti": "STI", "region": "Region", "slope": "Slope (year FE)",
                                        "slope_no_fe": "No FE", "slope_county_fe": "County FE", "loo_min": "LOO min",
                                        "loo_max": "LOO max", "loo_county": "Most influential"}),
-                    "Robustness: slope under other specifications and leave-one-county-out range", font_size=6.2)
+                    "Robustness: slope under other specifications and leave-one-county-out range", font_size=6.2,
+                    notes=hiv_notes or None)
 
     _record_section(b, rec, full=True)
     if appendix:
         keys = methods.INDEX_SECTIONS
+        if cfg.region_source is not None:
+            keys = (*keys[:-1], "region_suggest", keys[-1])
         if "index_lasso" in sections and lasso_res is not None:
             keys = (*keys[:-1], "index_lasso", keys[-1])
         _methods_appendix(b, keys, rec)
@@ -1159,6 +1202,8 @@ def pooled_ols_section(b: Builder, pres: dict):
         + (f"; coefficients are pooled over the {M} imputations by Rubin's rules." if M else ".")
         + " The slopes summary puts the three single-STI slopes side by side; they are "
         "not held at the other STI indexes.")
+    if region_suggest.hiv_note(cfg):
+        b.p(f"**{region_suggest.hiv_note(cfg, pooled=True)}**")
     b.equation(r"$w^{HIV}_{i,t}=\alpha_{R}+\beta_{R,j}\,w^{j}_{i,t}+\varepsilon_{i,t},\qquad i\in R,\ "
                rf"t\in[{a},{z}],\ j\in\{{G,C,S\}}$")
     for hiv in HIV_MEASURES:

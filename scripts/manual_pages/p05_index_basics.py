@@ -11,7 +11,66 @@ from stif.config import DEFAULT_BASE_YEAR
 
 from .common import K_SMALL, and_list
 
+# The rationale of the app's "How should regions be chosen?" help (stif/tabs/index_tab.py SUGGEST_HELP), for the manual. The
+# numbers are those of scripts/sim_region_selection.py (500 data sets per state, seed in the script; Methods M12).
+CHOOSING = """The tab compares up to four regions, so its results depend on how the regions are drawn.
+
+**Describing and testing are different goals.** Grouping counties by HIV rate is a reasonable way to describe where HIV is
+concentrated. If the same regions are then used to estimate how HIV varies with STI rates, the HIV data have both drawn the
+regions and supplied the result. Each region holds counties with similar HIV rates, so little HIV variation is left for the
+STI rates to explain, and the slope is pulled toward zero. This is called **selecting on the outcome**.
+
+**How large is the problem?** The app's own simulation drew 500 data sets on each of two county maps, Georgia and
+Wisconsin, with a true slope of 0.50:
+
+| Regions drawn on | Year-effects slope (GA, WI) | 95% intervals containing 0.50 | Two-way slope |
+|---|---|---|---|
+| HIV rates | 0.34, 0.34 | 76%, 82% | 0.50, 0.50 |
+| HIV rates of earlier years | 0.37, 0.38 | 84%, 89% | 0.49, 0.50 |
+| STI rates | 0.52, 0.49 | 94%, 96% | 0.50, 0.49 |
+| Fixed geography | 0.50, 0.51 | 93%, 95% | 0.50, 0.50 |
+
+A correct 95% interval contains the true slope 95% of the time. Earlier years of HIV data help little, because county rates
+change slowly. Adding county effects (the *two-way* results) removes the bias, because each county is then compared with
+itself over time.
+
+**So the app offers three sources of regions.**
+
+1. **Paint my own**: regions defined by your research question, such as service planning areas. Best for inference, if
+   chosen before looking at the results.
+2. **Suggested from STI rates** (selected by default): the STI rate is the explanatory variable, so this does not select on
+   the outcome. The slope is right on average but less precise (see below). Still exploratory.
+3. **Suggested from HIV rates**: useful for description. The app, the PDF and every export then carry a warning beside each
+   year-effects slope, and the two-way results come first.
+
+**Why are STI-drawn regions less precise?** The slope is learned from differences in STI rates between counties in the same
+region. Grouping counties with similar STI rates removes much of that difference, so less is left to learn from. In the
+simulation the standard errors were 1.8 times (Georgia) and 1.6 times (Wisconsin) those of geographic regions, and the true
+slope was detected in fewer data sets: 68% against 88% in Georgia, and 57% against 68% in Wisconsin. *A non-significant result
+from STI-drawn regions may mean too little variation within regions, not that there is no link.*
+
+**How a suggestion is made.** Each county gets one level: its average log rate over the **selection window**, relative to the
+state average of each year. Neighbouring counties (or groups) with the most similar levels are joined, one pair at a time
+(Ward's method), until every region has the minimum number of counties (5 unless you change it) and at most four are left. A
+suppressed HIV count (1 to 4 cases) is counted as 2.5 cases, never as zero. Islands and cut-off counties are linked to the
+nearest county, and the app names the link. Neighbours are counties that share a boundary in the Census file; some of those
+boundaries run through water, so a region can cross a bay or a lake, as in Maryland across Chesapeake Bay. The selection window is separate from the **index base year**.
+
+**When there is no suggestion.** Connecticut, Delaware, the District of Columbia, Hawaii and Rhode Island have too few counties
+for two regions of five. In some other states joining leaves only one region; the app then tries a minimum of 3 counties and
+says so. For chlamydia this happens in Arizona, Maryland, Massachusetts and Wyoming. It is done only at the default minimum of
+5: a minimum you choose is used as given. In New Hampshire, 3 also leaves one region for chlamydia, so there is no suggestion:
+paint the regions, or run the state as one region (choose R1, then press **Clear** and **Fill unassigned**). The app does not
+go below 3, because a region with fewer than three counties gets no interval.
+
+The warnings stay if you repaint some counties (the record then says the regions were modified by hand). They go away when
+you clear the map or load another starting set. Formulas: Methods M12 (`docs/METHODS.md`)."""
+
 GLOSSARY = [
+    ("Selection window", "The years whose rates are used to suggest regions. Not the index base year, which sets the scale "
+     "of the index."),
+    ("Selecting on the outcome", "Using the variable you want to explain (here HIV) to choose the groups you then analyse. It "
+     "pulls slopes toward zero."),
     ("Own-region base", "An index whose divisor is the average county rate of the county's own region in the base "
      "year, so 1 means 'the region's average in the base year'. Colours compare counties inside one region only."),
     ("Statewide base", "An index whose divisor is the average of all the state's county rates in the base year, so "
@@ -150,6 +209,7 @@ else:
           f"times the state's {bb} average.")''')
 
     # ---- Regions ---------------------------------------------------------------------------------------------------
+    M.sub("Choosing regions: describing is not testing", CHOOSING)
     M.panel(
         "Regions",
         "the state map with each county in its region's colour, and a table of counties, latest population and EHE "
@@ -177,6 +237,9 @@ pd.DataFrame([{"Region": cfg.region_label(r), "Counties": len(f), "Population (l
          "**R1 … R4** name boxes → the preset names for California → labels only.",
          "**4 clusters**, **Quadrants**, **Fill unassigned**, **Clear**, and **Preset regions** → redraw the "
          "regions (D-14).",
+         "**Source of regions** → *Suggested from STI rates* → previews a suggestion (chlamydia, gonorrhea or syphilis) "
+         "on its own map; nothing changes until **Use these regions** is pressed, which replaces the current regions "
+         "(D-86).",
          "**Compute index** → runs everything on this tab (2024 STI forecasts first, D-45)."],
         [("IDX-RGN-01", "region_info: Counties == 1", "{region} has a single county: no between-county variation, "
           "no year fixed effects and no clustered interval for it.", "stif/tabs/index_tab.py region_info; D-31"),
@@ -189,7 +252,16 @@ pd.DataFrame([{"Region": cfg.region_label(r), "Counties": len(f), "Population (l
          ("IDX-RGN-04", "**needs new field**: cfg.assignment differs from the preset regions "
           "(California only; index_tab.starting_assignment: default_regions.json with PRESET_REGION_CHANGES)", "These regions differ from the pre-specified regions for "
           "{state}; treat the results as exploratory, because with many ways to draw regions some patterns appear "
-          "by chance.", "data.default_regions; D-14")],
+          "by chance.", "data.default_regions; D-14"),
+         ("IDX-RGN-05", "cfg.region_source is not None (region_suggest.exploratory_note)", "These regions were suggested "
+          "by an algorithm from {metric}, {years}. They describe where rates are similar and are not evidence that the "
+          "regions differ.", "stif/region_suggest.py; D-86; Methods M12"),
+         ("IDX-RGN-07", "cfg.region_source.lowered (region_suggest.lowered_note)", "No split with at least 5 counties per "
+          "region was found for {state}, so the minimum was lowered to 3. Intervals for a region this small rest on very "
+          "few counties and can change a lot if one is added or removed.", "stif/region_suggest.py; D-86; Methods M12"),
+         ("IDX-RGN-06", "region_suggest.drawn_on_hiv(cfg)", "The regions were drawn using HIV rates, the outcome in the "
+          "regressions. Read the two-way fixed effects slopes; the year-effects slopes are likely biased toward zero.",
+          "stif/region_suggest.py hiv_note; D-86; Methods M12")],
         [("Q-IDX-01", "Why does my region have no confidence interval?", "{region} has only {counties} counties: "
           "its slopes are shown without an interval, because cluster-robust inference needs at least three counties.",
           "IDX-RGN-01, IDX-RGN-02"),

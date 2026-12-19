@@ -38,6 +38,14 @@ def regional_block(index_cfg) -> tuple[dict, list[dict]]:
     return regs, excluded
 
 
+def region_selection_block(index_cfg) -> dict:
+    """{"region_selection": ...} when the regions were suggested by the app (D-86), else {}: a record without a
+    suggestion has no such key, so every hash from before D-86 is unchanged.
+    # R: if (!is.null(cfg$region_source)) rec$region_selection <- cfg$region_source"""
+    src = getattr(index_cfg, "region_source", None)
+    return {"region_selection": src.record()} if src is not None else {}
+
+
 def weighting_block(index_cfg, notes=()) -> dict:
     if index_cfg is None:
         return {"enabled": False}
@@ -125,6 +133,7 @@ def index_record(res: dict, pc, ols=None, report_type: str = "sti_index", pooled
                             f"{len(excluded)} not assigned",
         "counties": {"assigned": sum(len(v) for v in cfg.regions.values()), "not_assigned": len(excluded)},
         "regional_assignments": regs, "excluded_counties": excluded, "regional_assignments_used": True,
+        **region_selection_block(cfg),
         "index_base_year": cfg.base_year,
         "weighting": weighting_block(cfg, res.get("weight_notes", [])),
         "suppression_mode": cfg.mode,
@@ -269,6 +278,7 @@ def ml_record(ctx: dict, sections: list[str], index_cfg=None) -> dict:
                      "selected": _county_list(ctx["state"], ctx["basket"]),
                      "comparison_table_county": ctx["county"]},
         "regional_assignments": regs, "excluded_counties": excluded, "regional_assignments_used": False,
+        **region_selection_block(index_cfg),
         "index_base_year": index_cfg.base_year if index_cfg else None,
         "weighting": {**weighting_block(index_cfg), "used_by_this_report": False,
                       "forecast_weighting": "pooled least squares, every county-year weighted equally; basket totals "

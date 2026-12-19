@@ -31,6 +31,7 @@ from . import data
 from . import imputation as imp
 from . import inference as inf
 from . import watchdog
+from .region_suggest import RegionSource
 from .tables import NumTable
 from .config import (DEFAULT_BASE_YEAR, DEFAULT_INFERENCE, DEFAULT_MODE, DEFAULT_STI_FORECAST, HIV_MEASURES,
                      INFERENCE_METHODS, LABEL, MI_IMPUTATIONS, MI_PREDICTIVE, PLACEBO_DRAWS, PLACEBO_REPS, POP_SOURCES,
@@ -61,6 +62,7 @@ class IndexConfig:
     placebo_draws: int = PLACEBO_DRAWS
     mi_imputations: int = MI_IMPUTATIONS                 # used when mode == "impute"
     sti_forecast: str = DEFAULT_STI_FORECAST             # 2024 STI values: "ml" (D-45, by region) | "ols" (D-25)
+    region_source: RegionSource | None = None            # set only when the regions were suggested (D-86)
 
     def __post_init__(self):
         # One spelling per method (D-55): regressions() picks the CR2 table only for exactly "CR2", so the CLI's "cr2"
@@ -94,6 +96,8 @@ class IndexConfig:
         d["assignment"] = {r: v for r, v in self.regions.items()}
         d["region_names"] = self.names
         d["pop_year"] = self.pop_year_used
+        if self.region_source is None:                   # D-86: absent, as before, when no suggestion was used
+            d.pop("region_source")
         return d
 
 

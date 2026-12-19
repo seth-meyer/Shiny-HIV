@@ -20,6 +20,7 @@ from .. import codegen, data, figures, pipeline, reports, watchdog
 from .. import index_lasso as il
 from .. import ols_tools as io
 from .. import pooled_ols as po
+from .. import region_suggest as rs
 from .. import sti_forecast as sf
 from .. import sti_index as si
 from ..config import (DEFAULT_BASE_YEAR, DEFAULT_INFERENCE, DEFAULT_STI_FORECAST, HIV_MEASURES, LABEL, PRESET_BASE,
@@ -79,7 +80,7 @@ def pooled_ols_block():
 def index_lasso_panel():
     """The Index LASSO sub-tab (D-85): Section 1 selects lags, Section 2 uses them to predict the HIV index."""
     return ui.nav_panel(
-        "Index LASSO", ui.tags.script(COPY_JS), ui.output_ui("lasso_status"),
+        "Index LASSO", ui.tags.script(COPY_JS), ui.output_ui("lasso_source"), ui.output_ui("lasso_status"),
         ui.h5("Section 1: which lags of each index predict it", class_="mt-2"),
         md_caption("For each region and series, LASSO chooses among the index **one, two and three years earlier**, over "
                    "every observed year (STIs from 2000, HIV from 2008; 2024 STI forecasts are not used). It is compared "
@@ -115,6 +116,85 @@ def index_lasso_panel():
                    "report shows what was run here."),
         ui.div(ui.output_text("lasso_have1"), ui.output_text("lasso_have2"), class_="stif-flag"),
         value="index_lasso")
+
+
+SUGGEST_SOURCES = {"paint": "Paint my own", "sti": "Suggested from STI rates", "hiv": "Suggested from HIV rates"}
+PAINT_NOTE = ("Click counties on the map below to assign them, with the paint buttons at left. For a research question, "
+              "use regions set by that question, such as service planning or health management areas, and choose them "
+              "**before** looking at any results.")
+# Adapted from Seth's rationale (Changelog/2026-12-19-suggest-regions-prompt.md), with Phase 2's numbers (D-86)
+SUGGEST_HELP = """
+The STI Index compares up to four regions within a state, so its results depend on how the regions are drawn. How they
+are chosen also affects which results can be trusted.
+
+**Describing and testing are different goals.** Grouping counties by HIV rate is a reasonable way to describe where HIV
+is concentrated. If the same regions are then used to estimate how HIV varies with STI rates, the HIV data have both drawn
+the regions and supplied the result. Each region holds counties with similar HIV rates, little HIV variation is left for
+the STI rates to explain, and the slope is pulled toward zero. This is called selecting on the outcome.
+
+**How large is the problem?** In 500 simulated data sets each on the Georgia and Wisconsin county maps, with a true slope of
+0.50:
+
+| Regions drawn on | Year-effects slope | 95% intervals that contain 0.50 | Slope with county and year effects |
+|---|---|---|---|
+| HIV rates | 0.34 and 0.34 | 76% and 82% | 0.50 and 0.50 |
+| HIV rates of earlier years | 0.37 and 0.38 | 84% and 89% | 0.49 and 0.50 |
+| STI rates | 0.52 and 0.49 | 94% and 96% | 0.50 and 0.49 |
+| Fixed geography | 0.50 and 0.51 | 93% and 95% | 0.50 and 0.50 |
+
+Earlier years of HIV data help little, because county rates change slowly. Adding county effects (the two-way results)
+removes the bias, because each county is then compared with itself over time.
+
+**So there are three sources of regions.**
+
+1. **Paint my own:** regions defined by your research question. Best for inference, if chosen before looking at the results.
+2. **Suggested from STI rates** (the default): the STI rate is the explanatory variable, so this does not select on the
+   outcome. The slope is right on average but less precise (see below). Still exploratory.
+3. **Suggested from HIV rates:** useful for description. The year-effects slopes are unreliable, so they carry a warning.
+
+**Why are STI-drawn regions less precise?** The slope is learned from differences in STI rates between counties in the
+same region. Grouping counties with similar STI rates removes much of that difference, so less is left to learn from. In
+the simulation the standard errors were 1.8 times (Georgia) and 1.6 times (Wisconsin) those of geographic regions, and the
+true slope was detected in fewer data sets: 68% against 88% in Georgia, and 57% against 68% in Wisconsin. A non-significant
+result from STI-drawn regions may mean too little variation within regions, not that there is no link.
+
+**How the suggestion is made.** Each county gets one level: its average log rate over the selection window, relative to the
+state average of each year. Neighbouring counties with the most similar levels are then joined until every region has the
+minimum number of counties and at most four regions are left. If the default minimum of 5 leaves a single region, the app
+tries 3 and says so; a minimum you choose yourself is never changed. Suppressed HIV counts (1 to 4 cases) are counted as 2.5
+cases, never as zero. Neighbours are counties that share a boundary in the Census file. Some of those boundaries run through
+water, so a region can cross a bay or a lake, as in Maryland across Chesapeake Bay. Methods M12 has the details.
+"""
+
+
+def suggest_card():
+    """Source of the regions, the suggestion's settings and its preview (D-86). Nothing here changes the regions in
+    use until "Use these regions" is pressed."""
+    def settings(kind, metrics):
+        return ui.panel_conditional(
+            f"input.sug_source === '{kind}'",
+            ui.layout_columns(
+                ui.input_select(f"sug_metric_{kind}", "Measure", {j: LABEL[j] for j in metrics}),
+                ui.input_select(f"sug_from_{kind}", "Selection window: base year", {}),
+                ui.input_select(f"sug_to_{kind}", "Selection window: end year", {}), col_widths=(4, 4, 4)))
+    return ui.div(
+        ui.input_radio_buttons("sug_source", "Source of regions", SUGGEST_SOURCES, selected="sti", inline=True),
+        ui.panel_conditional("input.sug_source === 'paint'", md_caption(PAINT_NOTE)),
+        settings("sti", rs.METRICS["sti"]), settings("hiv", rs.METRICS["hiv"]),
+        ui.panel_conditional(
+            "input.sug_source !== 'paint'",
+            ui.layout_columns(
+                ui.input_select("sug_k", "Regions, at most", {str(k): str(k) for k in range(2, rs.MAX_REGIONS + 1)},
+                                selected=str(rs.MAX_REGIONS)),
+                ui.input_numeric("sug_m", "Counties per region, at least", rs.MIN_COUNTIES, min=rs.SMALLEST_REGION,
+                                 max=20, step=1),
+                md_caption("The selection window is the range of years whose rates draw the regions. It is separate from "
+                           "the **Index base year** at left."), col_widths=(4, 4, 4)),
+            ui.output_ui("suggest_note"),
+            ui.layout_columns(output_plotly("suggest_map"), ui.output_ui("suggest_info"), col_widths=(7, 5))),
+        ui.accordion(ui.accordion_panel("How should regions be chosen?", ui.markdown(SUGGEST_HELP), value="why"),
+                     id="sug_help", open=False),
+        class_="border rounded p-3 mb-3")
 
 
 @module.ui
@@ -155,7 +235,7 @@ def panel_ui():
         ui.output_ui("header"),
         ui.output_ui("winners"),
         ui.navset_card_underline(
-            ui.nav_panel("Regions", output_plotly("region_map", click_input="map_click"), ui.output_ui("region_info")),
+            ui.nav_panel("Regions", suggest_card(), ui.h6("Regions in use"), output_plotly("region_map", click_input="map_click"), ui.output_ui("region_info")),
             ui.nav_panel("Trends", ui.output_ui("status1"), output_plotly("trends"), ui.output_ui("trends_note"),
                          ui.output_ui("forecast_table"), ui.output_ui("table1")),
             ui.nav_panel(
@@ -172,10 +252,12 @@ def panel_ui():
                                                             value=(2008, 2024), step=1, sep="", width="22rem"),
                                             class_="border-start ps-4"),
                        class_="d-flex gap-4 flex-wrap mt-2"),
+                ui.output_ui("twfe_first"), ui.output_ui("hiv_warn_figure"),
                 ui.panel_conditional("input.reg_view === 'slopes'", output_plotly("coefs")),
                 ui.panel_conditional("input.reg_view === 'scatter'", output_plotly("scatter"),
                                      ui.output_ui("scatter_note"), pooled_ols_block()),
-                ui.output_data_frame("table2"), ui.output_ui("table2_df"), ui.output_ui("method_note"), ui.output_ui("table_twfe"),
+                ui.output_ui("hiv_warn_table"), ui.output_data_frame("table2"), ui.output_ui("table2_df"),
+                ui.output_ui("method_note"), ui.output_ui("table_twfe"),
                 ui.output_ui("robust")),
             index_lasso_panel(),
             ui.nav_panel("Levels & map", ui.output_ui("status3"), ui.output_ui("table3"),
@@ -235,6 +317,8 @@ def panel_ui():
 def panel_server(input, output, session, ctx):
     assignments = reactive.value({})          # state -> {fips: region}
     region_names = reactive.value({})         # state -> {region: name}
+    sources = reactive.value({})              # state -> (RegionSource, the suggested {fips: region} or None), D-86
+    pending_window = reactive.value(None)     # (state, metric, first, last) while a restore waits (D-86)
     pending_pop = reactive.value(None)        # (state, population source, year) while a restore waits (D-58)
 
     @reactive.calc
@@ -280,10 +364,19 @@ def panel_server(input, output, session, ctx):
         for r in REGIONS:
             ui.update_text(f"name_{r}", value=nm.get(r, ""))
 
-    def set_assign(a: dict):
-        d = dict(assignments())
-        d[state()] = dict(a)
-        assignments.set(d)
+    def set_assign(a: dict, source: tuple | None = None, keep_source: bool = False):
+        """Replace the state's regions. `source` records a suggestion (D-86); painting and "Fill unassigned" keep the
+        one in force (`keep_source`); every other starting set, and Clear, drops it and its warnings."""
+        st = state()
+        assignments.set({**assignments(), st: dict(a)})
+        if not keep_source:
+            sources.set({**{k: v for k, v in sources().items() if k != st}, **({st: source} if source else {})})
+
+    @reactive.calc
+    def source() -> rs.RegionSource | None:
+        """Where the regions in use came from, with `modified` as they now stand; None when they were not suggested."""
+        src, suggested = sources().get(state(), (None, None))
+        return rs.mark(src, suggested, assign())
 
     @reactive.effect
     @reactive.event(input.name_R1, input.name_R2, input.name_R3, input.name_R4, ignore_init=True)
@@ -307,7 +400,7 @@ def panel_server(input, output, session, ctx):
             a.pop(loc, None)
         else:
             a[loc] = input.paint()
-        set_assign(a)
+        set_assign(a, keep_source=True)
 
     @reactive.effect
     @reactive.event(input.auto_k)
@@ -326,7 +419,7 @@ def panel_server(input, output, session, ctx):
         target = input.paint() if input.paint() != "none" else "R1"
         for f in counties():
             a.setdefault(f, target)
-        set_assign(a)
+        set_assign(a, keep_source=True)
 
     @reactive.effect
     @reactive.event(input.clear)
@@ -363,6 +456,125 @@ def panel_server(input, output, session, ctx):
                 ui.update_select("pop_year", choices={str(y): str(y) for y in yrs}, selected=str(pb["pop_year"]))
                 # as a restore does (D-58): when the source changes, _pop_years re-runs and must keep this year
                 pending_pop.set((st, pb["pop_source"], pb["pop_year"]) if pb["pop_source"] != cur_src else None)
+
+    # ---- suggested regions (D-86): settings, preview, and the button that puts them in use ------------------------
+    def _window_choices(kind: str):
+        st, metric = state(), input[f"sug_metric_{kind}"]()
+        req(metric)
+        yrs = rs.published_years(st, metric)
+        ch = {str(y): str(y) for y in yrs}
+        with reactive.isolate():
+            a, b = input[f"sug_from_{kind}"](), input[f"sug_to_{kind}"]()
+            pend = pending_window()
+        if pend is not None and pend[:2] == (st, metric):              # a restore that changed the state or measure
+            a, b = pend[2:]
+            pending_window.set(None)
+        first = next((str(y) for y in yrs if y >= 2008), None)        # the regressions' first year
+        ui.update_select(f"sug_from_{kind}", choices=ch, selected=a if a in ch else first)
+        ui.update_select(f"sug_to_{kind}", choices=ch, selected=b if b in ch else (str(yrs[-1]) if yrs else None))
+
+    @reactive.effect
+    def _window_sti():
+        _window_choices("sti")
+
+    @reactive.effect
+    def _window_hiv():
+        _window_choices("hiv")
+
+    @reactive.calc
+    def suggestion() -> dict:
+        """{"src", "res"} or {"error"} for the settings shown; computed only while a suggested source is chosen."""
+        kind = input.sug_source()
+        req(kind in rs.METRICS)
+        st, metric = state(), input[f"sug_metric_{kind}"]()
+        yrs = rs.published_years(st, metric)
+        if not yrs:
+            return {"error": f"{STATE_NAMES[st]} has no year in which at least half of its counties have a {LABEL[metric]} "
+                             "rate, so no regions can be suggested from it. Choose another measure or paint the regions."}
+        a, b = input[f"sug_from_{kind}"](), input[f"sug_to_{kind}"]()
+        req(a and b)
+        if int(a) not in yrs or int(b) not in yrs:
+            req(False)                                                  # the menus are still catching up with the state
+        m = input.sug_m()
+        if not m or m < rs.SMALLEST_REGION:
+            return {"error": f"A region needs at least {rs.SMALLEST_REGION} counties: with fewer there is no clustered "
+                             "interval."}
+        src = rs.RegionSource(metric, (int(a), int(b)), int(input.sug_k()), int(m))
+        try:
+            res = rs.suggest(st, src)
+            return {"src": res["src"], "res": res}               # its src has the minimum actually used
+        except rs.SuggestError as exc:
+            return {"error": str(exc)}
+
+    @render.ui
+    def suggest_note():
+        s = suggestion()
+        return alert(s["error"], "warning") if "error" in s else None
+
+    @render_plotly
+    def suggest_map():
+        s = suggestion()
+        req("res" in s)
+        st, a = state(), s["res"]["assignment"]
+        fips = data.map_fips(st, "hiv_prevalence", 2023)
+        cats = pd.Series({f: a.get(f, "none") for f in fips})
+        labels = {r: r for r in REGIONS} | {"none": "not assigned"}
+        hover = pd.Series({f: f"<b>{names().get(f, f)}</b> ({f})<br>suggested: {labels[cats[f]]}" for f in fips})
+        return figures.county_map(st, fips, categories=cats, colors={**REGION_COLORS, "none": UNASSIGNED_COLOR},
+                                  labels=labels, hover=hover, height=380, uirevision=f"sug-{st}"), MAP_CONFIG
+
+    @render.ui
+    def suggest_info():
+        s = suggestion()
+        req("res" in s)
+        src, res = s["src"], s["res"]
+        t = res["table"].rename(columns={"Mean rate": f"Mean {src.described.rsplit(', ', 1)[0]} rate"})
+        probe = si.IndexConfig(state=state(), assignment=(), region_source=src)
+        return TagList(
+            ui.output_ui("suggest_state"), html_table(t, digits=1),
+            *[caption(n) for n in res["notes"]],
+            caption(rs.WATER),
+            caption(rs.STI_PRECISION) if src.kind == "sti" else None,
+            alert(rs.exploratory_note(probe), "warning"),
+            alert(rs.hiv_note(probe), "danger") if rs.hiv_note(probe) else None,
+            ui.input_action_button("sug_use", "Use these regions", class_="btn-primary btn-sm"),
+            caption("This replaces the current regions and their names. You can still repaint counties afterwards."))
+
+    @render.ui
+    def suggest_state():
+        """Heading of the preview. Its own output, so that using or repainting regions does not redraw the button."""
+        s = suggestion()
+        req("res" in s)
+        return ui.h6("Preview: these regions are in use" if source() == s["src"] else "Preview: not in use yet")
+
+    @reactive.effect
+    @reactive.event(input.sug_use)
+    def _use_suggestion():
+        s = suggestion()
+        if "res" not in s:
+            return
+        a, st = s["res"]["assignment"], state()
+        set_assign(a, source=(s["src"], dict(a)))
+        region_names.set({**region_names(), st: {r: "" for r in REGIONS}})    # a preset's names do not fit new regions
+        for r in REGIONS:
+            ui.update_text(f"name_{r}", value="")
+        ui.notification_show("The suggested regions are in use. Press Compute index to run them.", duration=5)
+
+    def run_warning(kind: str):
+        """The HIV-regions warning for the finished run, beside a year-effects result; None when it does not apply."""
+        r = finished()
+        if r is None or "error" in r:
+            return None
+        txt = rs.hiv_note(r["cfg"], pooled=kind == "pooled")
+        return alert(txt, "danger") if txt else None
+
+    @render.ui
+    def hiv_warn_figure():
+        return run_warning("figure")
+
+    @render.ui
+    def hiv_warn_table():
+        return run_warning("table")
 
     def pop_years(st: str, src: str) -> list[int]:
         p = data.population()
@@ -403,6 +615,23 @@ def panel_server(input, output, session, ctx):
             n = dict(region_names())
         d[st] = dict(part["assignment"])
         assignments.set(d)
+        # D-86: an unmodified suggestion is the record's own assignment; what a modified one started from is not kept
+        src = part.get("region_source")
+        with reactive.isolate():
+            so = {k: v for k, v in sources().items() if k != st}
+        sources.set({**so, **({st: (src, None if src.modified else dict(part["assignment"]))} if src else {})})
+        if src:                               # and the suggestion's own settings, so its preview can be seen again
+            a, b = (str(y) for y in src.years)
+            with reactive.isolate():
+                changes = st != cur_state or input[f"sug_metric_{src.kind}"]() != src.metric
+            pending_window.set((st, src.metric, a, b) if changes else None)
+            ui.update_radio_buttons("sug_source", selected=src.kind)
+            ui.update_select(f"sug_metric_{src.kind}", selected=src.metric)
+            ui.update_select("sug_k", selected=str(src.k))
+            ui.update_numeric("sug_m", value=src.asked_m)
+            ch = {str(y): str(y) for y in rs.published_years(st, src.metric)}
+            ui.update_select(f"sug_from_{src.kind}", choices=ch, selected=a)
+            ui.update_select(f"sug_to_{src.kind}", choices=ch, selected=b)
         n[st] = {r: part["names"].get(r, "") for r in REGIONS}
         region_names.set(n)
         if st == cur_state:                   # otherwise _init_state pushes them when the state arrives
@@ -454,7 +683,7 @@ def panel_server(input, output, session, ctx):
             forecast_2024=bool(input.forecast_2024()), sti_forecast=input.sti_method() or DEFAULT_STI_FORECAST,
             inference=input.inference(),
             eval_years=tuple(int(x) for x in input.eval_years()), wcb_draws=int(input.draws()),
-            placebo_reps=int(input.placebo_reps() or 200))
+            placebo_reps=int(input.placebo_reps() or 200), region_source=source())
 
     # A run belongs to the state it was launched in. Switching state clears it (D-38): nothing from another state is
     # shown, reported or exported, and a run still computing when the state changes is discarded when it finishes.
@@ -532,8 +761,11 @@ def panel_server(input, output, session, ctx):
         return None
 
     def need_result():
-        if finished() is None:
-            return alert("Paint the regions, set the options at left and press **Compute index**.", "info")
+        r = finished()
+        if r is None:
+            return alert("Choose the regions, set the options at left and press **Compute index**.", "info")
+        if "error" not in r and rs.exploratory_note(r["cfg"]):
+            return alert(rs.exploratory_note(r["cfg"]), "warning")      # suggested regions, on every results sub-tab
         return None
 
     @render.ui
@@ -599,11 +831,18 @@ def panel_server(input, output, session, ctx):
         if empty and len(empty) < 4:
             warn.append(caption(f"Empty: {', '.join(empty)} (it is left out)."))
         un = len([f for f in counties() if f not in a])
+        src = source()
+        if src is not None:
+            probe = si.IndexConfig(state=st, assignment=(), region_source=src)
+            warn += [alert(rs.exploratory_note(probe), "warning"),
+                     alert(rs.hiv_note(probe), "danger") if rs.hiv_note(probe) else None]
         return TagList(html_table(pd.DataFrame(rows)), *warn,
                        caption(f"{un} counties not assigned (excluded from every regional statistic)."
-                               " Starting assignment: " + ("the preset regions." if st in
-                                                           data.default_regions() else
-                                                           "four clusters of county centroids, north to south.")))
+                               + (f" Source: {src.label} ({src.described})"
+                                  + (", modified by hand." if src.modified else ".") if src is not None else "")
+                               + ("" if src is not None else
+                                  " Starting assignment: the preset regions." if st in data.default_regions() else
+                                  " Starting assignment: four clusters of county centroids, north to south.")))
 
     # ---- 2024 STI forecasts: the models that won, and their bands (D-45) ------------------------------------------
     @render.ui
@@ -924,6 +1163,7 @@ def panel_server(input, output, session, ctx):
             return None
         return TagList(ui.h6("Degrees of freedom and between-imputation variance share (λ)", class_="mt-3"),
                        ui.div(html_table(nt.display()), class_="stif-scroll"),
+                       run_warning("table"),
                        caption("CR2 Satterthwaite degrees of freedom of each interval above; below about 4 the "
                                "interval rests on little information, often one dominant county. λ = (1 + 1/M)B / T: the between-imputation share of the slope's total variance (multiple "
                                "imputation only). It is not the share of county-years imputed: many imputed county-years "
@@ -957,7 +1197,15 @@ def panel_server(input, output, session, ctx):
                        else None, caption(txt))
 
     @render.ui
+    def twfe_first():
+        # D-86: above the year-effects results when the regions were drawn on HIV rates, below them otherwise
+        return twfe_block() if rs.hiv_note(result()["cfg"]) else None
+
+    @render.ui
     def table_twfe():
+        return None if rs.hiv_note(result()["cfg"]) else twfe_block()
+
+    def twfe_block():
         # D-60: the two-way model (county and year fixed effects), shown with every run
         res = result()["res"]
         t = si.table2(res, "results_twfe")
@@ -973,6 +1221,8 @@ def panel_server(input, output, session, ctx):
             note += (f" Against year effects only: {ff['same_sign']} of {ff['n']} slopes keep their sign, median "
                      f"ratio {ff['median_ratio']:.2f}; intervals exclude zero in {ff['n_sig']} (year effects: "
                      f"{ff['n_sig_year']}).")
+        if rs.hiv_note(res["cfg"]):
+            note = "Shown first because the regions were drawn on HIV rates. " + note
         return TagList(ui.h6("Two-way fixed effects: county and year", class_="mt-3"),
                        ui.div(html_table(t), class_="stif-scroll"), caption(note))
 
@@ -987,6 +1237,7 @@ def panel_server(input, output, session, ctx):
                                 "slope_no_fe": "No FE", "slope_county_fe": "County FE", "loo_min": "LOO min",
                                 "loo_max": "LOO max", "loo_county": "Most influential"})
         return TagList(ui.h6("Robustness: other specifications and leave-one-county-out", class_="mt-3"),
+                       run_warning("table"),
                        ui.div(html_table(rb), class_="stif-scroll"))
 
     @render.ui
@@ -1116,6 +1367,10 @@ def panel_server(input, output, session, ctx):
             ui.notification_show("Run Section 1 first, with HIV and at least one of G, C and S.", type="warning")
             return
         await _lasso_job("Index LASSO, Section 2", res["cfg"], res)
+
+    @render.ui
+    def lasso_source():
+        return need_result() if finished() is not None else None       # the note on suggested regions, if they were
 
     @render.ui
     def lasso_status():

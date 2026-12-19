@@ -60,7 +60,7 @@ def build(M, F, c):
 # =====================================================================================================================
 def _page11(M, F, c, W):
     M.page(11, "Methods: where every formula lives",
-           "The app's **Methods** tab shows every model, assumption and formula, in eleven sections, M1 to M11. The same "
+           "The app's **Methods** tab shows every model, assumption and formula, in twelve sections, M1 to M12. The same "
            "text is the mathematical appendix of every PDF (tick **Include the mathematical appendix**) and the file "
            "`docs/METHODS.md`. All three are generated from one source, `stif/methods.py`, so they cannot disagree "
            "(D-16). This manual points to those sections and does not repeat the formulas. This page is a reader's map: "
@@ -90,6 +90,8 @@ def _page11(M, F, c, W):
          "effects, one STI at a time?", "6 (Pooled OLS by region)"),
         ("M11", "Index LASSO: lag selection and prediction of the HIV index", "Which past years predict an index, and do "
          "past STI indexes help to predict the HIV index?", "7 (Index LASSO)"),
+        ("M12", "Suggested regions", "How does the app suggest regions, and why are slopes unreliable when the regions "
+         "were drawn on HIV rates?", "5 (Choosing regions)"),
     ]
     M.md("**Section by section.**\n\n| Section | Title (as in the Methods tab) | The question it answers | Pages that use it |\n"
          "|---|---|---|---|\n" + "\n".join(f"| {a} | {b} | {q} | {p} |" for a, b, q, p in rows))
@@ -97,7 +99,7 @@ def _page11(M, F, c, W):
               "the formula, for a methods paragraph or to answer a reviewer. The sub-headings inside the sections "
               "(for example *CR2 with Satterthwaite degrees of freedom* and *Wild cluster restricted bootstrap-t* in M6) "
               "name the exact procedure a result used.")
-    M.code("# The ten Methods sections and their sub-headings, read from stif/methods.py (what the Methods tab shows)\n"
+    M.code("# The twelve Methods sections and their sub-headings, read from stif/methods.py (what the Methods tab shows)\n"
            "# R: purrr::map(sections, \\(s) tibble::tibble(section = s$title, blocks = length(s$blocks)))\n"
            "import re as _re\n"
            "_src = (ROOT / 'docs' / 'METHODS.md').read_text()\n"

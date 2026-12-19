@@ -15,7 +15,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from . import data
+from . import data, region_suggest
 from .config import (APP_VERSION, CV_FOLDS, INTERVAL, L1_RATIOS, MI_PREDICTIVE, MIN_BIN_ROWS,
                      MIN_COUNTY_BACKTEST, MIN_TRAIN_YEARS, NAIVE, RIDGE_ALPHAS, SEED,
                      SIZE_BINS, SPARSE_ALPHAS, STATE_NAMES, STI_FORECAST_FIT_START, SUPPRESSION_CASES, TIE_TOLERANCE)
@@ -35,6 +35,8 @@ USES = {"sti_index": ["atlas/atlas_county_panel.parquet", "population/county_pop
                       "geo/counties.geojson"],
         "ml_forecast": ["atlas/atlas_county_panel.parquet", "population/county_population.parquet",
                         "geo/county_info.parquet", "geo/adjacency.parquet"]}
+
+SUGGEST_FILES = ("geo/county_info.parquet", "geo/adjacency.parquet")       # also read when regions were suggested (D-86)
 
 HEADER = """{c} =====================================================================================================================
 {c} Shiny-HIV reproduction script ({lang}): {title}
@@ -115,13 +117,27 @@ def md5(path: Path) -> str:
     return data.STORE.md5(path)
 
 
-def data_md5(kind: str) -> dict[str, str]:
-    return {rel: md5(DATA / rel) for rel in USES[kind] if data.STORE.exists(DATA / rel)}
+def data_md5(kind: str, also: tuple[str, ...] = ()) -> dict[str, str]:
+    return {rel: md5(DATA / rel) for rel in (*USES[kind], *also) if data.STORE.exists(DATA / rel)}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Configurations
 # ---------------------------------------------------------------------------------------------------------------------
+def region_suggestion(cfg) -> dict | None:
+    """The CONFIG entry of a run whose regions were suggested (D-86): what the scripts need to draw the suggestion again
+    and compare it with the regions used, and the warnings they print. None for any other run."""
+    src = cfg.region_source
+    if src is None:
+        return None
+    return {"metric": src.metric, "years": list(src.years), "max_regions": src.k, "min_counties": src.m,
+            "min_counties_first": src.asked_m,                 # the default, tried first, when the app lowered the minimum
+            "suppressed_cases": region_suggest.SUPPRESSED_CASES, "min_share": region_suggest.MIN_SHARE,
+            "counties": region_suggest.suggest_counties(cfg.state), "modified": src.modified,
+            "exploratory": region_suggest.exploratory_note(cfg), "hiv_warning": region_suggest.hiv_note(cfg),
+            "hiv_short": region_suggest.hiv_short(cfg), "hiv_pooled": region_suggest.HIV_POOLED}
+
+
 def index_config(run: dict, rec: dict, lasso=None, pooled=None) -> dict:
     """The CONFIG block of an index script. `lasso` (index_lasso.LassoConfig) adds Index LASSO (D-85); the
     script then also writes index_lasso_*.csv and the ACF and PACF figures. `pooled`
@@ -136,13 +152,15 @@ def index_config(run: dict, rec: dict, lasso=None, pooled=None) -> dict:
             "pop_year": cfg.pop_year_used, "mode": cfg.mode, "suppression_cases": SUPPRESSION_CASES.get(cfg.mode),
             "forecast_2024": cfg.forecast_2024, "inference": cfg.inference, "eval_years": list(cfg.eval_years),
             "wcb_draws": cfg.wcb_draws, "placebo_reps": cfg.placebo_reps, "placebo_draws": cfg.placebo_draws,
-            "seed": SEED, "sti_forecast_fit_start": STI_FORECAST_FIT_START, "data_md5": data_md5("sti_index"),
+            "seed": SEED, "sti_forecast_fit_start": STI_FORECAST_FIT_START,
+            "data_md5": data_md5("sti_index", SUGGEST_FILES if cfg.region_source is not None else ()),
             "mi_imputations": cfg.mi_imputations, "mi_predictive": MI_PREDICTIVE,
             # 2024 STI values: "ml" reads sti_forecasts_2024.csv (the app's forecasts by region, D-45); "ols" refits
             # the pooled OLS of D-25
             "sti_forecast": cfg.sti_forecast,
             "index_lasso": lasso.as_record() if lasso is not None else None,
-            "pooled_ols": pooled.as_record() if pooled is not None else None}
+            "pooled_ols": pooled.as_record() if pooled is not None else None,
+            "region_suggestion": region_suggestion(cfg)}
 
 
 def index_extras(run: dict) -> dict[str, str]:
@@ -257,7 +275,10 @@ AGREE = {
         "as the pool.\n"
         "- Index LASSO (when the report has that section, D-85): the LASSO path, the lags selected, the OLS fits, the "
         "rolling-origin forecasts and the ACF and PACF agree exactly in Python and to rounding in R, in exclude mode; "
-        "under multiple imputation the Python script runs every panel as the app does, the R script stops as above."),
+        "under multiple imputation the Python script runs every panel as the app does, the R script stops as above.\n"
+        "- Suggested regions (when the app drew them, D-86): both scripts draw the suggestion again from the data and "
+        "write region_suggestion.csv, with each county's level, its suggested region and the region used. They print the "
+        "report's warnings, and write them to WARNINGS.txt."),
     "ml_forecast": (
         "- Python: every forecast, interval, penalty and coefficient (scikit-learn with the app's settings and the "
         "app's year folds written out explicitly).\n"

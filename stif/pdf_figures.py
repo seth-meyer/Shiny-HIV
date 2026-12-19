@@ -43,6 +43,15 @@ def _caption(fig, text: str):
     fig.text(0.01, -0.01, text, ha="left", va="top", fontsize=6.5, color=INK_SOFT, wrap=True)
 
 
+def _hiv_regions_line(fig, cfg):
+    """The one-line HIV-regions caution across the top of a year-effects or pooled OLS figure (D-86); drawn into the
+    image, so it stays with a figure that is copied out of the report.
+    # R: labs(subtitle = hiv_short)"""
+    from .region_suggest import hiv_short
+    if hiv_short(cfg):
+        fig.text(0.02, 1.0, hiv_short(cfg), ha="left", va="bottom", fontsize=7, color="#9a3412")
+
+
 # =====================================================================================================================
 # Maps
 # =====================================================================================================================
@@ -290,6 +299,7 @@ def coefficients(res: dict) -> bytes:
                   f"{res['main_sample']}. Thin line: 95% CI ({res['method']}, clustered by county). Pale band: range "
                   "of slopes when any one county is dropped."
                   + (f" Empty grey circle at 0: no estimate. {note}" if n_missing else ""))
+    _hiv_regions_line(fig, cfg)
     return _png(fig)
 
 
@@ -356,6 +366,7 @@ def scatter(res: dict, hiv: str) -> bytes:
     _caption(fig, "Each point is a county in one year; the most extreme county in each panel is named. Hollow points: "
                   "2024 (STI value forecast). The line is the regression slope"
                   + (" (population-weighted; point size is the county's weight)." if cfg.weighted else ".") + extra)
+    _hiv_regions_line(fig, cfg)
     return _png(fig)
 
 
@@ -411,6 +422,7 @@ def pooled_scatter(pres: dict, hiv: str, fmt: str = "png", caption: bool = False
     fig.tight_layout()
     if caption:
         _caption(fig, figure_caption(pres, hiv))
+    _hiv_regions_line(fig, cfg)
     return _save(fig, fmt)
 
 

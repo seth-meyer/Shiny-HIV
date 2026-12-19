@@ -1435,3 +1435,56 @@ branch `LASSO-lag-switch`, merged and released 2026-12-19).** Seth's prompt, cor
   Section 2's F-test rejects at the 5% level in 4% of models without persistence and in 17% at autocorrelation 0.9. Its
   p-values are optimistic, and the tables and Methods M11 say so.
 - Hashes: `HASH_VERSION` unchanged; a configuration without Index LASSO keeps its hash.
+
+**D-86 (2026-12-19) The Regions tab can suggest regions (built on the branch `region-selector-sti`, merged 2026-12-19; not
+deployed).** Seth's
+prompt is verbatim in `Changelog/2026-12-19-suggest-regions-prompt.md`. Core: `stif/region_suggest.py`; Methods M12.
+- **Ward merging, not basins.** Phase 1 (`scripts/eval_region_suggest.py`; 228 state-measure pairs, regions drawn on 2008-2015
+  and scored on later years) compared basins of the level surface with contiguous Ward merging, the app's k-means clusters and
+  random contiguous regions. Share of later between-county variance explained, basins / Ward / k-means / random: chlamydia
+  0.15 / 0.33 / 0.17 / 0.08; gonorrhea 0.16 / 0.36 / 0.20 / 0.10; syphilis 0.13 / 0.23 / 0.19 / 0.08; HIV diagnoses
+  0.14 / 0.26 / 0.15 / 0.08; HIV prevalence 0.15 / 0.30 / 0.18 / 0.08. Ward beat basins in 191 of the 228 pairs, so basins are
+  used only in the evaluation script.
+- **Suppression.** A suppressed HIV count enters at 2.5 cases over the county's 13+ population, never as zero. Against masked
+  published values it had the smallest error of the rules tried (RMSE 0.033 for diagnoses, 0.064 for prevalence; as zero,
+  0.87 and 1.79). It matters only for HIV-based regions (Seth's note of the same day): STI gaps stay missing, and a county
+  needs a rate in half of the window's years or it is left unassigned.
+- **HIV prevalence is the HIV default**, because its regions were more stable than those of HIV diagnoses (adjusted Rand index
+  0.74 against 0.58).
+- **Simulation** (`scripts/sim_region_selection.py`, 500 data sets per state, true slope 0.50, Georgia / Wisconsin). Year-effects
+  slope and interval coverage: HIV-drawn 0.34 / 0.34, 76% / 82%; drawn on earlier HIV years 0.37 / 0.38, 84% / 89%; STI-drawn
+  0.52 / 0.49, 94% / 96%; geography 0.50 / 0.51, 93% / 95%. Two-way slopes 0.49-0.50 for every source. This confirms the
+  prompt's rationale, but coverage is better than its preliminary 59% / 58%; the user-facing text uses the numbers here.
+- **Two findings the prompt did not have.** (a) STI-drawn regions are unbiased but less precise: standard errors 1.8 and 1.6
+  times those of geography. The help text says so. (b) Pooled OLS by region is biased in the same way as the year-effects model
+  (0.36 and 0.37 against about 0.51), so it carries the HIV warning too.
+- **Numbering:** R1 has the highest mean level. Minimum size 5, adjustable from 3 (intervals need three counties, D-31); at
+  most 4 regions. Default window: the published years from 2008 on.
+- **Record:** the block `region_selection` (source, metric, window, k, m, method, modified) is written only when a suggestion
+  was used, so every earlier configuration keeps its hash. Painting and *Fill unassigned* keep the source and mark it
+  modified; *Clear*, *4 clusters*, *Quadrants*, *Preset regions* and a new state drop it.
+- **Fallback to 3 counties** (Seth, 2026-12-19, closing open question 38). When merging at the default minimum of 5 leaves a
+  single region, the app tries 3. It is a rule, not a list of states, and applies only at the default: another minimum is the
+  user's choice and is used as given. It does not apply to states with fewer than ten counties. The proviso is part of the
+  exploratory warning, so it appears with the preview, the regions in use, the results, the PDF and every export. The record
+  holds the minimum used (3), `min_counties_lowered_from` (5) and the smallest region's size; these keys exist only when the
+  minimum was lowered, so no other hash changes. With the default window, the fallback is used for chlamydia in AZ, MD, MA and
+  WY; gonorrhea in AZ, MA and NV; syphilis in MA, NV, NH and NJ; HIV prevalence in AZ, MD, MA, NV and NH; HIV diagnoses in
+  AZ, ME, MA and NV.
+- **A second wording.** For Nevada's gonorrhea (5 and 12 counties) and syphilis (7 and 10), merging at 3 ends with every region
+  at 5 or more. "No split with at least 5 counties per region was found" would be false there, so the proviso says that
+  the minimum was lowered and that every region still has at least 5.
+- **Water boundaries stay** (Seth, 2026-12-19). The Census adjacency file makes counties that meet only in water neighbours, so a
+  region can cross a bay or a lake (Maryland's chlamydia regions cross Chesapeake Bay). The links are kept, because dropping them
+  would change the regions that Phase 1 and the simulation evaluated. The preview, the help text, M12 and manual page 5 say so.
+- **R script fixed on the way** (in 1.8.0 too): `figures()` stopped with "replacement has 1 row, data has 0" when every
+  regression had an estimate, so the script ended before its figures and the steps after them. Found with Maryland; the
+  parity test now runs it. The published 1.8.0 scripts have this error until the next release.
+- **Why not below 3:** a region with fewer than three counties gets no interval (D-31).
+- **Still no suggestion** (default window): CT, DE, DC, HI and RI (too few counties for two regions of 5); NH for chlamydia,
+  gonorrhea and HIV diagnoses, and VT for HIV prevalence (3 also leaves one region); AK for HIV (no published rates). The method
+  joins greedily and does not go back, so a valid split may exist that it misses.
+- **STI rates stay the default source** (Seth, 2026-12-19, closing open question 39). The help text and manual page 5 now explain
+  the cost: the slope is learned from STI differences between counties of one region, and grouping similar counties removes
+  much of them. Standard errors 1.8 (GA) and 1.6 (WI) times those of geography; the slope detected in 68% against 88% and
+  57% against 68% of data sets (checked against `phase2_simulation.csv`: ratios 1.81 and 1.57).
