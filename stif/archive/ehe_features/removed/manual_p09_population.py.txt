@@ -1,0 +1,93 @@
+# scripts/manual_pages/p09_population.py at 1.9.0: the layers and the CBO directory
+    # ================================================================================================================
+    M.sub("The EHE layers: what they are and what they are not", f"""
+**Ending the HIV Epidemic in the U.S. (EHE)** is a federal initiative. **Phase I** named 48 counties, plus Washington DC and San
+Juan, where more than half of new HIV diagnoses occurred, and 7 states with a substantial *rural burden* of diagnoses.
+**PS21-2102** is the CDC funding announcement for community-based organizations (CBOs) working on EHE; its awardees are listed in the
+*PS21-2102 CBOs* panel. The dashboard turns these into three layers on a county map:
+
+- **EHE jurisdiction** marks the Phase I counties (California: {pp['n_ehe']}, holding {pp['share_ehe']:.0%} of the population);
+- **EHE rural burden** marks every county of a rural-burden state (a *state*-level designation: California has {pp['rural']} such counties);
+- **PS21-2102 CBOs** marks the counties where an awardee is located ({pp['n_cbo_counties']} in California).
+
+**What the layers are for:** locating the counties the programme names, and seeing how they overlap. **What they cannot do:** the app does
+not know how much money reached a county, when, or what any funding changed. A county being an EHE county or hosting a CBO is a *label*,
+and the label was assigned *because* of high past burden, so comparing EHE with non-EHE counties after the fact mixes the programme with the
+reason the county was chosen. The app describes association and change; it never estimates what EHE funding did.
+""")
+    M.panel(
+        "EHE county typology",
+        "a map of California's counties by EHE designation, rural burden and PS21-2102 CBO presence, as additive "
+        "colour layers.",
+        '''# Toggles at the tab's defaults: EHE jurisdiction on, PS21-2102 CBOs on, the other two off
+# R: dplyr::case_when() on ehe / rural / cbo_count to form the layer, then ggplot2::geom_sf(aes(fill = layer))
+e = data.ehe_counties()
+e = e[e["state_abbr"] == "CA"].copy()
+E, R, C, HP = 1, 0, 1, False
+has_cbo = e["cbo_count"] > 0
+member = (e["high_pop"].astype(bool) & HP) | ((e["ehe"] == 1) & bool(E)) | (has_cbo & bool(C))
+e["category"] = [COMBOS[b][0] if ok else OTHER_LABEL
+                 for b, ok in zip(zip(e["ehe"] * E, e["rural"] * R, has_cbo.astype(int) * C), member)]
+category_map(e.set_index("GEOID")["category"], {lab: col for lab, col in COMBOS.values()} | {OTHER_LABEL: OTHER_COLOR})''',
+        "Each switch adds a layer: high population, EHE jurisdiction and CBO presence make a county a member; rural "
+        "burden only recolours (a state-level designation), so *+ EHE + Rural* is empty by construction. A county in "
+        "no switched-on layer is *Other county* (pale grey). Hover for the county and its layer.",
+        f"California's {pp['n_ehe']} EHE counties appear in light blue, and dark blue where they also host a CBO "
+        f"({pp['cbo_counties']}). California is not a rural-burden state ({pp['rural']} rural counties). The "
+        f"largest non-EHE county is {pp['largest_non_ehe']}; the state's EHE tier is *{pp['status']}*.",
+        ["**High-population counties** → off; **EHE jurisdiction** → on; **EHE rural burden** → off; **PS21-2102 "
+         "CBOs** → on."],
+        [("POP-EHE-01", "ehe_counties.ehe == 1", "{county} is an EHE Phase I county.", "data/ehe; D-62"),
+         ("POP-EHE-02", "ehe_counties.cbo_count > 0", "{county} hosts {cbo_count} PS21-2102 CBOs; this marks where "
+          "awardees are, not how much funding reached the county or what it changed.", "data/ehe; D-62"),
+         ("POP-EHE-03", "ehe_counties.rural == 1", "{county} is in a rural-burden state; this is a state-level "
+          "designation, not a finding about the county.", "data/ehe; D-62")],
+        [("Q-POP-02", "Did EHE funding lower HIV in these counties?", "The app cannot say. {county} is an EHE Phase I "
+          "county. The index describes change relative to {base_year}. It does not measure the effect of funding or "
+          "policy.", "POP-EHE-01, IDX-TRD-01"),
+         ("Q-POP-09", "Are EHE counties doing better or worse than the others?", "The app can show their rates and "
+          "indexes side by side, but EHE counties were chosen for a high past burden, so a difference is not the effect of "
+          "EHE. It cannot be read as one.", "POP-EHE-01")],
+        "Additive colour layers; source: the PS21-2102 workbook extracts in `data/ehe/` (public, D-62).",
+        steps=["Open **EHE county typology**.", "Switch **High-population counties**, **EHE jurisdiction**, **EHE rural "
+               "burden** and **PS21-2102 CBOs** on or off.", "Read the legend and the note under the map."],
+        can=["Locate EHE Phase I counties and CBO-hosting counties and see how they overlap.",
+             "See which large counties are not EHE (e.g. the largest non-EHE county)."],
+        cannot=["Say how much funding a county received or what it changed.",
+                "Treat EHE membership as a comparison group: it was chosen for past burden.",
+                "Read the rural layer as a county fact: it is the state's designation."],
+        report=f"California has {pp['n_ehe']} EHE Phase I counties ({pp['ehe_names']}), which held {pp['share_ehe']:.0%} of the state's "
+               f"population; PS21-2102 CBOs are located in {pp['n_cbo_counties']} counties.",
+        check=[("A county has a CBO. Does it follow that it received funding that lowered HIV?", "No: the layer marks where "
+                "an awardee is located, not the money or any change."),
+               ("Why is *+ EHE + Rural* empty for California?", f"Rural burden is a state designation and California has "
+                f"{pp['rural']} rural-burden counties; the combination cannot occur here.")])
+
+    # ----------------------------------------------------------------------------------------------------------------
+    M.panel(
+        "PS21-2102 CBOs",
+        "the PS21-2102 community-based organizations in the state (or all states).",
+        '''# R: dplyr::filter(cbos, state_abbr == "CA") |> dplyr::arrange(state, cbo_name)
+cb = data.ehe_cbos()
+cb = cb[cb["state_abbr"] == "CA"].sort_values(["state", "cbo_name"])
+cb[["cbo_name", "county", "state", "jurisdiction", "population_2020"]].rename(columns={
+    "cbo_name": "CBO", "county": "County", "state": "State", "jurisdiction": "EHE jurisdiction type",
+    "population_2020": "County population (2020)"})''',
+        "One row per awardee, with its county and the county's 2020 population.",
+        f"{pp['n_cbo']} CBOs in {pp['n_cbo_counties']} counties: {pp['cbo_counties']}. It is a directory, not a result.",
+        ["**All states** → off."],
+        [("POP-CBO-01", "ehe_cbos rows for a county", "{n} PS21-2102 awardees are listed in {county}.", "data/ehe; D-62")],
+        [("Q-POP-10", "Does this list show where EHE money was spent?", "No. It lists awardees by the county of their "
+          "listing in the workbook; it has no amounts, dates or service areas.", "POP-CBO-01, POP-EHE-02")],
+        "Source: PS21-2102 workbook (`data/ehe/ehe_cbos.parquet`).",
+        steps=["Open **PS21-2102 CBOs**.", "Turn **All states** on to see every state's CBOs."],
+        can=["Look up which organizations are listed and in which county.", "See the 2020 population of the county each sits in."],
+        cannot=["Learn the funding amount, activities or the area an organization serves.",
+                "Assume an organization serves only its listed county."],
+        report=f"The PS21-2102 workbook lists {pp['n_cbo']} California CBOs in {pp['n_cbo_counties']} counties.",
+        check=[("How many California counties host a listed CBO?", f"{pp['n_cbo_counties']}: {pp['cbo_counties']}.")])
+
+    # ----------------------------------------------------------------------------------------------------------------
+    M.panel(
+        "County table",
+        "one row per county with the latest population from each source and the EHE flags; **Download CSV**.",

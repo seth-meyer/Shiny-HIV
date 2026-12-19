@@ -6,8 +6,8 @@ counting as zero):
     knn       the k nearest county centroids (great-circle distance), 1 each
     distance  1/d for every county centroid within `band_km`
 
-`cross_state=True` lets a county's neighbours include counties in other states (the panel is national), which is the
-same idea as TDA-EHE's buffer ring (D11): a border county's spatial lag is otherwise computed from half a neighbourhood.
+`cross_state=True` lets a county's neighbours include counties in other states (the panel is national), because a
+border county's spatial lag is otherwise computed from half a neighbourhood.
 
 # R: spdep::poly2nb()/knn2nb()/dnearneigh() -> nb2listw(style = "W", zero.policy = TRUE); spdep::moran.mc();
 #    spdep::localmoran_perm(); the lag is spdep::lag.listw() with NA neighbours dropped and the row re-normalised.

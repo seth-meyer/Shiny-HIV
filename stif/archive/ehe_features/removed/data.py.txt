@@ -1,0 +1,37 @@
+# stif/data.py at 1.9.0: loaders
+# ---------------------------------------------------------------------------------------------------------------------
+# EHE / PS21-2102 workbook extracts (public data assembled by Seth; deployable, D-62)
+# ---------------------------------------------------------------------------------------------------------------------
+@functools.lru_cache(maxsize=1)
+def ehe_counties() -> pd.DataFrame:
+    _need(EHE_COUNTIES, "build_reference.py")
+    df = STORE.read_parquet(EHE_COUNTIES)
+    df["GEOID"] = df["GEOID"].astype(str).str.zfill(5)
+    df["state_abbr"] = df["GEOID"].str[:2].map(FIPS_TO_USPS)
+    return df
+
+
+@functools.lru_cache(maxsize=1)
+def ehe_cbos() -> pd.DataFrame:
+    _need(EHE_CBOS, "build_reference.py")
+    df = STORE.read_parquet(EHE_CBOS)
+    df["GEOID"] = df["GEOID"].astype(str).str.zfill(5)
+    df["state_abbr"] = df["GEOID"].str[:2].map(FIPS_TO_USPS)
+    return df
+
+
+@functools.lru_cache(maxsize=1)
+def ehe_tiers() -> pd.DataFrame:
+    _need(EHE_TIERS, "build_reference.py")
+    return STORE.read_parquet(EHE_TIERS)
+
+
+def ehe_fips(state: str) -> list[str]:
+    e = ehe_counties()
+    return sorted(e.loc[(e["state_abbr"] == state) & (e["ehe"] == 1), "GEOID"])
+
+
+def cbo_fips(state: str) -> list[str]:
+    c = ehe_cbos()
+    return sorted(set(c.loc[c["state_abbr"] == state, "GEOID"]))
+

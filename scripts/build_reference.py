@@ -30,8 +30,13 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from stif.config import (ADJACENCY, ATLAS_PANEL, COUNTY_INFO, DATA_DIR, DEFAULT_REGIONS, EHE_CBOS,  # noqa: E402
-                         EHE_COUNTIES, EHE_TIERS, FIPS_TO_USPS, GEO_COUNTIES, GEO_STATES, WWW_DIR)
+from stif.config import (ADJACENCY, ATLAS_PANEL, COUNTY_INFO, DATA_DIR, DEFAULT_REGIONS,  # noqa: E402
+                         FIPS_TO_USPS, GEO_COUNTIES, GEO_STATES, WWW_DIR)
+
+# Files of data release v1.0.0 that the app no longer reads (D-87); kept here so the release can be rebuilt.
+EHE_COUNTIES = DATA_DIR / "ehe" / "ehe_counties.parquet"
+EHE_CBOS = DATA_DIR / "ehe" / "ehe_cbos.parquet"
+EHE_TIERS = DATA_DIR / "ehe" / "ehe_state_tiers.parquet"
 
 COUNTY_TOL, STATE_TOL, DP = 0.005, 0.02, 4
 LEGACY_CT = [f"090{c:02d}" for c in (1, 3, 5, 7, 9, 11, 13, 15)]

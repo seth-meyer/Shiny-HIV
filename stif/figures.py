@@ -1,7 +1,6 @@
 """Interactive Plotly figures for the app (the PDF reports use pdf_figures.py).
 
-Maps are `choroplethmap` traces on the tile-free "white-bg" style (no network), as in TDA-EHE and the EHE dashboard's
-California map. Figures are plain go.Figure objects, testable without a Shiny session.
+Maps are `choroplethmap` traces on the tile-free "white-bg" style (no network). Figures are plain go.Figure objects, testable without a Shiny session.
 
 # R: plotly::plot_ly(type = "choroplethmap") / plot_ly(type = "scatter") with layout(map = list(style = "white-bg")).
 """

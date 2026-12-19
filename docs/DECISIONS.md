@@ -1488,3 +1488,23 @@ prompt is verbatim in `Changelog/2026-12-19-suggest-regions-prompt.md`. Core: `s
   the cost: the slope is learned from STI differences between counties of one region, and grouping similar counties removes
   much of them. Standard errors 1.8 (GA) and 1.6 (WI) times those of geography; the slope detected in 68% against 88% and
   57% against 68% of data sets (checked against `phase2_simulation.csv`: ratios 1.81 and 1.57).
+
+**D-87 (2026-12-19) 2.0.0: the app no longer contains EHE or PS21-2102 material (Seth).**
+- Seth: "We are going to remove all PS21-2102 specific, or EHE-specific, terminology in the application. This will mark v2.0."
+  Asked whether to rename or remove, Seth chose to remove the features, and to keep every hash valid.
+- **Removed:** the panels *EHE county typology* and *PS21-2102 CBOs*, four headline numbers and the flag columns of the county
+  table (Population Dashboard); the *EHE counties* column of the region table (STI Index); the buttons *EHE counties* and
+  *PS21-2102 CBO counties* (Forecasts); the paragraph on EHE counties and funded organizations in the STI Index PDF; the three `ehe/`
+  files in parquet_data.zip, with `make_data_zip.py --exclude-restricted`; the matching parts of the manual and README. The
+  code is kept as text in `stif/archive/ehe_features/`. No index, regression or forecast used these data.
+- **Forecasts opens on the state's 10 most populous counties** (all of them in a smaller state), the same set as the *10 largest*
+  button. It opened on the state's EHE counties before. The selection is recorded, so a forecast report on the opening
+  selection gets a new hash; a report on the earlier selection, chosen by hand, gets the earlier one.
+- **Hashes:** two of the removed files were fingerprinted in every record, and one population source was labelled "2020 Census
+  (PS21-2102 workbook)" (now "2020 Census county counts"). `reports.record_hash` puts the two fingerprints and the old label
+  back inside the hash only, for records with the stamp 1.6.0. The record and the PDF do not show them. Checked by running
+  1.9.0 and 2.0.0 side by side: the same hashes for a New Hampshire index, the same index weighted by the 2020 Census, and a
+  California forecast.
+- **Not changed:** data release v1.0.0 (immutable; it still holds the files), `data_release.json`, the Data Reconstruction Kit and
+  the data build scripts, which must be able to rebuild that release; `docs/` history and provenance.
+- `tests/test_retired_terms.py` checks the sources for the terms and the hashes for equality.

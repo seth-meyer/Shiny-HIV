@@ -121,7 +121,8 @@ def data_changed(rec: dict) -> list[str]:
     """The data files that differ from the record's: by content for records since D-59; by modification time (all the
     record has) for older ones."""
     from . import data
-    then = rec.get("data_versions") or {}
+    from .archive.ehe_features import FINGERPRINTS
+    then = {k: v for k, v in (rec.get("data_versions") or {}).items() if k not in FINGERPRINTS}      # not read since D-87
     now = data.data_versions() if by_content(rec) else data.data_mtimes()
     return sorted(k for k in set(then) | set(now) if then.get(k) != now.get(k))
 
@@ -340,12 +341,19 @@ def differences(old: dict, new: dict) -> list[str]:
     number is left out (the hash uses the stamp); data_versions are listed as one field.
     # R: setdiff(union(names(a), names(b)), NOT_HASHED) |> Filter(f = function(k) !identical(a[[k]], b[[k]]))
     """
+    from .archive.ehe_features import CENSUS_LABEL, FINGERPRINTS
+    from .config import POP_SOURCES
     from .reports import NOT_HASHED
     out = []
     for k in sorted(set(old) | set(new)):
         if k in NOT_HASHED or k == "app_version":
             continue
         a, b = old.get(k), new.get(k)
+        if k == "data_versions":                                    # two files the app no longer reads (D-87)
+            a, b = ({f: v for f, v in (x or {}).items() if f not in FINGERPRINTS} for x in (a, b))
+        if k == "weighting":                                        # a source relabelled in the same release
+            a, b = ({j: POP_SOURCES["census2020"] if v == CENSUS_LABEL else v for j, v in (x or {}).items()}
+                    for x in (a, b))
         if a == b:
             continue
         if isinstance(a, dict) and isinstance(b, dict) and k != "data_versions":

@@ -25,16 +25,13 @@ GEO_COUNTIES = DATA_DIR / "geo" / "counties.geojson"
 GEO_STATES = DATA_DIR / "geo" / "states.geojson"
 COUNTY_INFO = DATA_DIR / "geo" / "county_info.parquet"
 ADJACENCY = DATA_DIR / "geo" / "adjacency.parquet"
-EHE_COUNTIES = DATA_DIR / "ehe" / "ehe_counties.parquet"
-EHE_CBOS = DATA_DIR / "ehe" / "ehe_cbos.parquet"
-EHE_TIERS = DATA_DIR / "ehe" / "ehe_state_tiers.parquet"
 DEFAULT_REGIONS = DATA_DIR / "reference" / "default_regions.json"
 WWW_DIR = APP_DIR / "www"
 REPORTS_DIR = APP_DIR / "reports"
 REPORT_LOG = REPORTS_DIR / "report_log.jsonl"
 # The release, shown on screen and written into every PDF, record, Report Assets and code bundle (D-56). Bump it with
 # each PROGRESS.md release; pyproject.toml carries the same number.
-APP_VERSION = "1.9.0"
+APP_VERSION = "2.0.0"
 # Frozen: the version stamp inside every configuration hash (D-56). A release does not move a hash; a code change that
 # alters the numbers of an existing configuration must add a hashed record key instead (the D-50 to D-55 rule). Change
 # this only to retire every hash on purpose. 1.4.0 from v1.4.0 to v1.5.6; 1.6.0 since D-59, when data files are
@@ -53,7 +50,7 @@ DATA_RELEASE = "v1.0.0"
 REPORT_ARCHIVE = os.environ.get("SHINY_HIV_REPORT_ARCHIVE", "on").strip().lower() not in ("off", "0", "false", "no")
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Geography: 50 states + DC (CDC surveillance scope; the HW5 and EHE dashboards use the same set).
+# Geography: 50 states + DC (CDC surveillance scope).
 # ---------------------------------------------------------------------------------------------------------------------
 FIPS_TO_USPS = {
     "01": "AL", "02": "AK", "04": "AZ", "05": "AR", "06": "CA", "08": "CO", "09": "CT", "10": "DE", "11": "DC",
@@ -94,7 +91,7 @@ LABEL = {k: v["label"] for k, v in MEASURES.items()}
 SHORT = {k: v["short"] for k, v in MEASURES.items()}
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Observation status (TDA-EHE DECISIONS G0-8, adopted here: docs/DECISIONS.md D-03).
+# Observation status (docs/DECISIONS.md D-03).
 # ---------------------------------------------------------------------------------------------------------------------
 STATUSES = ("positive", "zero", "suppressed", "not_available")
 STATUS_LABEL = {"positive": "published, > 0", "zero": "published zero", "suppressed": "suppressed",
@@ -173,17 +170,17 @@ DEFAULT_STI_FORECAST = "ml"
 HANG_SECONDS = 30
 POP_SOURCES = {"atlas_total": "AtlasPlus-implied total population (2000-2023)",
                "atlas_13plus": "AtlasPlus-implied population aged 13+ (2008-2024)",
-               "census2020": "2020 Census (PS21-2102 workbook)",
+               "census2020": "2020 Census county counts",
                "acs5": "ACS 5-year estimates (B01003)"}
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Colours (dataviz reference palette shared with HW5, the EHE dashboard and TDA-EHE).
+# Colours (dataviz reference palette).
 # ---------------------------------------------------------------------------------------------------------------------
 INK, INK_SOFT, MUTED, GRID, SURFACE = "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#fcfcfb"
 SEQ_BLUE = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]
 MODEL_COLORS = {"Ridge": "#2a78d6", "LASSO": "#eb6834", "Elastic net": "#1baf7a", NAIVE: "#77756f"}
 SUPPRESSED_COLOR, NO_DATA_COLOR = "#b9b8b1", "#e1e0d9"
-# One hue per region; ramps are light -> dark. Teal / amber / blue / wine stay apart under CVD (EHE dashboard).
+# One hue per region; ramps are light -> dark. Teal / amber / blue / wine stay apart under CVD.
 REGION_COLORS = {"R1": "#44aa99", "R2": "#eda100", "R3": "#2a78d6", "R4": "#aa3377"}
 REGION_RAMPS = {
     "R1": ["#e3f2f0", "#a2d4cc", "#44aa99", "#338073", "#22554c"],

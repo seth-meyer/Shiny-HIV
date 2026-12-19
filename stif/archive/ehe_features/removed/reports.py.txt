@@ -1,0 +1,17 @@
+# stif/reports.py at 1.9.0: STI Index PDF, section 'trends'
+        ehe = data.ehe_counties()
+        ehe = ehe[(ehe["state_abbr"] == cfg.state) & (ehe["ehe"] == 1)]
+        if len(ehe):
+            where = {f: r for f, r in cfg.assignment}
+            lst = "; ".join(f"{n} ({where.get(f, 'not assigned')})" for f, n in zip(ehe["GEOID"], ehe["county_name"]))
+            b.p(f"{sname} has {len(ehe)} county EHE jurisdiction{'s' if len(ehe) > 1 else ''} (Phase 1): {lst}. "
+                "Regions holding EHE counties carry a large share of the state's HIV burden, so they can dominate a "
+                "population-weighted regional index while counting as one county each in the unweighted index.")
+        cbo = data.ehe_cbos()
+        cbo = cbo[cbo["state_abbr"] == cfg.state]
+        if len(cbo):
+            where = {f: r for f, r in cfg.assignment}
+            b.p(f"PS21-2102 funded {len(cbo)} community-based organization{'s' if len(cbo) > 1 else ''} in {sname}: "
+                + "; ".join(f"{n} ({c}, {where.get(g, 'not assigned')})" for n, c, g in
+                            zip(cbo["cbo_name"], cbo["county"], cbo["GEOID"])) + ".")
+

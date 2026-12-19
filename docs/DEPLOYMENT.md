@@ -89,7 +89,7 @@ The same settings, if you ever switch to the GitHub integration instead (Publish
    Re-export it whenever `uv.lock` changes.
 4. Variables: `DATA_MODE=remote`, `DATA_BASE_URL=<public data origin>`, `SHINY_HIV_REPORT_ARCHIVE=off`.
 5. "Automatically publish on push" is on by default: every push to `main` redeploys.
-6. After the first deploy, check: the sidebar footer reads `Shiny-HIV 1.9.0 · data release shiny-hiv v1.0.0`; an STI Index
+6. After the first deploy, check: the sidebar footer reads `Shiny-HIV 2.0.0 · data release shiny-hiv v1.0.0`; an STI Index
    run and its PDF work; the PDF's record lists the data release; two browsers at once work independently.
 7. Resources (content settings): Connect Cloud starts up to 10 worker processes per app by default (20 connections
    each), and every worker loads and memoises its own copy of the data: about 390 MB per worker as measured here.
@@ -120,6 +120,7 @@ compression, writer and schema, plus sources, access dates and the publication a
 - **App data reads:** all in `stif/data.py` (paths in `stif/config.py`), each file loaded whole once and filtered in
   pandas; plus `codegen.data_zip()` (the parquet_data.zip download) and `codegen.data_md5()` (reproduction bundles).
   Never read by the app: `atlas/atlas_manifest.csv`, `reference/county_adjacency2025.txt`, `data/cache/acs/`.
+  Since 2.0.0 the app does not read the three `ehe/` files either (D-87); the release still holds them.
 - **Inventory (release v1.0.0):** 11 files, 7.2 MB, 547,874 rows. `atlas/atlas_county_panel` 2.08 MB / 334,434 rows;
   `population/county_population` 1.40 MB / 182,230; `population/state_population` 2,941; `geo/county_info` 3,152;
   `geo/adjacency` 18,626; `geo/counties.geojson` 3.05 MB / 3,152 features; `geo/states.geojson` 51 features;

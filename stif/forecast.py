@@ -251,7 +251,7 @@ def _year_folds(years: np.ndarray) -> list:
 
 def ridge_alpha_by_cv(Xs: np.ndarray, y: np.ndarray, folds: list, alphas: np.ndarray) -> float:
     """HW5's exact SVD shortcut for RidgeCV on scaled features (mean fold R², first best alpha on ties).
-    With a one-row test fold R² is undefined, so squared error is used instead (EHE dashboard rule)."""
+    With a one-row test fold R² is undefined, so squared error is used instead."""
     score = np.zeros(len(alphas))
     use_sse = any(len(te) < 2 for _, te in folds)
     for tr, te in folds:
@@ -468,7 +468,7 @@ def choose_model(county_err, state_err, fits_next, models=MODELS):
 
 
 # =====================================================================================================================
-# Basket totals (EHE dashboard)
+# Basket totals
 # =====================================================================================================================
 def basket_total(preds: pd.DataFrame, actual: pd.DataFrame, basket) -> pd.DataFrame:
     """Population-weighted basket forecast; actual = summed cases / summed population over reporting counties."""

@@ -123,7 +123,7 @@ can be read; then it goes through the app's panels one by one.
 
 **The California example ({F['h_fc']})**: target HIV diagnoses, the default covariates (chlamydia, gonorrhea, syphilis
 at t-1), all three models ticked (the app ticks Ridge only by default), training pool all {ff['pool']} counties with
-data, data through {yt} (so the forecast is for {nx}), the {ff['basket']} EHE counties selected ({fx['basket_names']}),
+data, data through {yt} (so the forecast is for {nx}), the {ff['basket']} most populous counties selected ({fx['basket_names']}),
 and {cty} in the comparison table. In the app: tick all three **Models**, press **Run forecasts**.
 
 *A forecast is not a finding about causes.* The app describes how rates moved in the past and projects that pattern
@@ -375,12 +375,12 @@ lock_zoom(figures.county_map("CA", p8_fips, z=p8_d["rate_used"], hover=p8_hover,
         "county that is not published has less to forecast from); *Local Moran cluster (after a run)* shows where "
         "high or low rates sit next to similar neighbours (see Spatial diagnostics below). Maps have two zoom levels, "
         "**Base view** and **Zoom in 2×**; hover for values.",
-        f"The {ff['basket']} outlined counties are California's EHE counties, the app's starting selection "
+        f"The {ff['basket']} outlined counties are California's most populous, the app's starting selection "
         f"({fx['basket_names']}). The selection decides which counties the charts below draw; it does not change how "
         f"the models are fitted (that is the **Training pool**: here all {ff['pool']} counties).",
         ["**Data through (the forecast is for the next year)** → latest year − 1 → the forecast year.",
          "**Colour counties by** → *Rate per 100,000* → *Observation status* or *Local Moran cluster (after a run)*.",
-         "**EHE counties**, **PS21-2102 CBO counties**, **10 largest**, **All counties**, **Clear** → the selection."],
+         "**10 largest**, **All counties**, **Clear** → the selection."],
         [("FC-MAP-01", "state_frame obs_status == suppressed (HIV)", "{county}'s {year} HIV count was suppressed: "
           "between 1 and 4 cases.", "stif/suppression.py; D-03"),
          ("FC-MAP-02", "state_frame obs_status == not_available for the data-through year (HIV)", "{county} has no "
@@ -397,15 +397,15 @@ lock_zoom(figures.county_map("CA", p8_fips, z=p8_d["rate_used"], hover=p8_hover,
                "(the forecast is for the next one).",
                "Set **Colour counties by** to *Rate per 100,000*, *Observation status* or *Local Moran cluster (after "
                "a run)*.",
-               "Click a county on the map to add it to the selection (click again to remove it), or press **EHE "
-               "counties**, **PS21-2102 CBO counties**, **10 largest**, **All counties** or **Clear**.",
+               "Click a county on the map to add it to the selection (click again to remove it), or press "
+               "**10 largest**, **All counties** or **Clear**.",
                "Choose the **Training pool** and **Models** at left and press **Run forecasts**; the charts below "
                "follow the selection."],
         can=["Show which counties have high rates, missing or suppressed data, or neighbours with similar rates.",
              "Choose the counties the charts, the basket total and the report show."],
         cannot=["Show a forecast: the map shows published rates for the data-through year, not predictions.",
                 "Say that a grey county has a rate of zero: grey is *no published value*."],
-        report=f"Forecasts for HIV diagnoses were made for the {ff['basket']} Ending the HIV Epidemic counties of "
+        report=f"Forecasts for HIV diagnoses were made for the {ff['basket']} most populous counties of "
                f"California from a model trained on all {ff['pool']} counties with data, using rates through {yt}.",
         check=[("A county is grey on the map. Can you conclude its rate is zero?",
                 "No. Grey means no published value that year (suppressed, or not available); a published zero is "

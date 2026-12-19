@@ -1,5 +1,5 @@
 """
-shiny-hiv-app.py -- Shiny-HIV: county STI/HIV forecasting, regional STI indexes, population and EHE views, in one
+shiny-hiv-app.py -- Shiny-HIV: county STI/HIV forecasting, regional STI indexes, population views, in one
 Shiny for Python app.
 
     uv run shiny run shiny-hiv-app.py --launch-browser          (http://127.0.0.1:8000)
@@ -9,7 +9,7 @@ Tabs (see README.md; every judgment call is dated in docs/DECISIONS.md):
     neighbouring-county (space-time lag) covariates, spatial diagnostics and county selection;
   * STI Index: regional STI/HIV indexes for any state and four hand-drawn regions, variable base year, population
     weighting, CR2 / wild-cluster-bootstrap regressions, Index LASSO, PDF workup;
-  * Population Dashboard: population and EHE / PS21-2102 views, plus Moran's I within the STI Index regions;
+  * Population Dashboard: county and state population, plus Moran's I within the STI Index regions;
   * Data & suppression: observation status as a unit-level variable, with the suppression setting in the sidebar;
 plus a Methods tab and a log of every report. This file is only the shell: the work is in the stif/ package. It also
 hosts the hang watchdog (stif/watchdog.py): a run or report that makes no progress for 30 seconds puts "Error: Check
@@ -19,7 +19,7 @@ At the bottom of the sidebar, a configuration hash from any archived report fill
 
 The app reads the prebuilt files in data/ only (scripts/build_*.py make them): from the local data/ folder by default,
 or, with DATA_MODE=remote, the same files from the pinned public data release (stif/data_access.py, docs/DEPLOYMENT.md).
-Every data file, the PS21-2102 extracts in data/ehe included, is public and may be deployed (Seth, D-62, replacing D-19).
+Every data file is public and may be deployed (Seth, D-62).
 
 # R: shinyApp(ui = page_navbar(sidebar = ..., nav_panel(...)), server = function(input, output, session) {...})
 """

@@ -16,8 +16,8 @@ import pandas as pd
 
 from . import data_access
 from . import suppression as sp
-from .config import (ADJACENCY, ATLAS_PANEL, COUNTY_INFO, DATA_DIR, DATA_RELEASE, DEFAULT_REGIONS, EHE_CBOS, EHE_COUNTIES,
-                     EHE_TIERS, FIPS_TO_USPS, GEO_COUNTIES, GEO_STATES, MEASURES, POPULATION, STATE_NAMES,
+from .config import (ADJACENCY, ATLAS_PANEL, COUNTY_INFO, DATA_DIR, DATA_RELEASE, DEFAULT_REGIONS, FIPS_TO_USPS,
+                     GEO_COUNTIES, GEO_STATES, MEASURES, POPULATION, STATE_NAMES,
                      STATE_POPULATION)
 
 # Every data file is read through STORE: local data/ or the pinned remote release (stif/data_access.py, D-62).
@@ -181,43 +181,6 @@ def map_fips(state: str, disease: str, year: int) -> list[str]:
     return fips.loc[fips["vintage"] == vintage, "fips"].tolist()
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# EHE / PS21-2102 workbook extracts (public data assembled by Seth; deployable, D-62)
-# ---------------------------------------------------------------------------------------------------------------------
-@functools.lru_cache(maxsize=1)
-def ehe_counties() -> pd.DataFrame:
-    _need(EHE_COUNTIES, "build_reference.py")
-    df = STORE.read_parquet(EHE_COUNTIES)
-    df["GEOID"] = df["GEOID"].astype(str).str.zfill(5)
-    df["state_abbr"] = df["GEOID"].str[:2].map(FIPS_TO_USPS)
-    return df
-
-
-@functools.lru_cache(maxsize=1)
-def ehe_cbos() -> pd.DataFrame:
-    _need(EHE_CBOS, "build_reference.py")
-    df = STORE.read_parquet(EHE_CBOS)
-    df["GEOID"] = df["GEOID"].astype(str).str.zfill(5)
-    df["state_abbr"] = df["GEOID"].str[:2].map(FIPS_TO_USPS)
-    return df
-
-
-@functools.lru_cache(maxsize=1)
-def ehe_tiers() -> pd.DataFrame:
-    _need(EHE_TIERS, "build_reference.py")
-    return STORE.read_parquet(EHE_TIERS)
-
-
-def ehe_fips(state: str) -> list[str]:
-    e = ehe_counties()
-    return sorted(e.loc[(e["state_abbr"] == state) & (e["ehe"] == 1), "GEOID"])
-
-
-def cbo_fips(state: str) -> list[str]:
-    c = ehe_cbos()
-    return sorted(set(c.loc[c["state_abbr"] == state, "GEOID"]))
-
-
 @functools.lru_cache(maxsize=1)
 def default_regions() -> dict:
     if not STORE.exists(DEFAULT_REGIONS):
@@ -225,8 +188,7 @@ def default_regions() -> dict:
     return STORE.read_json(DEFAULT_REGIONS)
 
 
-DATA_FILES = (ATLAS_PANEL, POPULATION, STATE_POPULATION, COUNTY_INFO, ADJACENCY, GEO_COUNTIES, EHE_COUNTIES,
-              EHE_CBOS, DEFAULT_REGIONS)
+DATA_FILES = (ATLAS_PANEL, POPULATION, STATE_POPULATION, COUNTY_INFO, ADJACENCY, GEO_COUNTIES, DEFAULT_REGIONS)
 
 
 def _sha256(path) -> str:

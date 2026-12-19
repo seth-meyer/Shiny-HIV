@@ -1,4 +1,4 @@
-"""Data & suppression tab: observation status as a unit-level variable (TDA-EHE G0-8), mapped by year, summarised
+"""Data & suppression tab: observation status as a unit-level variable, mapped by year, summarised
 over time, as year-to-year transitions and as county profiles; plus what the suppression toggle changes.
 
 # R: a Shiny module; the tables are dplyr::count() / tidyr::pivot_wider() of the status column.

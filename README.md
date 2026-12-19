@@ -2,8 +2,8 @@
 
 **County-level HIV and STI analytics for any U.S. state, in one Shiny for Python app.** Forecast next year's HIV
 diagnoses, chlamydia, gonorrhea or syphilis county by county; draw four regions on the map and ask whether a region's
-HIV burden moves with its STI rates; find spatial clusters; see who lives there and which community organisations serve
-them; and take every result away as a PDF report whose configuration hash identifies the run that made it.
+HIV burden moves with its STI rates; find spatial clusters; see how many people live
+there; and take every result away as a PDF report whose configuration hash identifies the run that made it.
 
 [**Open the live app**](https://01a2296c-ee52-0c0f-8c15-771fedda149a.share.connect.posit.cloud/) ·
 [**User manual**](https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/) ·
@@ -27,7 +27,7 @@ show.</sub>
 | Where are HIV diagnoses (or chlamydia, gonorrhea, syphilis) headed next year, county by county, and how sure can we be? | **Forecasts** |
 | When a region's STI rates rise, does its HIV burden rise with them? | **STI Index** |
 | Do high-rate counties cluster, across the state or within a region? | **Forecasts › Spatial diagnostics**, **Population Dashboard › Moran's I** |
-| Who lives in each county, which counties are Ending the HIV Epidemic (EHE) jurisdictions, and where are the funded community-based organisations? | **Population Dashboard** |
+| How many people live in each county, and how much does the answer depend on the source? | **Population Dashboard** |
 | How much of the county record is suppressed, and how much does that change the answers? | **Data & suppression** and the sidebar's suppression setting |
 
 Everything works for any of the 50 states and DC, from CDC AtlasPlus county surveillance data (HIV diagnoses and
@@ -128,13 +128,10 @@ permutation; here the Atlanta-area hot spot.</sub></td>
 rather than across the state.</sub></td>
 </tr>
 <tr>
-<td><img src="docs/images/map-ehe-typology.png" alt="EHE county typology for California: EHE jurisdictions and EHE counties with PS21-2102 community-based organisations"></td>
 <td><img src="docs/images/map-population.png" alt="California county populations, ACS 5-year estimates, 2024"></td>
 <td><img src="docs/images/map-national.png" alt="National map of state populations, ACS 5-year estimates, 2024"></td>
 </tr>
 <tr>
-<td><sub><b>EHE county typology:</b> EHE jurisdictions, rural-burden states and counties with PS21-2102
-community-based organisations, layer by layer.</sub></td>
 <td><sub><b>Counties of the state:</b> population from ACS 5-year estimates, the 2020 Census or the AtlasPlus
 denominators, for any year, with a CSV county table.</sub></td>
 <td><sub><b>States (national):</b> the same sources for every state; the play button animates the years.</sub></td>
@@ -207,7 +204,6 @@ checked by SHA-256) and never committed to git.
 | County HIV diagnoses and prevalence (2008-2024, aged 13+); chlamydia, gonorrhea, primary & secondary syphilis (2000-2023) | CDC NCHHSTP AtlasPlus |
 | County and state boundaries; county adjacency | U.S. Census Bureau cartographic boundary files; county adjacency file (2025) |
 | County population, 2010-2024 | ACS 5-year estimates (B01003), the 2020 Census, and the AtlasPlus rate denominators |
-| EHE county typology and the PS21-2102 community-based organisation directory | extracts of the public PS21-2102 workbook |
 
 Provenance of every file is in [`docs/SOURCES.md`](docs/SOURCES.md), the variables in
 [`docs/DATA_DICTIONARY.md`](docs/DATA_DICTIONARY.md). To rebuild the release from its public sources, see the
