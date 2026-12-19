@@ -39,4 +39,4 @@ Never from this branch: a deploy to Posit Connect Cloud, or a merge to `main`.
 - Manual: page 7 rewritten for Index LASSO with the Index OLS note; rebuilt locally from fresh California runs
   (STI Index 1b5fb1097a49, unchanged; with Index LASSO 7e4a531efac7). The notebook is git-ignored and was not published.
 - Full suite: 300 passed, 1 skipped.
-- 2026-12-19: merged to `main` on Seth's instruction. Not deployed: the app, the manual online and the website.
+- 2026-12-19: merged to `main` on Seth's instruction. Released the same day: app, manual and website live at 1.8.0.

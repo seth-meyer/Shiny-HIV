@@ -1394,7 +1394,7 @@ items as release 1.7.6").**
   fresh runs, D-77). Configuration hashes unchanged.
 
 **D-85 (2026-12-18) Index OLS is retired and archived; Index LASSO replaces it (release 1.8.0, built on the
-branch `LASSO-lag-switch`, merged 2026-12-19, not yet deployed).** Seth's prompt, correction and reporting note are verbatim in
+branch `LASSO-lag-switch`, merged and released 2026-12-19).** Seth's prompt, correction and reporting note are verbatim in
 `Changelog/2026-12-18-index-lasso-*.md`; the correction wins where they differ.
 - The note Seth asked the documentation to carry:
 
