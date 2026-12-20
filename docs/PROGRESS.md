@@ -633,6 +633,9 @@
   Zenodo listed "Claude" as a second creator of 2.0.0, taken from GitHub's contributors; `.zenodo.json` now names Seth alone for
   future versions. The 2.0.0 record itself can be corrected only from Seth's Zenodo account (no new DOI).
 
+- 2026-12-20: README states how AI was used and what the audit does not cover (new section *AI assistance and audit*, with a
+  pointer at the top) and gives the current test count. Wording only: no code, number or hash changes.
+
 **Next action:** Seth names the last step of this series (2.0.0 was "next to last").
 
 ## Open questions for Seth
