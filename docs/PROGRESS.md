@@ -264,7 +264,8 @@
 - [x] Forecasts opens on the 10 most populous counties
 - [x] Every earlier hash still matches; tests/test_retired_terms.py
 - [x] README, manual sources, Methods, DATA_DICTIONARY, DEPLOYMENT, D-87
-- [ ] Commit, merge, release (Seth); the website page at release
+- [x] Merged (PR 22, 0721659) and released 2026-12-19 on Seth's instruction; app, all 17 manual pages and website read back live
+- [x] Archived on Zenodo: 10.5281/zenodo.25435989 (tag `shiny-hiv-2.0.0`), with an abstract of what the app does
 
 ## Where we left off
 
@@ -627,9 +628,10 @@
   instruction, then released as 1.9.0 the same day: app, manual and website are live. Archiving 1.9.0 on
   Zenodo, where the latest version is 1.7.6, is undecided (a GitHub release; its DOI is permanent).
 
-- 2026-12-19 (later still): 2.0.0 built on the branch `v2.0-remove-ehe` (D-87); not committed, merged or released. 1.9.0 stays live.
+- 2026-12-19 (later still): 2.0.0 (D-87) released and archived on Zenodo as 10.5281/zenodo.25435989. 1.8.0 and 1.9.0 were not
+  archived separately. `CLAUDE.md` rule 3 still describes `data/ehe/`, which the app no longer reads; the file is Seth's to edit.
 
-**Next action:** Seth reviews 2.0.0 and approves its release.
+**Next action:** Seth names the last step of this series (2.0.0 was "next to last").
 
 ## Open questions for Seth
 
