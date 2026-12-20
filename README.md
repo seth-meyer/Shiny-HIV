@@ -9,9 +9,12 @@ there; and take every result away as a PDF report whose configuration hash ident
 [**User manual**](https://01a2413a-a7b3-ea15-1ba2-c448fbbb2f87.share.connect.posit.cloud/) ·
 [Project page and citation](https://seth-meyer.github.io/projects/shiny-hiv.html)
 
+Designed and directed by Seth Meyer; built with AI assistance under a documented audit. Who did what, and what the audit
+did not cover: [AI assistance and audit](#ai-assistance-and-audit).
+
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
 ![Shiny for Python](https://img.shields.io/badge/Shiny_for_Python-1.9-447099)
-![Tests](https://img.shields.io/badge/tests-~250-2a78d6)
+![Tests](https://img.shields.io/badge/tests-~410-2a78d6)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
 ![Shiny-HIV's Forecasts tab for California: the state and suppression settings at left, the model controls, and a county map of HIV diagnosis rates with the counties selected for the forecast charts outlined](docs/images/hero.png)
@@ -194,6 +197,30 @@ Every model, assumption and formula, with derivations, is in [`docs/METHODS.md`]
 [`docs/DECISIONS.md`](docs/DECISIONS.md), and [`docs/R_PYTHON_ROSETTA.md`](docs/R_PYTHON_ROSETTA.md) maps each Python
 step to its R equivalent.
 
+## AI assistance and audit
+
+Seth Meyer sets the research questions, decides the methods and releases, and is responsible for the content. The AI
+systems are tools, not authors.
+
+| Who | Role |
+|---|---|
+| Seth Meyer | Directs the work; decided every audit finding by its ID |
+| Claude Code (Anthropic) | Writes and tests code and drafts documentation to his instructions; checked the audit's findings and made the approved changes |
+| ChatGPT (OpenAI) | Audited the public user manual in December 2026, in a role kept separate from implementation |
+
+The audit ran under one rule: *no citation, no implementation; no owner approval, no implementation.* It raised 22
+findings and six follow-up notes, all settled in releases 1.7.1 to 1.7.6. One finding led to a defect in the imputation
+model: some fits never converged, and Minnesota's default run crashed. It was fixed in 1.7.4 and checked on every state's
+default regions.
+
+**What the audit does not cover.** It reviewed the manual and its worked California examples. It did not independently
+reproduce the numerical results, it is not a human peer review, and it predates Index LASSO (1.8.0) and suggested
+regions (1.9.0). Those rest on the [tests](#tests) and on the decisions recorded in
+[`docs/DECISIONS.md`](docs/DECISIONS.md).
+
+The full record is in [`audits/`](audits/) and in the technical report, *Governing AI-assisted development of a research
+instrument* ([doi:10.5281/zenodo.25364020](https://doi.org/10.5281/zenodo.25364020)).
+
 ## Data
 
 All inputs are public. They are published as one immutable data release (`shiny-hiv/v1.0.0`: 11 files, 7.2 MB, each
@@ -258,7 +285,7 @@ error codes**, and the terminal running `shiny run` gets the job, its last step 
 ### Tests
 
 ```bash
-uv run pytest            # about 250 tests, several minutes
+uv run pytest            # about 410 tests, several minutes
 ```
 
 They cover the forecaster against archived reference outputs, the STI Index against an independent R implementation,
