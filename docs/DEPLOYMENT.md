@@ -115,6 +115,12 @@ failures before the app pins the release. Contents: `data_release.json` (the 11 
 never published). The manifest records each file's bytes, SHA-256, MD5, group and, for Parquet, rows, row groups,
 compression, writer and schema, plus sources, access dates and the publication approval (D-62).
 
+## Zenodo archive
+
+Publishing a GitHub release archives the tagged source on Zenodo and mints a permanent DOI, so do it only when Seth asks. The
+text of the GitHub release becomes the abstract: describe what the app does, not what changed. `.zenodo.json` names the
+author; without it Zenodo lists every GitHub contributor, co-authors of commits included, as 2.0.0 did. Tag: `shiny-hiv-X.Y.Z`.
+
 ## Audit (2026-11-29)
 
 - **App data reads:** all in `stif/data.py` (paths in `stif/config.py`), each file loaded whole once and filtered in
