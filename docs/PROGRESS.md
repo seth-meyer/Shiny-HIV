@@ -630,6 +630,8 @@
 
 - 2026-12-19 (later still): 2.0.0 (D-87) released and archived on Zenodo as 10.5281/zenodo.25435989. 1.8.0 and 1.9.0 were not
   archived separately. `CLAUDE.md` rule 3 still describes `data/ehe/`, which the app no longer reads; the file is Seth's to edit.
+  Zenodo listed "Claude" as a second creator of 2.0.0, taken from GitHub's contributors; `.zenodo.json` now names Seth alone for
+  future versions. The 2.0.0 record itself can be corrected only from Seth's Zenodo account (no new DOI).
 
 **Next action:** Seth names the last step of this series (2.0.0 was "next to last").
 

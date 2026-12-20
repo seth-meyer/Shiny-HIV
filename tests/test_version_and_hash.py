@@ -106,3 +106,12 @@ def test_data_are_fingerprinted_by_content(tmp_path, monkeypatch):
     assert data.data_versions() == a
     f.write_bytes(b"abd")
     assert data.data_versions()["x.parquet"] != a["x.parquet"]
+
+
+def test_zenodo_metadata_names_only_the_author():
+    """Zenodo reads .zenodo.json from the release tag. Title, abstract and licence are left out on purpose: they then come
+    from the GitHub release and the repository.
+    # R: jsonlite::fromJSON(".zenodo.json")"""
+    meta = json.loads((ROOT / ".zenodo.json").read_text())
+    assert [c["name"] for c in meta["creators"]] == ["Meyer, Seth"]
+    assert set(meta) == {"upload_type", "creators"} and meta["upload_type"] == "software"
