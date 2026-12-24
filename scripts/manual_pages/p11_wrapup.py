@@ -191,6 +191,11 @@ def _page12(M, F, c, W):
                    "**Download reproduction code (.zip)**: standalone Python and R scripts that rebuild the report's "
                    "tables, figures and results outside the app (D-29). They import nothing from the app, check each "
                    "data file against the report's checksum and carry the report's hash.",
+                   "**What each language reproduces**: the Python scripts reproduce every run, including the default "
+                   "imputation mode, by pooling the imputations that come with the report (`imputations.csv`) rather "
+                   "than drawing new ones. The R scripts reproduce forecast runs, and STI Index runs that exclude "
+                   "suppressed counts or set them to 1, 2.5 or 4 cases, to rounding. Their imputation path is not "
+                   "written yet, so in the default mode they stop and say so.",
                    "**Download parquet_data.zip**: every data file the app reads, which the reproduction scripts need.",
                    "**The command line**: `uv run python scripts/make_report.py index --state CA --code python r` "
                    "builds the same PDF as the app for the same settings, with the same hash (D-21)."]))

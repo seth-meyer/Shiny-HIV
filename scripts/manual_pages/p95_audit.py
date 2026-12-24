@@ -94,7 +94,7 @@ REGISTER = [
     ("A21", "The four-check grid is a tally, not a score.",
      "Labelled a tally of different questions.", "13", "D-79", [WL, GS]),
     ("A22", "A configuration hash identifies a run; it is not a reproduction package.",
-     "Website names what the R and Python scripts reproduce.", "12; website", "D-79", [NASEM, NIST]),
+     "Page 12 names what the R and Python scripts reproduce (first stated on the website).", "12; website", "D-79", [NASEM, NIST]),
 ]
 
 # The auditor's residual notes on the summary of 2026-12-17 (audits/... Residual notes 12-17-26.md): D-83, 1.7.5.
