@@ -58,8 +58,9 @@ sidebar = ui.sidebar(
     ui.input_select("state", "State", {s: f"{STATE_NAMES[s]} ({s})" for s in STATES},
                     selected="CA" if "CA" in STATES else STATES[0]),
     ui.input_radio_buttons("mode", "Suppressed HIV county-years", SUPPRESSION_MODES, selected=DEFAULT_MODE),
-    ui.div("Applies to every tab. Suppressed HIV counts are 1-4 (AtlasPlus publishes 0 or ≥ 5); 'include' enters "
-           "them at the chosen bound over the county's 13+ population. STI cells have no bound and stay missing.",
+    ui.div("Applies to every tab. Suppressed HIV counts are 1-4 (AtlasPlus publishes 0 or ≥ 5). 'Multiply impute' "
+           "draws them within 1-4 in the STI Index tab (Forecasts then uses published values); 'include' enters "
+           "them at the chosen value over the county's 13+ population. STI cells have no bound and stay missing.",
            class_="stif-help"),
     ui.input_text("author", "Author on reports", ""),         # blank by default: no name on a report unless typed
     ui.hr(),

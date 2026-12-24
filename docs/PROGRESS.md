@@ -640,6 +640,10 @@
   imputation path yet; until now only the website said so (audit finding A22, page 17 updated). The website project page was
   rewritten in plain language with a "What it finds, and its limits" section. Wording only: no code, number or hash changes.
 
+- 2026-12-23 (later): the Data & suppression tab and the sidebar help now name multiple imputation as the default and say
+  where it applies (STI Index; Forecasts then uses published values). README screenshot retaken. Text only: version stays
+  2.0.0, no number or hash changes. Manual runs refreshed; app and manual redeployed.
+
 **Next action:** Seth names the last step of this series (2.0.0 was "next to last").
 
 ## Open questions for Seth

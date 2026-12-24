@@ -58,9 +58,10 @@ def panel_server(input, output, session, ctx):
         return TagList(ui.h4(f"{STATE_NAMES[ctx.state()]}: observation status and suppression", class_="mt-2"),
                        md_caption("Every county-year carries one status: **positive** (published count > 0; for HIV "
                                   "≥ 5), **zero**, **suppressed** (HIV: 1-4 cases, interval-censored) or **not "
-                                  "available**. Status is data, not a nuisance flag; the toggle in the sidebar decides "
-                                  "whether suppressed HIV county-years are excluded or entered at a bound in every "
-                                  "tab."))
+                                  "available**. Status is data, not a nuisance flag. The setting in the sidebar decides "
+                                  "how suppressed HIV county-years are handled: multiply imputed within 1-4 cases (the "
+                                  "default), excluded, or entered at 1, 2.5 or 4 cases. Imputation is used in the STI "
+                                  "Index tab; with it selected, the Forecasts tab uses published values."))
 
     @render.ui
     def metrics():
