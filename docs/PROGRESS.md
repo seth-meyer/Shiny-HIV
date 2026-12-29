@@ -272,7 +272,7 @@
 - [x] A local model (Ollama, `qwen3.5`) reads a question; code checks it and gives settings and a command (D-88)
 - [x] Questions about the published numbers answered with DuckDB (D-89)
 - [x] `queryextract`: the report built in the background, only the figures asked for printed (D-90); maps of several years (D-91)
-- [x] README section with the requirements; not in the live app (D-92), so app and manual stay at 2.0.0
+- [x] README section with the requirements; the feature is not in the live app (D-92)
 - [x] No number or configuration hash changes
 - [x] Merged (PR 26, d939bdc) and released on GitHub 2026-12-29 on Seth's instruction; archived on Zenodo as
       10.5281/zenodo.25769436 (tag `shiny-hiv-2.1.0`), Seth as the only creator
@@ -668,7 +668,8 @@
   `stif/extract.py`, `scripts/extract_report.py`, `tests/test_extract.py`; `~/.zshrc` has the function. Full suite: 523 passed, 1 skipped.
 - 2026-12-29: maps of several years in one image (D-91): one report per year at the same time, or one run when the question names a
   base year. Only the combined PNG is kept. Both ways run live on Seth's Minnesota question, 2014 to 2017. Full suite: 538 passed, 1 skipped.
-- 2026-12-29: released as 2.1.0 on GitHub at Seth's instruction (D-92). The live app and the manual are not redeployed.
+- 2026-12-29: released as 2.1.0 on GitHub at Seth's instruction (D-92), then on the live app, the manual (new part of
+  page 2) and the website the same day: every release now goes everywhere at once (D-93).
 
 **Next action:** Seth asks the planner about ten more questions in Seth's own words, data questions included; any it gets wrong
 go into the practice set. (Still open from before: Seth names the last step of the 2.0.0 series.)

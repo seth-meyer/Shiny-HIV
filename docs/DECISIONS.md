@@ -1604,3 +1604,8 @@ residual report, combine the files"; then: "check across multiple years using a 
 on the same computer. On Posit Connect Cloud they would need a language model running somewhere else, so they do not go into the
 live app; the code is in the repository for anyone who runs it locally. The app and its results are the same as in 2.0.0, so the
 hosted app and the manual are not redeployed.
+
+**D-93 (2026-12-29) Every release goes to the live app, the manual and the website in the same sitting (Seth: "Github changes ->
+everything changes to match Github").** This replaces the last sentence of D-92: 2.1.0 is deployed everywhere. The rest of D-92
+stands: questions in plain English work only on a local copy with Ollama and `qwen3.5`, and the app, manual (page 2) and website
+say so where they mention them.

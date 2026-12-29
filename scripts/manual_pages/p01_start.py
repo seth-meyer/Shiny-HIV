@@ -114,6 +114,24 @@ address like http://127.0.0.1:8000). A local copy reads the project's `data/` fo
 for the data). A local copy is also the only place that can restore an old run from its configuration hash, because the
 archive of past reports (`reports/`) lives on that computer.
 """, source="Data facts, not a run: no configuration hash.")
+    M.sub("Questions in plain English (your own computer only)", """
+A local copy can also take a typed question instead of settings. This is **not in the live app**: it needs a language
+model running beside the code, and the live app's host would have to call one running somewhere else.
+
+You need [Ollama](https://ollama.com) running and its `qwen3.5` model (about 7.6 GB). From the project folder:
+
+```bash
+ollama pull qwen3.5
+uv run python scripts/plan_analysis.py "Which Wisconsin counties had the highest HIV diagnosis rates in 2018?"
+uv run python scripts/plan_analysis.py "What is the HIV index OLS coefficient in California, for Region 2?"
+```
+
+A question about the published numbers, like the first, is answered at once from the data. A question that needs an
+analysis, like the second, gets the settings and a command, and nothing runs until you say so: `y` builds the report and
+prints only what you asked for, `n` stops, and `c` goes through the settings first. The model only reads the question.
+Every result comes from the data or from the report, but the model can misread you, so check the settings before you answer
+`y`. The README has the details.
+""")
     M.sub("The left panel", f"""
 The left panel is on every tab and sets what applies to all of them.
 
