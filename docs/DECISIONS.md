@@ -1508,3 +1508,28 @@ prompt is verbatim in `Changelog/2026-12-19-suggest-regions-prompt.md`. Core: `s
 - **Not changed:** data release v1.0.0 (immutable; it still holds the files), `data_release.json`, the Data Reconstruction Kit and
   the data build scripts, which must be able to rebuild that release; `docs/` history and provenance.
 - `tests/test_retired_terms.py` checks the sources for the terms and the hashes for equality.
+
+**D-88 (2026-12-28) A local language model can fill in the settings, and nothing else: the planner (Seth: "Build the
+planner").** `stif/planner.py`, `scripts/plan_analysis.py`; a command-line tool, not part of the app and not in a release.
+- **What it does:** a question in plain English gives the STI Index or Forecast settings, each marked *your question*, *app
+  default* or *implied*, with the problems and warnings, and the `make_report.py` command that runs exactly that. It runs
+  nothing. The model (Ollama, on this computer; `qwen3.5` by default) only says which settings the question states.
+- **Why the checks:** asked for "the Wisconsin index, population weighted", Qwen 3.5 added a base year of 2010. So every
+  value needs its own words in the question (`planner.NAMED`); one without them is dropped and reported, and words with no
+  setting to match them stop the plan (`planner.MUST`). A forecast needs its infection named: asked for HIV prevalence or
+  hepatitis C, the model answered HIV diagnoses.
+- **Suppression:** the printed command always states `--mode`, because `make_report.py` defaults to `exclude` and the app to
+  `impute` (D-44). That difference is unchanged here (open question 40).
+- **It declines** causal questions, choosing settings by their result, and data the app lacks. An index plan says how many
+  slopes the run estimates and that all are to be reported.
+- **Score** (`scripts/eval_planner.py`; right = the same configurations and problems as the correct settings give). First
+  set of unseen questions: 19 of 30, with 3 plans that were ready to run but wrong. After the checks above were made
+  specific to each value, on 30 new unseen questions: 29 of 30, none of them wrong and ready to run (the miss declined
+  "Predict gonorrhea in St. Louis, Missouri" instead of asking city or county). One model, one run at temperature 0, and
+  Claude wrote the questions, the prompt and the checks, so expect less on other people's wording. The first set's
+  questions are now practice questions (54, all right after the changes made on them).
+- **Ollama 0.40.26 with `qwen3.5`** sometimes stops replying until the model is unloaded, for a reason not found
+  ("thinking" or an `anyOf` shape seemed to bring it on; it also happened without either). `planner._chat` unloads it and
+  asks once more after 20 seconds.
+- **No new dependency:** plain HTTP to localhost. smolagents was considered and left for multi-step requests, if ever.
+- No number, hash, report or app behaviour changes.

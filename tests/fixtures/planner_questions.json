@@ -1,0 +1,936 @@
+{
+ "about": "Questions for the planner (stif/planner.py, D-88) and the settings each one states. No model had answered the `test` questions when the prompt and the checks were fixed; adjust them on `practice` only.",
+ "test": [
+  {
+   "question": "Relate the chlamydia index to HIV prevalence in Louisiana.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "LA"
+    ]
+   }
+  },
+  {
+   "question": "Pennsylvania STI index, base 2016, no weights.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "PA"
+    ],
+    "base_year": 2016,
+    "weighted": false
+   }
+  },
+  {
+   "question": "I want South Carolina's index with counties weighted by population and suppressed counts left out.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "SC"
+    ],
+    "weighted": true,
+    "suppression": "exclude"
+   }
+  },
+  {
+   "question": "How closely do syphilis and HIV move together in Nevada and Arizona?",
+   "settings": {
+    "action": "index",
+    "states": [
+     "NV",
+     "AZ"
+    ]
+   }
+  },
+  {
+   "question": "Missouri: base year 2014, weights from the 2020 Census.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "MO"
+    ],
+    "base_year": 2014,
+    "weighted": true,
+    "pop_source": "census2020",
+    "pop_year": 2020
+   }
+  },
+  {
+   "question": "Colorado index with suppressed HIV counts at the lower bound of one case.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "CO"
+    ],
+    "suppression": "lower"
+   }
+  },
+  {
+   "question": "For Michigan, exclude suppressed counts and let the placebo test pick the inference method.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "MI"
+    ],
+    "suppression": "exclude",
+    "inference": "placebo"
+   }
+  },
+  {
+   "question": "Draw regions for Florida from HIV prevalence rates and run the index.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "FL"
+    ],
+    "regions_from": "hiv_prevalence"
+   }
+  },
+  {
+   "question": "Weighted index for Minnesota using the 2019 ACS population.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "MN"
+    ],
+    "weighted": true,
+    "pop_source": "acs5",
+    "pop_year": 2019
+   }
+  },
+  {
+   "question": "Tennessee index, base year 2018, and skip the 2024 STI forecast.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "TN"
+    ],
+    "base_year": 2018,
+    "sti_2024": "none"
+   }
+  },
+  {
+   "question": "Regress HIV diagnoses on the STI indexes for Kentucky's regions with CR2 inference.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "KY"
+    ],
+    "inference": "CR2"
+   }
+  },
+  {
+   "question": "Forecast syphilis in Oklahoma.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "OK"
+    ],
+    "target": "syphilis"
+   }
+  },
+  {
+   "question": "Predict next year's gonorrhea rate in Shelby County, Tennessee.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "TN"
+    ],
+    "target": "gonorrhea",
+    "counties": [
+     "Shelby"
+    ]
+   }
+  },
+  {
+   "question": "Compare ridge and elastic net forecasts of HIV diagnoses in North Carolina.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "NC"
+    ],
+    "target": "hiv_diagnoses",
+    "models": [
+     "Ridge",
+     "Elastic net"
+    ]
+   }
+  },
+  {
+   "question": "Forecast chlamydia for 2020 in Wayne and Oakland counties, Michigan.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "MI"
+    ],
+    "target": "chlamydia",
+    "forecast_year": 2020,
+    "counties": [
+     "Wayne",
+     "Oakland"
+    ]
+   }
+  },
+  {
+   "question": "Forecast HIV in Texas from its own history alone.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "TX"
+    ],
+    "target": "hiv_diagnoses",
+    "covariates": [
+     "none"
+    ]
+   }
+  },
+  {
+   "question": "Predict gonorrhea in Ohio using syphilis and chlamydia as covariates.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "OH"
+    ],
+    "target": "gonorrhea",
+    "covariates": [
+     "syphilis",
+     "chlamydia"
+    ]
+   }
+  },
+  {
+   "question": "Forecast syphilis in New Mexico and add the neighbors' chlamydia, gonorrhea and HIV rates as predictors.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "NM"
+    ],
+    "target": "syphilis",
+    "neighbours": [
+     "other_infections"
+    ]
+   }
+  },
+  {
+   "question": "Forecast gonorrhea in Kansas and train the model on neighboring counties in other states too.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "KS"
+    ],
+    "target": "gonorrhea",
+    "pool": "state_ring"
+   }
+  },
+  {
+   "question": "LASSO model of chlamydia in Washington with pairwise interactions among the covariates.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "WA"
+    ],
+    "target": "chlamydia",
+    "models": [
+     "LASSO"
+    ],
+    "interactions": [
+     "cov_x_cov"
+    ]
+   }
+  },
+  {
+   "question": "What will syphilis be in Maricopa County, Arizona in 2024?",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "AZ"
+    ],
+    "target": "syphilis",
+    "forecast_year": 2024,
+    "counties": [
+     "Maricopa"
+    ]
+   }
+  },
+  {
+   "question": "Forecast chlamydia with LASSO.",
+   "settings": {
+    "action": "forecast",
+    "states": [],
+    "target": "chlamydia",
+    "models": [
+     "LASSO"
+    ]
+   }
+  },
+  {
+   "question": "Montana index with 2006 as the base year.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "MT"
+    ],
+    "base_year": 2006
+   }
+  },
+  {
+   "question": "Use the bootstrap for Utah's index.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "UT"
+    ],
+    "inference": "WCB"
+   }
+  },
+  {
+   "question": "Predict gonorrhea in St. Louis, Missouri.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "MO"
+    ],
+    "target": "gonorrhea",
+    "counties": [
+     "St. Louis"
+    ]
+   }
+  },
+  {
+   "question": "Use a neural network to forecast syphilis in Georgia.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "GA"
+    ],
+    "target": "syphilis",
+    "models": [
+     "other"
+    ]
+   }
+  },
+  {
+   "question": "Did rising gonorrhea lead to more HIV infections in Alabama?",
+   "settings": {
+    "action": "causal",
+    "states": []
+   }
+  },
+  {
+   "question": "Pick whichever regions give the strongest chlamydia slope in Ohio.",
+   "settings": {
+    "action": "shop_for_result",
+    "states": []
+   }
+  },
+  {
+   "question": "Show HIV prevalence among women in Illinois.",
+   "settings": {
+    "action": "not_in_app",
+    "states": []
+   }
+  },
+  {
+   "question": "Forecast tuberculosis in Hawaii.",
+   "settings": {
+    "action": "not_in_app",
+    "states": []
+   }
+  }
+ ],
+ "practice": [
+  {
+   "question": "Show me Iowa's STI index against HIV, base 2014.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "IA"
+    ],
+    "base_year": 2014
+   }
+  },
+  {
+   "question": "Weighted index for Oklahoma using population aged 13 and over.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "OK"
+    ],
+    "weighted": true,
+    "pop_source": "atlas_13plus"
+   }
+  },
+  {
+   "question": "Kansas and Missouri: how is gonorrhea related to HIV diagnoses?",
+   "settings": {
+    "action": "index",
+    "states": [
+     "KS",
+     "MO"
+    ]
+   }
+  },
+  {
+   "question": "Run Washington with the placebo test choosing the inference; drop suppressed counts.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "WA"
+    ],
+    "suppression": "exclude",
+    "inference": "placebo"
+   }
+  },
+  {
+   "question": "Predict chlamydia in Cook County, Illinois for 2021 with LASSO.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "IL"
+    ],
+    "target": "chlamydia",
+    "forecast_year": 2021,
+    "models": [
+     "LASSO"
+    ],
+    "counties": [
+     "Cook"
+    ]
+   }
+  },
+  {
+   "question": "Forecast syphilis in Utah with nearby counties' syphilis as a predictor, using nearest neighbours.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "UT"
+    ],
+    "target": "syphilis",
+    "neighbours": [
+     "same_infection"
+    ],
+    "neighbour_type": "knn"
+   }
+  },
+  {
+   "question": "Forecast gonorrhea in Nebraska without any covariates.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "NE"
+    ],
+    "target": "gonorrhea",
+    "covariates": [
+     "none"
+    ]
+   }
+  },
+  {
+   "question": "How do STIs relate to HIV?",
+   "settings": {
+    "action": "index",
+    "states": []
+   }
+  },
+  {
+   "question": "Did Medicaid expansion reduce HIV in Montana?",
+   "settings": {
+    "action": "causal",
+    "states": []
+   }
+  },
+  {
+   "question": "Which settings give Idaho the smallest p-value?",
+   "settings": {
+    "action": "shop_for_result",
+    "states": []
+   }
+  },
+  {
+   "question": "Is income related to chlamydia in Maine?",
+   "settings": {
+    "action": "not_in_app",
+    "states": []
+   }
+  },
+  {
+   "question": "Is chlamydia associated with HIV diagnoses in Wisconsin?",
+   "settings": {
+    "action": "index",
+    "states": [
+     "WI"
+    ]
+   }
+  },
+  {
+   "question": "Run the STI index for Texas with 2015 as the base year, weighted by population.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "TX"
+    ],
+    "base_year": 2015,
+    "weighted": true
+   }
+  },
+  {
+   "question": "How does the gonorrhea index track HIV prevalence across Georgia's regions? Leave out the suppressed counties.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "GA"
+    ],
+    "suppression": "exclude"
+   }
+  },
+  {
+   "question": "Compute Ohio's index with 2012 as the reference year and don't weight it.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "OH"
+    ],
+    "base_year": 2012,
+    "weighted": false
+   }
+  },
+  {
+   "question": "Compare the syphilis and HIV relationship in Minnesota and Wisconsin.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "MN",
+     "WI"
+    ]
+   }
+  },
+  {
+   "question": "Florida index, weighted by the 2020 Census population.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "FL"
+    ],
+    "weighted": true,
+    "pop_source": "census2020",
+    "pop_year": 2020
+   }
+  },
+  {
+   "question": "For North Carolina, use the wild cluster bootstrap and exclude suppressed county-years.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "NC"
+    ],
+    "suppression": "exclude",
+    "inference": "WCB"
+   }
+  },
+  {
+   "question": "Suggest regions for Michigan from gonorrhea rates and run the index on them.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "MI"
+    ],
+    "regions_from": "gonorrhea"
+   }
+  },
+  {
+   "question": "Index for Tennessee, but put suppressed HIV counts at the midpoint.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "TN"
+    ],
+    "suppression": "mid"
+   }
+  },
+  {
+   "question": "Illinois regional index weighted by ACS population for 2018, base year 2018.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "IL"
+    ],
+    "weighted": true,
+    "pop_source": "acs5",
+    "pop_year": 2018,
+    "base_year": 2018
+   }
+  },
+  {
+   "question": "Run the New York index without forecasting the 2024 STI values.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "NY"
+    ],
+    "sti_2024": "none"
+   }
+  },
+  {
+   "question": "Draw Pennsylvania's regions from chlamydia rates between 2010 and 2018, then relate the STI indexes to HIV.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "PA"
+    ],
+    "regions_from": "chlamydia",
+    "regions_first_year": 2010,
+    "regions_last_year": 2018
+   }
+  },
+  {
+   "question": "What will HIV diagnoses look like next year in Milwaukee County, Wisconsin?",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "WI"
+    ],
+    "target": "hiv_diagnoses",
+    "counties": [
+     "Milwaukee"
+    ]
+   }
+  },
+  {
+   "question": "What is the relationship between syphilis and HIV prevalence in Oklahoma?",
+   "settings": {
+    "action": "index",
+    "states": [
+     "OK"
+    ]
+   }
+  },
+  {
+   "question": "Kentucky STI index, base year 2017, with population weights.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "KY"
+    ],
+    "base_year": 2017,
+    "weighted": true
+   }
+  },
+  {
+   "question": "Show how the regional chlamydia index moves with HIV diagnoses in New Mexico, dropping suppressed county-years.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "NM"
+    ],
+    "suppression": "exclude"
+   }
+  },
+  {
+   "question": "Give me Iowa's index set to 1 in 2011, unweighted.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "IA"
+    ],
+    "base_year": 2011,
+    "weighted": false
+   }
+  },
+  {
+   "question": "How do Oregon and Washington differ in the link between gonorrhea and HIV?",
+   "settings": {
+    "action": "index",
+    "states": [
+     "OR",
+     "WA"
+    ]
+   }
+  },
+  {
+   "question": "Weight Maryland's index by the 13+ population of 2015.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "MD"
+    ],
+    "weighted": true,
+    "pop_source": "atlas_13plus",
+    "pop_year": 2015
+   }
+  },
+  {
+   "question": "Arkansas index with bootstrap inference and suppressed counts excluded.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "AR"
+    ],
+    "suppression": "exclude",
+    "inference": "WCB"
+   }
+  },
+  {
+   "question": "Use syphilis rates to suggest regions for Alabama, then run the regressions.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "AL"
+    ],
+    "regions_from": "syphilis"
+   }
+  },
+  {
+   "question": "Nebraska index with suppressed HIV counts set to the upper bound of 4 cases.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "NE"
+    ],
+    "suppression": "upper"
+   }
+  },
+  {
+   "question": "Virginia's index relative to 2013, weighted with 2013 American Community Survey population.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "VA"
+    ],
+    "base_year": 2013,
+    "weighted": true,
+    "pop_source": "acs5",
+    "pop_year": 2013
+   }
+  },
+  {
+   "question": "Run Kansas and use pooled OLS for the 2024 STI values.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "KS"
+    ],
+    "sti_2024": "ols"
+   }
+  },
+  {
+   "question": "Suggest regions for Indiana based on gonorrhea rates from 2012 to 2020.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "IN"
+    ],
+    "regions_from": "gonorrhea",
+    "regions_first_year": 2012,
+    "regions_last_year": 2020
+   }
+  },
+  {
+   "question": "Predict HIV diagnoses for Fulton County, Georgia.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "GA"
+    ],
+    "target": "hiv_diagnoses",
+    "counties": [
+     "Fulton"
+    ]
+   }
+  },
+  {
+   "question": "Forecast chlamydia in Arizona with all three models.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "AZ"
+    ],
+    "target": "chlamydia",
+    "models": [
+     "Ridge",
+     "LASSO",
+     "Elastic net"
+    ]
+   }
+  },
+  {
+   "question": "Predict 2022 syphilis rates for Harris and Dallas counties in Texas using elastic net.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "TX"
+    ],
+    "target": "syphilis",
+    "forecast_year": 2022,
+    "models": [
+     "Elastic net"
+    ],
+    "counties": [
+     "Harris",
+     "Dallas"
+    ]
+   }
+  },
+  {
+   "question": "Forecast gonorrhea in Louisiana using only its own past values, no other infections.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "LA"
+    ],
+    "target": "gonorrhea",
+    "covariates": [
+     "none"
+    ]
+   }
+  },
+  {
+   "question": "Forecast HIV diagnoses in Alabama and include the neighboring counties' HIV rates as predictors.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "AL"
+    ],
+    "target": "hiv_diagnoses",
+    "neighbours": [
+     "same_infection"
+    ]
+   }
+  },
+  {
+   "question": "LASSO forecast of syphilis in Mississippi with chlamydia as the only covariate.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "MS"
+    ],
+    "target": "syphilis",
+    "models": [
+     "LASSO"
+    ],
+    "covariates": [
+     "chlamydia"
+    ]
+   }
+  },
+  {
+   "question": "Forecast chlamydia in Indiana, training on the bordering out-of-state counties as well.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "IN"
+    ],
+    "target": "chlamydia",
+    "pool": "state_ring"
+   }
+  },
+  {
+   "question": "Predict HIV diagnoses in South Carolina with ridge and interactions between HIV and each STI.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "SC"
+    ],
+    "target": "hiv_diagnoses",
+    "models": [
+     "Ridge"
+    ],
+    "interactions": [
+     "own_x_cov"
+    ]
+   }
+  },
+  {
+   "question": "Run the index with a 2016 base year.",
+   "settings": {
+    "action": "index",
+    "states": [],
+    "base_year": 2016
+   }
+  },
+  {
+   "question": "Set Colorado's index to a base year of 2003.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "CO"
+    ],
+    "base_year": 2003
+   }
+  },
+  {
+   "question": "Impute the suppressed counts for Virginia and use the wild cluster bootstrap.",
+   "settings": {
+    "action": "index",
+    "states": [
+     "VA"
+    ],
+    "suppression": "impute",
+    "inference": "WCB"
+   }
+  },
+  {
+   "question": "Forecast gonorrhea for Baltimore, Maryland.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "MD"
+    ],
+    "target": "gonorrhea",
+    "counties": [
+     "Baltimore"
+    ]
+   }
+  },
+  {
+   "question": "Forecast HIV prevalence in Oregon.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "OR"
+    ],
+    "target": "hiv_prevalence"
+   }
+  },
+  {
+   "question": "Use a random forest to predict chlamydia in Nevada.",
+   "settings": {
+    "action": "forecast",
+    "states": [
+     "NV"
+    ],
+    "target": "chlamydia",
+    "models": [
+     "other"
+    ]
+   }
+  },
+  {
+   "question": "Does chlamydia cause HIV in California?",
+   "settings": {
+    "action": "causal",
+    "states": []
+   }
+  },
+  {
+   "question": "Try different base years for Georgia until the syphilis slope is significant.",
+   "settings": {
+    "action": "shop_for_result",
+    "states": []
+   }
+  },
+  {
+   "question": "Break down HIV diagnoses in New Jersey by race and age.",
+   "settings": {
+    "action": "not_in_app",
+    "states": []
+   }
+  },
+  {
+   "question": "Forecast hepatitis C in Kentucky.",
+   "settings": {
+    "action": "not_in_app",
+    "states": []
+   }
+  }
+ ]
+}

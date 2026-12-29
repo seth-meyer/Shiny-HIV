@@ -644,7 +644,13 @@
   where it applies (STI Index; Forecasts then uses published values). README screenshot retaken. Text only: version stays
   2.0.0, no number or hash changes. Manual runs refreshed; app and manual redeployed.
 
-**Next action:** Seth names the last step of this series (2.0.0 was "next to last").
+- 2026-12-28: planner built (D-88): `uv run python scripts/plan_analysis.py "question"` gives checked settings and the command
+  to run them, using a local Ollama model (`qwen3.5`). 29 of 30 unseen questions right, none wrong and ready to run. New files:
+  `stif/planner.py`, `scripts/plan_analysis.py`, `scripts/eval_planner.py`, `tests/test_planner.py`,
+  `tests/fixtures/planner_questions.json`. Committed on the branch `planner`, not pushed or merged; README, manual, website and version unchanged.
+
+**Next action:** Seth tries the planner on about ten questions in Seth's own words; any it gets wrong go into the practice
+set. (Still open from before: Seth names the last step of the 2.0.0 series.)
 
 ## Open questions for Seth
 
@@ -761,3 +767,6 @@
     neighbours greedily ends in one region. Accept (the app suggests a smaller minimum), or add a search that can undo a join?
 39. [Closed 2026-12-19, D-86: STI rates stay the default; the cost is explained.] (2026-12-19, D-86) STI-drawn regions are unbiased but their standard errors were 1.6 to 1.8 times those of geographic
     regions. Keep "Suggested from STI rates" as the selected source?
+40. (2026-12-28, D-88) `scripts/make_report.py` treats suppressed counts as `exclude` unless told otherwise; the app's default is
+    `impute` (D-44). The same state gives different numbers from the two. Change the script's default to `impute` for index
+    reports, or keep it (old commands keep their results) and say so in its help?

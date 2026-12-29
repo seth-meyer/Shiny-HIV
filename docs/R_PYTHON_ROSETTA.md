@@ -279,3 +279,12 @@ Each row: what the Python in this project does, and the R you would write for th
 | Lower the minimum when 5 leaves one region | `region_suggest.suggest()`: `partition(v, nbr, k, 5)`, then `partition(v, nbr, k, 3)` | `lab <- suggestion_merge(L, N, 5, 4); if (length(unique(lab)) < 2) lab <- suggestion_merge(L, N, 3, 4)` |
 | Share of variance between regions | `region_suggest.between_share(L, lab)` | `summary(lm(L ~ factor(region)))$r.squared` |
 | Suggest, then compute | `pipeline.suggested_index_config(state, RegionSource("chlamydia", (2008, 2023)))` | `suggest_regions()` then `assignment <- split(fips, region)` |
+
+## Planner (2026-12-28, D-88)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Ask a local model for settings in a fixed shape | `planner.ask(question)`: two or three POSTs to Ollama's `/api/chat` with a JSON schema in `format` | `ellmer::chat_ollama(model = "qwen3.5")$chat_structured(question, type = settings_type)` |
+| Drop what the question does not say | `planner.grounded(question, reply)`: each value needs its own words in it (`planner.NAMED`) | `purrr::keep(reply, \(v) stringr::str_detect(question, cue))` |
+| Settings over the app's defaults | `planner.build(question, reply)`; `reply.get("base_year", DEFAULT_BASE_YEAR)` | `modifyList(default_config, reply)` |
+| Score a model on the question set | `scripts/eval_planner.py`: same configuration as the correct settings give | `mean(purrr::map2_lgl(plans, truth, identical))` |
