@@ -290,4 +290,6 @@ Each row: what the Python in this project does, and the R you would write for th
 | Ask DuckDB about the published numbers (D-89) | `query.run(Query("hiv_diagnoses", (2018,), states=("WI",)))`; `query.sql(q)` is the statement | `DBI::dbGetQuery(DBI::dbConnect(duckdb::duckdb()), sql)` |
 | Rank with withheld counts (D-89) | `rank_best = 1 + (SELECT count(*) FROM m x WHERE x.id <> m.id AND x.lo > m.hi)`; `rank_worst` with `x.hi > m.lo` | `sapply(seq_along(lo), \(i) 1 + sum(lo[-i] > hi[i], na.rm = TRUE))`; `1 + sum(hi[-i] > lo[i], na.rm = TRUE)` |
 | Run a report and read figures from it (D-90) | `extract.answer([command], Target("slope", ("R2",)))`: `subprocess` with a list, then `pd.read_csv` on the report's tables | `system2("Rscript", args)`; `readr::read_csv("tables/tab03-....csv")` |
+| Build several reports at once (D-91) | `asyncio.gather` over `asyncio.create_subprocess_exec`, with `asyncio.Semaphore(4)` | `future::plan(multisession, workers = 4)`; `future.apply::future_lapply(jobs, build_report)` |
+| Join map images (D-91) | `PIL.Image.new(...)`, `page.paste(map, (x, y))` | `magick::image_append(magick::image_read(files), stack = TRUE)` |
 | Score a model on the question set | `scripts/eval_planner.py`: same configuration as the correct settings give | `mean(purrr::map2_lgl(plans, truth, identical))` |

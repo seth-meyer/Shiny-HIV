@@ -1585,3 +1585,22 @@ information from the resulting report in the background, before reporting it in 
   counties together stops; asking how many answers both.
 - **Fixed on the way:** "OLS coefficient" no longer sets the 2024 STI method to OLS; that now needs "2024" in the question.
 - `make_report.py --assets-only-there` keeps no second zip in `reports/`. No number, hash, report or app behaviour changes.
+
+**D-91 (2026-12-29) Maps of several years in one image (Seth: "run four reports using asyncio, pull the images, delete the
+residual report, combine the files"; then: "check across multiple years using a single defined base year").**
+- **No base year in the question:** one report per year, each with that year as its base, up to four at a time (`asyncio`
+  subprocesses; about 0.7 GB and one core each). If one fails, the others are stopped and nothing is saved.
+- **A base year set apart** ("2014 to 2017, base year 2015", "relative to 2015"): one run, and `make_report.py --map-years`
+  draws every year from it with the report's own map function (`pipeline.year_maps`). 2024 STI maps are labelled forecasts.
+- **What is kept:** one PNG in `reports/`, with the configuration hashes printed on it and the full records in its metadata.
+  The reports are never written there (`SHINY_HIV_REPORT_ARCHIVE=off` for those runs), so nothing has to be deleted. A map of
+  one year still keeps its report, as in D-90.
+- **The two ways give nearly the same shades,** because each region is shaded within its own 2008-2024 range, which cancels the
+  base. In Minnesota, base 2014 against 2017, no county-year moved by more than 5% of its region's range; the rest is
+  imputation, which averages rate over base within each imputation. What the base changes is the index's scale.
+- `c` asks for the years mapped, then for one base year or "each". No number, hash, report or app behaviour changes.
+
+**D-92 (2026-12-29) Questions in plain English are released in 2.1.0 for local use only (Seth).** They need Ollama and `qwen3.5`
+on the same computer. On Posit Connect Cloud they would need a language model running somewhere else, so they do not go into the
+live app; the code is in the repository for anyone who runs it locally. The app and its results are the same as in 2.0.0, so the
+hosted app and the manual are not redeployed.

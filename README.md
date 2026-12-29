@@ -14,7 +14,7 @@ did not cover: [AI assistance and audit](#ai-assistance-and-audit).
 
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
 ![Shiny for Python](https://img.shields.io/badge/Shiny_for_Python-1.9-447099)
-![Tests](https://img.shields.io/badge/tests-~410-2a78d6)
+![Tests](https://img.shields.io/badge/tests-~540-2a78d6)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
 ![Shiny-HIV's Forecasts tab for California: the state and suppression settings at left, the model controls, and a county map of HIV diagnosis rates with the counties selected for the forecast charts outlined](docs/images/hero.png)
@@ -214,8 +214,8 @@ model: some fits never converged, and Minnesota's default run crashed. It was fi
 default regions.
 
 **What the audit does not cover.** It reviewed the manual and its worked California examples. It did not independently
-reproduce the numerical results, it is not a human peer review, and it predates Index LASSO (1.8.0) and suggested
-regions (1.9.0). Those rest on the [tests](#tests) and on the decisions recorded in
+reproduce the numerical results, it is not a human peer review, and it predates Index LASSO (1.8.0), suggested
+regions (1.9.0) and questions in plain English (2.1.0). Those rest on the [tests](#tests) and on the decisions recorded in
 [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 The full record is in [`audits/`](audits/) and in the technical report, *Governing AI-assisted development of a research
@@ -285,7 +285,7 @@ error codes**, and the terminal running `shiny run` gets the job, its last step 
 ### Tests
 
 ```bash
-uv run pytest            # about 410 tests, several minutes
+uv run pytest            # about 540 tests, several minutes
 ```
 
 They cover the forecaster against archived reference outputs, the STI Index against an independent R implementation,
@@ -320,6 +320,43 @@ reproducible report: the PDF, the code zip (which carries `imputations.csv` in t
 `parquet_data.zip`; the recipient unzips both side by side and runs `python reproduce_index_CA.py`, or
 `Rscript reproduce_index_CA.R` outside the default imputation mode.
 
+### Ask in plain English (local only; needs Ollama and Qwen 3.5)
+
+From a terminal you can type a question instead of settings. This is **not in the live app**: it needs a language model
+running beside the code, and Posit Connect Cloud would have to call a model hosted somewhere else. The code is here for
+anyone who runs Shiny-HIV on their own computer.
+
+**Requirements:** the local installation above with its data, [Ollama](https://ollama.com) running, and the `qwen3.5` model
+(about 7.6 GB). The question and the model stay on your computer.
+
+```bash
+ollama pull qwen3.5                                   # once
+
+uv run python scripts/plan_analysis.py "Which Wisconsin counties had the highest HIV diagnosis rates in 2018?"
+uv run python scripts/plan_analysis.py "What is the HIV index OLS coefficient in California, for Region 2?"
+uv run python scripts/plan_analysis.py "Map HIV diagnoses in Minnesota from 2014 to 2017, base year 2015"
+```
+
+* **Questions about the published numbers** (rankings, trends, changes, how many counties are suppressed) are answered at once
+  from the data with DuckDB. Suppressed counts are shown as the range they can take.
+* **Questions that need an analysis** get the settings, where each one came from, and the `make_report.py` command. Nothing runs
+  until you say so.
+* **A slope, a base-year rate, a map or a county forecast:** the script asks `y/n/c`. `y` builds the report and prints only what you
+  asked for, `n` stops, `c` goes through the settings first. Maps of several years are saved as one image in `reports/`.
+
+The model only reads the question. It never writes SQL and never supplies a number: code checks every setting against the
+question's own words, and every figure comes from the data or from the report. It can still misread a question, so check the
+settings before you run anything. Other Ollama models work with `--model`, but only `qwen3.5` has been scored
+([`docs/DECISIONS.md`](docs/DECISIONS.md), D-88 to D-92).
+
+The script prints commands that start with `queryextract`. To use that name, and `queryshiny` for questions, add these to
+`~/.zshrc` or `~/.bashrc` and call them from the project folder:
+
+```bash
+queryshiny()   { uv run python scripts/plan_analysis.py "$*"; }
+queryextract() { uv run python scripts/extract_report.py "$@"; }
+```
+
 ## Project layout
 
 ```
@@ -340,6 +377,8 @@ stif/
   inference.py           OLS/WLS with year FE, CR2 + Satterthwaite, closed-form wild cluster bootstrap, placebo
   spatial.py, moran.py   neighbour edges (contiguity / k-nearest / inverse distance), W, Moran's I, LISA
   pipeline.py            headless runs shared by the app, scripts/make_report.py and the tests
+  planner.py, query.py, extract.py   questions in plain English: settings, DuckDB answers, figures from a report (local
+                         only; needs Ollama; the app does not import them)
   records.py, restore.py configuration records and hashes; restoring a run from its hash
   reports.py, pdf_figures.py   PDF reports (reportlab) and their figures (matplotlib)
   assets.py, tables.py   Report Assets: report.qmd (Typst) + figures + numeric tables with their display rules
@@ -348,7 +387,7 @@ stif/
   watchdog.py            hang detection: progress beats, the 30-second rule, terminal diagnostics
   figures.py, plotly_output.py, ui_helpers.py   app charts, maps and widgets
   tabs/                  one Shiny module per tab
-scripts/                 data builds, make_report, make_data_zip, export_methods, data_release, deployment
+scripts/                 data builds, make_report, plan_analysis, extract_report, make_data_zip, export_methods, data_release, deployment
 tests/                   pytest; fixtures/ holds the reference outputs the reproduction tests compare against
 docs/                    METHODS, DECISIONS, DATA_DICTIONARY, SOURCES, R_PYTHON_ROSETTA, DEPLOYMENT, PROGRESS;
                          images/ holds the screenshots in this README
@@ -371,7 +410,8 @@ a release.
 Python ≥ 3.12 (pinned 3.13 in `.python-version`), with versions locked in `uv.lock`: shiny 1.9, plotly 6 (< 7: maps use
 MapLibre `choroplethmap` with the tile-free `white-bg` style), pandas, numpy, scipy, scikit-learn, pyarrow, duckdb,
 matplotlib, reportlab, pillow. Build group: geopandas, pyogrio, shapely, openpyxl. Dev group: pytest, playwright,
-pyflakes, ipykernel, nbformat. The app needs no R. R (`Rscript` on the PATH, with jsonlite, ggplot2, glmnet and arrow
+pyflakes, ipykernel, nbformat. Questions in plain English also need [Ollama](https://ollama.com) with the `qwen3.5`
+model; nothing else does. The app needs no R. R (`Rscript` on the PATH, with jsonlite, ggplot2, glmnet and arrow
 or nanoparquet) is needed only to run the generated R reproduction scripts and their tests; one end-to-end test drives a
 headless browser (Playwright's Chromium, from `uv run playwright install chromium`, or Google Chrome on Linux). Both
 are skipped when absent.
