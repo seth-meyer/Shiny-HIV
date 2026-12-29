@@ -71,7 +71,12 @@ Hosted checks (2026-11-29; release 1.7.1 re-checked 2026-12-17): the page return
 two sessions at once each connect with no output errors; a republish keeps the same URL. The app URL sends no
 `X-Frame-Options` or CSP `frame-ancestors` header, so it can be embedded (the Connect Cloud wrapper page cannot).
 
-**Every release: keep the website in step (2026-12-17).** The project page on seth-meyer.github.io,
+**Every release goes everywhere at once (Seth, 2026-12-29, D-93).** A new version on GitHub is not finished until the live app, the
+manual and the website all show the same number, in the same sitting, even when the release changes nothing in the app itself.
+Order: merge to `main`; `scripts/deploy_connect_cloud.sh`; `scripts/build_manual.py --refresh` and
+`scripts/deploy_manual_connect_cloud.sh`; the website; then read all three back live.
+
+**The website (2026-12-17).** The project page on seth-meyer.github.io,
 `~/Workshop/website-source/projects/shiny-hiv.qmd` (private repo `seth-meyer/website-source`), quotes the release
 twice (the *App version* row and *Cite as*) and describes what the app and the manual do. After deploying the app
 and the manual, update that page in the same sitting: the release number, and any sentence the release changed in
@@ -89,7 +94,7 @@ The same settings, if you ever switch to the GitHub integration instead (Publish
    Re-export it whenever `uv.lock` changes.
 4. Variables: `DATA_MODE=remote`, `DATA_BASE_URL=<public data origin>`, `SHINY_HIV_REPORT_ARCHIVE=off`.
 5. "Automatically publish on push" is on by default: every push to `main` redeploys.
-6. After the first deploy, check: the sidebar footer reads `Shiny-HIV 2.0.0 · data release shiny-hiv v1.0.0`; an STI Index
+6. After the first deploy, check: the sidebar footer reads `Shiny-HIV 2.1.0 · data release shiny-hiv v1.0.0`; an STI Index
    run and its PDF work; the PDF's record lists the data release; two browsers at once work independently.
 7. Resources (content settings): Connect Cloud starts up to 10 worker processes per app by default (20 connections
    each), and every worker loads and memoises its own copy of the data: about 390 MB per worker as measured here.
@@ -101,7 +106,8 @@ Long fits already run in ExtendedTasks (rule 5); their threads use their session
 cursors.
 
 **Not on the hosted app:** questions in plain English (`stif/planner.py`, `query.py`, `extract.py`, D-88 to D-92) need Ollama and
-`qwen3.5` on the same computer. The app does not import these files, so 2.1.0 needs no redeploy and the hosted app stays at 2.0.0.
+`qwen3.5` on the same computer. The hosted app has the same version number as GitHub but not this feature; its files are in the bundle, and the app does not
+import them.
 
 ## Making a data release
 
