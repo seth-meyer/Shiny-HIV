@@ -13,6 +13,8 @@ code. ask() gets the model's reply, held to a fixed shape; build() turns it into
     - A query is a choice among fixed options, never SQL from the model. Years, limits, the measure and the direction are
       read from the question's words by code; the model settles what the words leave open. A condition the data cannot
       honour stops the query (NOT_HELD), and so does a number in the question that nothing uses.
+    - When the question asks to see particular figures or a map of a run, figures_named() says which, and
+      scripts/plan_analysis.py offers to build the report and read them out of it (D-90, stif/extract.py).
 Nothing here fits a model or runs an analysis. Nothing in the app imports this file, and the question never leaves this
 computer: _post() talks only to Ollama on localhost.
 
@@ -28,7 +30,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 
-from . import data, pipeline, query
+from . import data, extract, pipeline, query
 from . import forecast as fc
 from . import region_suggest as rs
 from . import sti_index as si
@@ -134,7 +136,7 @@ NAMED = {
     "suppression": {"impute": r"imput", "exclude": r"exclu|drop|leav|left out|omit|without|remov|ignor", "mid": r"\bmid|2\.5",
                     "lower": r"lower|minimum|\b1 case|one case", "upper": r"upper|maximum|\b4 cases|four cases"},
     "inference": {"CR2": r"\bcr2\b|robust", "WCB": r"bootstrap|\bwcb\b", "placebo": r"placebo"},
-    "sti_2024": {"ml": ANY, "ols": r"\bols\b|least squares",
+    "sti_2024": {"ml": ANY, "ols": r"2024.*(?:\bols\b|least squares)|(?:\bols\b|least squares).*2024",
                  "none": r"without|\bno\b|\bnot\b|n't|skip|exclu|leav|left out|omit"},
     "regions_from": INFECTION,
     "target": INFECTION,
@@ -150,6 +152,8 @@ NAMED = {
 DRAW_REGIONS = r"suggest|dr[ae]w|built? from|based on .*rates|similar .*rates|group"     # "regions" alone is not enough
 RESULT_WORDS = (r"signific|p-?value|\bp ?<|small|large|strong|big|high|low|best|until|whichever|positive|negative|"
                 r"works?\b")
+MAP = r"\b(?:maps?|mapped|mapping|choro?pleths?|chloropleths?)\b"
+REGRESSION = r"\b(?:coefficients?|slopes?|betas?|confidence intervals?|regressions?|ols)\b"
 OTHER_METHOD = r"random forest|neural|arima|boost|prophet|bayes|deep learning|\bgam\b|transformer"
 # Words that stop the plan when the reply has no setting to match them: it would otherwise run at the default.
 MUST = {
@@ -298,6 +302,8 @@ def ask(question: str, model: str = DEFAULT_MODEL, timeout: float = 20) -> dict:
         others = _one("lookup", "index", "forecast", *(k for k in DECLINE if k != "shop_for_result"))
         shape = {**KIND_SCHEMA, "properties": {**KIND_SCHEMA["properties"], "action": others}}
         out = _chat(kind_prompt(), question, shape, model, timeout)
+    if out.get("action") in ("lookup", "not_in_app") and re.search(f"{MAP}|{REGRESSION}", question, re.I):
+        out["action"] = "index"                  # maps and slopes are the index report's (D-90)
     kind = out.get("action")
     if kind in SETTINGS_SCHEMA:
         out |= _chat(settings_prompt(kind), question, SETTINGS_SCHEMA[kind], model, timeout)
@@ -326,6 +332,8 @@ class Plan:
     kind: str
     state: str
     config: si.IndexConfig | ForecastPlan | None = None
+    settings: dict = field(default_factory=dict)         # what the question stated, as given to the builder
+    figures: extract.Target | None = None                # the figures of the run the question asks to see
     rows: list[tuple[str, str, str]] = field(default_factory=list)       # (setting, value, source)
     notes: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
@@ -475,10 +483,138 @@ def build(question: str, reply: dict) -> Answer:
         ans.problems.append(f"Your question names {', '.join(left_out)}, but the model left it out. Ask about it again.")
     if not states and not left_out:
         ans.problems.append("Which state? Shiny-HIV runs one state at a time.")
-    ans.plans = [(_index_plan if action == "index" else _forecast_plan)(st, s) for st in states]
+    if action == "index" and re.search(MAP, question, re.I) and "base_year" not in s:
+        years = sorted(set(re.findall(r"\b(?:19|20)\d\d\b", question)))
+        if len(years) > 1:
+            ans.problems.append(f"The report maps one year, the index base year. Which of {', '.join(years)}?")
+        elif years:
+            s["base_year"] = int(years[0])
+            ans.notes = [n for n in ans.notes if f"mentions {years[0]}," not in n]
+            ans.notes.append(f"The report maps the index base year, so {years[0]} is the base year of this run.")
+    ans.plans = [make_plan(action, st, s, question) for st in states]
     if len(states) > 1:
         ans.notes.append("Each state is a separate run with its own regions and base; no test compares the states.")
     return ans
+
+
+def make_plan(kind: str, state: str, settings: dict, question: str) -> Plan:
+    """One state's plan from checked settings, with the figures the question asks to see."""
+    plan = (_index_plan if kind == "index" else _forecast_plan)(state, settings)
+    plan.settings = dict(settings)
+    figures_named(question, plan)
+    return plan
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Figures of a run (D-90): which the question asks to see, and changing a plan by hand
+# ---------------------------------------------------------------------------------------------------------------------
+SLOPE = (r"\bcoefficients?\b|\bslopes?\b|\bbetas?\b|\bp-?values?\b|\bintervals?\b|\bestimates?\b|\bols\b|"
+         r"\bhow (?:strong|large|big|much)|\bpartial r|\br-?squared|\bR²")
+BASE_RATE = r"\bbase[- ](?:year )?(?:rates?|means?)\b|\b(?:mean|average) (?:[\w&-]+ ){0,3}rates?\b"
+ORDINAL = dict(zip("one two three four five six seven eight nine ten".split(), range(1, 11)))
+
+
+def regions_named(question: str, cfg: si.IndexConfig) -> list[str]:
+    """Regions a question names: "Region 2", "regions 1 and 3", "R4", or a region's own name. "Partial R2" is not one.
+    # R: stringr::str_extract_all(question, "R\\d")"""
+    num = r"(?:R?\d{1,2}(?!\d)|" + "|".join(ORDINAL) + r")"
+    out = []
+    for m in re.finditer(rf"\bregions?\s+({num}(?:\s*(?:,|and|&|or|,\s*and)\s*{num})*)\b", question, re.I):
+        out += [f"R{ORDINAL.get(w.lower(), w.upper().lstrip('R'))}" for w in re.findall(num, m.group(1), re.I)]
+    out += re.findall(r"(?<!partial )(?<!within )(?<!adjusted )\bR\d+\b", question)
+    out += [r for r, name in cfg.names.items() if name and re.search(rf"\b{re.escape(name)}\b", question)]
+    return list(dict.fromkeys(out))
+
+
+def figures_named(question: str, plan: Plan) -> None:
+    """Set plan.figures when the question asks to see a number or a map of the run. The words decide, not the model.
+    A forecast counts when the question names a county: the report's comparison table is about one county."""
+    def says(pattern: str) -> bool:
+        return re.search(pattern, question, re.I) is not None
+
+    if plan.kind == "forecast":
+        if says(MAP):
+            plan.problems.append("The forecast report has no map of forecasts.")
+        elif plan.config is not None and plan.settings.get("counties"):
+            plan.figures = extract.Target("forecast")
+            if len(plan.config.basket) > 1:
+                plan.notes.append(f"The report's table of forecasts covers one county, "
+                                  f"{data.county_names(plan.state)[plan.config.county]}; the others are in its first figure.")
+        return
+    if plan.config is None:
+        return
+    regions = regions_named(question, plan.config)
+    lost = [r for r in regions if r not in plan.config.regions]
+    if lost:
+        plan.problems.append(f"{STATE_NAMES[plan.state]} has regions {', '.join(plan.config.regions)} in this plan, not "
+                             f"{', '.join(lost)}.")
+        return
+    get = "map" if says(MAP) else "base_rate" if says(BASE_RATE) else "slope" if says(SLOPE) or regions else None
+    if get is None:
+        return
+    hiv = tuple(m for m, p in (("hiv_diagnoses", r"diagnos"), ("hiv_prevalence", r"prevalence")) if says(p))
+    stis = tuple(m for m in STIS if says(INFECTION[m]))
+    if get == "map":
+        regions = []
+        plan.notes = [n for n in plan.notes if not n.startswith("The run estimates")]
+        plan.notes.append("The report's map shows each county's index (its rate over its region's base-year mean), shaded "
+                          "within each region; it is not a map of the rates themselves.")
+    if get == "slope" and says(r"\bp-?values?\b"):
+        plan.notes.append("The report gives each slope with its 95% interval, not a p-value.")
+    plan.figures = extract.Target(get, tuple(regions), hiv, stis)
+
+
+CHOICES = {"index": INDEX_FIELDS, "forecast": FORECAST_FIELDS}
+CHOICE_LABEL = {
+    "pop_source": POP_SOURCES, "suppression": SUPPRESSION_MODES, "sti_2024": {**STI_FORECAST_METHODS, "none": "not forecast"},
+    "regions_from": LABEL, "target": LABEL, "covariates": LABEL, "interactions": fc.INTERACTION_LABELS,
+    "neighbours": {"same_infection": "their rates of the infection forecast", "other_infections": "their covariates"},
+    "neighbour_type": WEIGHT_TYPES, "pool": POOLS,
+    "inference": {"CR2": "cluster-robust", "WCB": "wild cluster bootstrap", "placebo": "let the placebo test choose"},
+}
+
+
+def choices(kind: str, key: str) -> list[str]:
+    """The values a setting can take, or [] when it is a year, yes/no or a list of counties."""
+    f = CHOICES[kind][key]
+    found = f.get("enum") or f.get("items", {}).get("enum") or []
+    return [v for v in found if v != "other" and (key, v) != ("target", "hiv_prevalence")]
+
+
+def read_choice(kind: str, key: str, text: str):
+    """The value typed for a setting: a number from the list shown, or the value itself. ValueError says what is wrong."""
+    f, text = CHOICES[kind][key], text.strip()
+    if f["type"] == "integer":
+        if not re.fullmatch(r"(?:19|20)\d\d", text):
+            raise ValueError("Give a four-digit year.")
+        return int(text)
+    if f["type"] == "boolean":
+        if text.lower() not in ("y", "yes", "n", "no"):
+            raise ValueError("Answer yes or no.")
+        return text.lower().startswith("y")
+    many, options = f["type"] == "array", choices(kind, key)
+    if not options:
+        return [w.strip() for w in text.split(",") if w.strip()]
+    if many and text.lower() == "none":
+        return ["none"] if "none" in options else []
+    out = []
+    for w in text.split(",") if many else [text]:
+        w = w.strip()
+        hit = [options[int(w) - 1]] if w.isdigit() and 1 <= int(w) <= len(options) else [
+            o for o in options if w.lower() in (o.lower(), str(CHOICE_LABEL.get(key, {}).get(o, "")).lower())]
+        if not hit:
+            raise ValueError(f"\"{w}\" is not one of the choices.")
+        out += hit
+    return list(dict.fromkeys(out)) if many else out[0]
+
+
+def change(plan: Plan, new: dict, question: str) -> Plan:
+    """The plan again with settings changed by hand; None puts a setting back to its default. Every check runs again."""
+    s = {k: v for k, v in {**plan.settings, **new}.items() if v is not None}
+    out = make_plan(plan.kind, plan.state, s, question)
+    mine = {FIELD_LABEL[k] for k, v in new.items() if v is not None}
+    out.rows = [(a, b, "your change" if a in mine else c) for a, b, c in out.rows]
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -681,6 +817,10 @@ def _lookup(ans: Answer, s: dict) -> None:
             ans.problems.append(f"A query covers named counties, whole states or the country; it cannot select by "
                                 f"\"{m.group(1).lower()}\".")
     measures = measures_named(text)
+    if not measures and re.search(STATUS_WORDS["suppressed"], text, re.I):
+        measures = ["hiv_diagnoses"]             # only HIV counts of 1 to 4 are suppressed one county at a time (D-04)
+        ans.notes.append("No infection in your question; \"suppressed\" is taken as HIV diagnoses. Say \"HIV "
+                         "prevalence\" for the other HIV measure.")
     if not measures:
         ans.problems.append(f"Which infection? Shiny-HIV has {', '.join(LABEL.values())}.")
     if ans.problems:
@@ -779,6 +919,8 @@ def _lookup(ans: Answer, s: dict) -> None:
             ans.problems.append("Counties can be counted or listed by status one year at a time. Which year?")
         elif how_many:
             kind, value = "count", "rate"        # the table is the same for either; the limits say what they are on
+        elif status and says(r"suppress|withh[eo]ld") and says(r"\bzeros?\b"):
+            ans.problems.append("Ask for suppressed or for zero counties, one at a time; or ask how many there are of each.")
     if says(r"\baverag|\bmean\b") and kind == "rank" and level == "county" and not period:
         ans.problems.append("An average of what? A query can give one rate for several years, or a whole state's rate.")
     percent = kind == "change" and bool(says(r"percent|%|\bfastest|relative|proportion"))
@@ -1016,6 +1158,9 @@ def describe(ans: Answer, everything: bool = False, show_sql: bool = False) -> s
         out += [f"  Note: {n}" for n in p.notes] + [f"  PROBLEM: {n}" for n in p.problems]
         if p.ready and not ans.problems:
             out += ["", "  To run it:", f"  {command(p)}"]
+            if p.figures:
+                out += ["", "  To run it and see only what you asked for:",
+                        f"  queryextract {shlex.join(p.figures.flags())} {command(p)}"]
         out.append("")
     out += [f"Note: {n}" for n in ans.notes] + [f"PROBLEM: {n}" for n in ans.problems]
     out.append("Nothing has been run. Check the settings, then run the command above." if ans.ready

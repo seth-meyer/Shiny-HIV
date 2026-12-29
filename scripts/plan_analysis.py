@@ -1,5 +1,7 @@
 """Ask in plain English. A question about the published numbers is answered from the data with DuckDB (stif/query.py,
 D-89); a request for an analysis gets the Shiny-HIV settings to approve, and nothing is run (stif/planner.py, D-88).
+When the question asks to see a figure or a map of that analysis, it then asks whether to build the report and read it
+out (D-90): y runs it, n stops, c goes through the settings first.
 
     uv run python scripts/plan_analysis.py "What are the highest HIV diagnosis rate counties in Wisconsin in 2018?"
     uv run python scripts/plan_analysis.py "Is chlamydia associated with HIV in Wisconsin, weighted by population?"
@@ -18,7 +20,56 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from stif import planner                                  # noqa: E402
+from stif import extract, planner                         # noqa: E402
+
+ASK = "Run queryextract with the above configuration? y/n/c "
+
+
+def _reply(prompt: str) -> str:
+    try:
+        return input(prompt).strip()
+    except EOFError:
+        return "n"
+
+
+def change_settings(plan: planner.Plan, question: str) -> planner.Plan:
+    """Go through the settings one by one. Enter keeps the value shown; "default" puts the app's own back."""
+    print(f"\n{planner.STATE_NAMES[plan.state]}. Enter keeps a setting; \"default\" restores the app's.")
+    new: dict = {}
+    for key in planner.CHOICES[plan.kind]:
+        now = {a: b for a, b, _ in planner.change(plan, new, question).rows}
+        label = planner.FIELD_LABEL[key]
+        if key.startswith("regions_") and key != "regions_from" and not {**plan.settings, **new}.get("regions_from"):
+            continue                             # years to draw regions from, when none are drawn
+        if label not in now and not key.startswith("regions_"):
+            continue                             # has no effect here, such as the population source without weights
+        options = planner.choices(plan.kind, key)
+        print(f"\n{label}: {now.get(label, 'default')}")
+        for i, o in enumerate(options, 1):
+            text = planner.CHOICE_LABEL.get(key, {}).get(o, "")
+            print(f"  {i}  {o}" + (f": {text}" if text and text != o else ""))
+        many = planner.CHOICES[plan.kind][key]["type"] == "array"
+        while typed := _reply("  new value" + (" (several with commas, or none)" if many else "") + ": "):
+            try:
+                new[key] = None if typed.lower() == "default" else planner.read_choice(plan.kind, key, typed)
+                break
+            except ValueError as exc:
+                print(f"  {exc}")
+    return planner.change(plan, new, question)
+
+
+def offer(ans: planner.Answer) -> int:
+    """Ask y/n/c until the answer is y or n. Runs nothing unless the answer is y."""
+    while True:
+        got = _reply(ASK if ans.ready else "Change the settings? c/n ").lower()[:1]
+        if got == "y" and ans.ready:
+            print()
+            return max(extract.answer([planner.command(p)], p.figures) for p in ans.plans)
+        if got == "n":
+            return 0
+        if got == "c":
+            ans.plans = [change_settings(p, ans.question) for p in ans.plans]
+            print("\n" + planner.describe(ans))
 
 
 def main(argv=None) -> int:
@@ -38,6 +89,8 @@ def main(argv=None) -> int:
         print(f"{a.model} replied: {json.dumps(reply)}\n")
     ans = planner.build(a.question, reply)
     print(planner.describe(ans, everything=a.all, show_sql=a.sql))
+    if ans.ready and ans.plans and all(p.figures for p in ans.plans) and sys.stdin.isatty():
+        return offer(ans)
     return 0 if ans.ready or ans.declined else 1
 
 

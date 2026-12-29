@@ -1565,3 +1565,23 @@ second. An index or forecast is still only described.
   Shiny-TDA's copy), and the app still never loads DuckDB in local mode. Local files and data release v1.0.0 gave identical
   results on the two queries compared.
 - No number, hash, report or app behaviour changes.
+
+**D-90 (2026-12-29) `queryextract`: build the report and print only the figures asked for (Seth: "extracts the requested
+information from the resulting report in the background, before reporting it in the terminal").** `stif/extract.py`,
+`scripts/extract_report.py`, and a y/n/c prompt in `scripts/plan_analysis.py`. Not connected to the app.
+- **When it is offered:** the question asks for a slope, coefficient, interval, base-year rate, a numbered or named region, a
+  map, or a forecast for a named county. The question's words decide this, not the model. y runs it, n stops, c goes through
+  every setting (Enter keeps it) and asks again; a plan with a problem cannot be approved.
+- **Where the numbers come from:** the printed `make_report.py` command is run as it is, and the answer is read from that
+  report's own tables and figures (Report Assets), with the table number. Nothing is worked out again. The PDF is kept in
+  `reports/` as always. Only this project's `make_report.py` can be run, from a list of arguments, never through a shell.
+- **Slopes:** if the question does not name the HIV measure or the STI, every matching slope is shown (Region 2 of California
+  has six), each with its interval, degrees of freedom, partial R² and the slope with county effects too, and how many of the
+  report's slopes these are. Picking one would be picking a result.
+- **Maps** are the report's base-year index maps, so a year in a map question becomes the base year, and the output says the
+  map shows the index within each region, not the rate. HIV diagnoses and prevalence share one figure. A map of rates does
+  not exist in the reports; it would be new work.
+- **"Suppressed" without an infection means HIV diagnoses** (Seth), and the answer says so. Asking to list suppressed and zero
+  counties together stops; asking how many answers both.
+- **Fixed on the way:** "OLS coefficient" no longer sets the 2024 STI method to OLS; that now needs "2024" in the question.
+- `make_report.py --assets-only-there` keeps no second zip in `reports/`. No number, hash, report or app behaviour changes.

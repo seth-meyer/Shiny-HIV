@@ -653,6 +653,10 @@
   highest HIV diagnosis rates in Wisconsin in 2018, had been declined. New: `stif/query.py`, `tests/test_query.py`; changed:
   `stif/planner.py`, the two planner scripts, the question file. `--sql` prints the statements, `--all` every row. Unseen
   questions: 26 of 30, 28 of 30 after fixes, 20 of 20 after more. Full suite: 492 passed, 1 skipped. Committed on the branch `planner`, not pushed or merged.
+- 2026-12-29: `queryextract` (D-90): after a question that asks for a figure or a map, `queryshiny` asks y/n/c, builds the report
+  and prints only what was asked, read from the report's own tables. "Suppressed" alone means HIV diagnoses. New:
+  `stif/extract.py`, `scripts/extract_report.py`, `tests/test_extract.py`; `~/.zshrc` has the function. Full suite: 523 passed, 1 skipped.
+  Committed on the branch `planner`, not pushed or merged.
 
 **Next action:** Seth asks the planner about ten more questions in Seth's own words, data questions included; any it gets wrong
 go into the practice set. (Still open from before: Seth names the last step of the 2.0.0 series.)
