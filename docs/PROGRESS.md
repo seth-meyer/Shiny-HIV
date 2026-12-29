@@ -267,7 +267,7 @@
 - [x] Merged (PR 22, 0721659) and released 2026-12-19 on Seth's instruction; app, all 17 manual pages and website read back live
 - [x] Archived on Zenodo: 10.5281/zenodo.25435989 (tag `shiny-hiv-2.0.0`), with an abstract of what the app does
 
-## v2.1.0 (2026-12-29): questions in plain English, for local use (D-88 to D-92)
+## v2.1.0 (2026-12-29): questions in plain English, for local use (D-88 to D-93)
 
 - [x] A local model (Ollama, `qwen3.5`) reads a question; code checks it and gives settings and a command (D-88)
 - [x] Questions about the published numbers answered with DuckDB (D-89)
@@ -276,6 +276,7 @@
 - [x] No number or configuration hash changes
 - [x] Merged (PR 26, d939bdc) and released on GitHub 2026-12-29 on Seth's instruction; archived on Zenodo as
       10.5281/zenodo.25769436 (tag `shiny-hiv-2.1.0`), Seth as the only creator
+- [x] Live app, manual and website all at 2.1.0 the same day (D-93); each read back live
 
 ## Where we left off
 
