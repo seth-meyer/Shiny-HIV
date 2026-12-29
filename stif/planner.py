@@ -1,4 +1,5 @@
-"""Planner: a question in plain English -> Shiny-HIV settings, checked, for a person to approve (D-88).
+"""Planner: a question in plain English -> Shiny-HIV settings, checked, for a person to approve (D-88); or, when the
+question is about the published numbers themselves, a DuckDB query that is run at once (D-89, stif/query.py).
 
 A local language model (Ollama) does one thing here: it says which settings the question states. Everything else is
 code. ask() gets the model's reply, held to a fixed shape; build() turns it into the configuration objects the app uses.
@@ -9,6 +10,9 @@ code. ask() gets the model's reply, held to a fixed shape; build() turns it into
       (NAMED); a value that fails is dropped and the plan says so. Words with no setting to match them stop the plan
       (MUST).
     - A setting the app cannot honour is a problem, never a silent change; a plan with problems is not ready to run.
+    - A query is a choice among fixed options, never SQL from the model. Years, limits, the measure and the direction are
+      read from the question's words by code; the model settles what the words leave open. A condition the data cannot
+      honour stops the query (NOT_HELD), and so does a number in the question that nothing uses.
 Nothing here fits a model or runs an analysis. Nothing in the app imports this file, and the question never leaves this
 computer: _post() talks only to Ollama on localhost.
 
@@ -16,6 +20,7 @@ computer: _post() talks only to Ollama on localhost.
 """
 from __future__ import annotations
 
+import functools
 import json
 import re
 import shlex
@@ -23,13 +28,13 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 
-from . import data, pipeline
+from . import data, pipeline, query
 from . import forecast as fc
 from . import region_suggest as rs
 from . import sti_index as si
 from .config import (DEFAULT_BASE_YEAR, DEFAULT_INFERENCE, DEFAULT_MODE, DEFAULT_STI_FORECAST, FORECAST_TARGETS,
                      HIV_MEASURES, LABEL, MIN_TRAIN_YEARS, MODELS, POOLS, POP_SOURCES, STATE_NAMES,
-                     STI_FORECAST_METHODS, STIS, SUPPRESSION_MODES, WEIGHT_TYPES)
+                     STATUSES, STI_FORECAST_METHODS, STIS, SUPPRESSION_MODES, WEIGHT_TYPES)
 
 OLLAMA = "http://localhost:11434"
 DEFAULT_MODEL = "qwen3.5"
@@ -44,7 +49,8 @@ DECLINE = {
     "shop_for_result": "The planner does not choose settings by the result they give. Choose them from the research "
                        "question, then report every slope of the run.",
     "not_in_app": "Shiny-HIV has no such data or method. It covers county HIV diagnoses, HIV prevalence, chlamydia, "
-                  "gonorrhea and P&S syphilis: a regional index with regressions, and one-year-ahead forecasts.",
+                  "gonorrhea and P&S syphilis: the published rates and counts, a regional index with regressions, and "
+                  "one-year-ahead forecasts.",
 }
 
 
@@ -90,6 +96,15 @@ FORECAST_FIELDS = {
     "counties": {"type": "array", "items": {"type": "string"}},
 }
 
+LOOKUP_FIELDS = {
+    "counties": {"type": "array", "items": {"type": "string"}},
+    "level": _one("county", "state"),
+    "value": _one("rate", "cases"),
+    "order": _one("highest", "lowest"),
+    "top": {"type": "integer"},
+    "count_counties": {"type": "boolean"},
+    "status": _one(*STATUSES),
+}
 
 
 def _shape(fields: dict) -> dict:
@@ -102,8 +117,8 @@ def _shape(fields: dict) -> dict:
     return {"type": "object", "properties": f, "required": list(f)}
 
 
-KIND_SCHEMA = _shape({"action": _one("index", "forecast", *DECLINE), "states": _many(*STATE_NAMES)})
-SETTINGS_SCHEMA = {"index": _shape(INDEX_FIELDS), "forecast": _shape(FORECAST_FIELDS)}
+KIND_SCHEMA = _shape({"action": _one("lookup", "index", "forecast", *DECLINE), "states": _many(*STATE_NAMES)})
+SETTINGS_SCHEMA = {"index": _shape(INDEX_FIELDS), "forecast": _shape(FORECAST_FIELDS), "lookup": _shape(LOOKUP_FIELDS)}
 
 # What the question must say for a value to be accepted. A value it does not support is dropped and reported. ANY is for
 # a value that is the default or leads to a problem anyway.
@@ -167,6 +182,8 @@ def kind_prompt() -> str:
     """Instructions for the first call: which analysis, and which states."""
     return INTRO + """
 action is
+  lookup            the published numbers themselves: which counties or states are highest or lowest, a ranking, the rate
+                    or number of cases in a place, how it changed over past years, how many counties are suppressed
   index             associations, trends or regressions between a regional STI index and HIV; also any request that sets a
                     base year, population weights, regions, suppressed or imputed counts, the bootstrap or placebo test
   forecast          predicting the rate of HIV, chlamydia, gonorrhea or syphilis in counties, by any method
@@ -177,6 +194,8 @@ or, when the request cannot be done:
                     chlamydia, gonorrhea or syphilis)
 states lists the two-letter code of every state the question names, [] if it names none.
 
+"Which Utah counties had the most gonorrhea in 2015?" -> {"action":"lookup","states":["UT"]}
+"How has syphilis changed in Ada County, Idaho since 2012?" -> {"action":"lookup","states":["ID"]}
 "Is gonorrhea related to HIV in Utah and Idaho?" -> {"action":"index","states":["UT","ID"]}
 "Predict syphilis with LASSO" -> {"action":"forecast","states":[]}
 "Iowa, with the placebo test and CR2, excluding suppressed counts" -> {"action":"index","states":["IA"]}
@@ -203,6 +222,20 @@ regions_first_year, regions_last_year   the years of rates used to draw those re
 
 "Show the Iowa index relative to 2012, unweighted, without the suppressed counts" -> base_year 2012, weighted false,
 suppression "exclude", everything else null or []."""
+    if kind == "lookup":
+        return head + """
+counties             county names in the question, as written; the state is not a county
+level                county if the answer is about counties, state if it is about whole states
+value                rate, or cases for the number of cases
+order                highest or lowest first
+top                  how many places to list, only if the question gives a number
+count_counties       true only if the question asks how many counties there are of some kind
+status               suppressed, zero, positive or not_available, only if the question asks for counties of that kind
+
+"Which three Utah counties had the most gonorrhea cases in 2015?" -> level "county", value "cases", order "highest",
+top 3, everything else null or [].
+"What was the syphilis rate in Polk County, Iowa?" -> counties ["Polk"], level "county", value "rate", everything else
+null or []."""
     return head + f"""
 target               the infection to forecast ("HIV" alone means hiv_diagnoses)
 forecast_year        the year being predicted, only if the question gives it as a number
@@ -262,7 +295,7 @@ def ask(question: str, model: str = DEFAULT_MODEL, timeout: float = 20) -> dict:
     of a result; otherwise the first call is repeated without that choice."""
     out = _chat(kind_prompt(), question, KIND_SCHEMA, model, timeout)
     if out.get("action") == "shop_for_result" and not re.search(RESULT_WORDS, question, re.I):
-        others = _one("index", "forecast", *(k for k in DECLINE if k != "shop_for_result"))
+        others = _one("lookup", "index", "forecast", *(k for k in DECLINE if k != "shop_for_result"))
         shape = {**KIND_SCHEMA, "properties": {**KIND_SCHEMA["properties"], "action": others}}
         out = _chat(kind_prompt(), question, shape, model, timeout)
     kind = out.get("action")
@@ -311,10 +344,21 @@ class Answer:
     declined: str = ""                          # a key of DECLINE
     problems: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    queries: list[query.Query] = field(default_factory=list)
 
     @property
     def ready(self) -> bool:
-        return bool(self.plans) and not self.problems and all(p.ready for p in self.plans)
+        return bool(self.plans or self.queries) and not self.problems and all(p.ready for p in self.plans)
+
+
+_ANY_STATE = "|".join(sorted(STATE_NAMES.values(), key=len, reverse=True))
+
+
+def _state_pattern(name: str) -> str:
+    """A state's name in a question. "Washington County" and "Kansas City" are not the states, but "every Colorado
+    county" and "Louisiana parishes" are about the state."""
+    return (rf"\b(?:(?<=\bevery )|(?<=\beach )|(?<=\bany )|(?<=\bwhich )|(?<=\bwhat )|(?<=\bone )|(?<=\bper )){name}"
+            rf"(?=\s+(?:county|parish)\b(?!,? (?:in )?(?:{_ANY_STATE})\b))|\b{name}\b(?!\s+(?:county|parish|city)\b)")
 
 
 def states_named(question: str) -> list[str]:
@@ -323,7 +367,7 @@ def states_named(question: str) -> list[str]:
     # R: names(state_names)[stringr::str_detect(question, state_names)]"""
     text, out = question, set()
     for code, name in sorted(STATE_NAMES.items(), key=lambda kv: -len(kv[1])):
-        pat = rf"\b{name}\b(?!\s+(?:County|Parish))"
+        pat = _state_pattern(name)
         if re.search(pat, text, re.I):
             out.add(code)
             text = re.sub(pat, " ", text, flags=re.I)
@@ -413,6 +457,10 @@ def build(question: str, reply: dict) -> Answer:
     if action in DECLINE:
         ans.declined, ans.notes, ans.problems = action, [], []
         return ans
+    if action == "lookup":
+        ans.notes, ans.problems = [], []         # they speak of settings; _lookup reads the question itself
+        _lookup(ans, s)
+        return ans
     if action not in ("index", "forecast"):
         ans.problems.append("The model did not say which analysis this is.")
         return ans
@@ -431,6 +479,341 @@ def build(question: str, reply: dict) -> Answer:
     if len(states) > 1:
         ans.notes.append("Each state is a separate run with its own regions and base; no test compares the states.")
     return ans
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Questions about the published numbers (D-89): the question's own words settle a setting where they can
+# ---------------------------------------------------------------------------------------------------------------------
+NOT_HELD = {                                 # conditions no query can honour; dropping one would answer another question
+    r"(?:people|persons|residents|those|anyone|patients) (?:aged? )?(?:over|under|above|below|between|\d+)(?: \d+)?|"
+    r"\b\d+[- ]year[- ]olds?|\b\d+ (?:and|or) (?:older|over|up|under|younger)|\b(?:over|under)[- ]\d+s\b|"
+    r"\b(?:black|white|hispanic|latin[aox]s?|asian|native american|african american|rac(?:e|ial)|ethnic\w*|m[ea]n|"
+    r"wom[ea]n|(?:fe)?males?|gender|sex(?:es)?|youth|teen\w*|young\w*|old(?:er)?|elderly|infants?|babies|age(?:s|d)?"
+    r"(?! 13)|adults?|adolescents?|msm|gay|heterosexual\w*|transgender|drug|inject\w*|transmission)\b":
+        "The county data are not broken down by {}.",
+    r"\b(?:incomes?|poverty|uninsured|insurance|education|unemploy\w*|deaths?|died|mortality|prep|viral\w*|treatment|"
+    r"linkage|tests?|testing|tested|late diagnos\w*|congenital|stage 3|homeless\w*|clinics?|vaccin\w*)\b":
+        "Shiny-HIV has no data on {}.",
+    r"\b(?:months?|monthly|quarter(?:s|ly)?|weeks?|weekly|days?|daily|january|february|march|april|june|july|august|"
+    r"september|october|november|december)\b": "The data are yearly, so there is nothing for {}.",
+    r"\b(?:zip|zip ?codes?|tracts?|neighbou?rhoods?|cit(?:y|ies)|towns?|metro\w*|msas?|suburb\w*|"
+    r"regions?|regional|midwest\w*|north(?:ern|east\w*|west\w*)?|south(?:ern|east\w*|west\w*)?|eastern|western|"
+    r"coast\w*|border\w*|neighbou?r\w*|adjacent|surrounding|near(?:by|est)?|around)\b":
+        "A query covers named counties, whole states or the country; it cannot select by {}.",
+    r"\b(?:except|exclud\w*|other than|outside|besides|apart from|not counting|leaving out|without)\b":
+        "A query cannot leave places out (\"{}\").",
+    r"\b(?:medians?|percentiles?|quartiles?|quintiles?|deciles?|standard deviations?|variances?|correlat\w*|ratios?|"
+    r"times (?:as|the|higher|more)|twice|double[ds]?|tripled?|halve[ds]?|half|than (?:the )?(?:state|national|average|"
+    r"mean|us|u\.s\.)|(?:above|below) (?:the )?(?:average|mean|state|national))\b":
+        "A query ranks, lists, counts and compares years; it does not work out \"{}\".",
+    r"\b(?:ago|pandemic|covid\S*|decades?|recent years|(?:19|20)?\d0s)\b": "Give the years as numbers, not \"{}\".",
+    r"\b(?:populations? of|populous|populations?$|most people|least people|fewest people|population size|how many people live)\b":
+        "Queries cover infections, not {}.",
+}
+# Any other word right before "counties" or "states" picks some of them out ("wealthy counties"), unless it is one of these.
+BEFORE_PLACES = (r"which|what|the|a|all|any|every|each|these|those|of|in|by|for|from|to|on|at|and|or|among|amongst|across|"
+                 r"between|with|how|many|more|most|fewest|two|other|do|does|did|had|have|has|is|are|were|was|will|can|"
+                 r"where|when|if|that|than|then|me|my|our|us|u\.?s\.?|united|american|rank\w*|list|show|compare|order|sort|"
+                 r"plot|name|find|give|county|parish|counties|cases?|rates?|counts?|diagnos\w+|prevalence|infections?|data|"
+                 r"hiv|st[id]s?|chlam\w*|gonor\w*|syph\w*|top|bottom|first|last|second|third|number|suppressed|withheld|"
+                 r"zero|published|missing|high\w*|low\w*|worst|best|larg\w+|small(?:est)|bigg\w+|great\w+|lead\w+|hardest|"
+                 r"hit|fast\w+|growing|rising|falling|declining|non-?zero|\d+|" + "|".join(
+                     "one two three four five six seven eight nine ten eleven twelve fifteen twenty".split()))
+HIGH = r"\bhigh|\bmost\b|\btop\b|\blargest|\bbiggest|\bgreatest|\bworst|\bmaximum|\bleading|\bhardest|\bfastest"
+LOW = r"\blow|\bleast\b|\bfewest|\bbottom\b|\bsmallest|\bbest\b|\bminimum"
+UP = r"\bincreas|\bris(?:e|es|en|ing)\b|\brose\b|\bgr[eo]w|\bjump|\bworsen|\bsurg|\bgain|\bg(?:o|oes|oing|one) up|\bwent up"
+DOWN = r"\bdecreas|\bf[ae]ll|\bdeclin|\bdrop|\breduc|\bimprov|\bshr[aiu]nk|\bg(?:o|oes|oing|one) down|\bwent down"
+CHANGED = rf"\bchang|{UP}|{DOWN}"
+OVER_TIME = (r"over time|over the years|\btrend|\bhistory\b|\b(?:each|every|by|per|all|which|what) years?\b|"
+             r"year[- ](?:by|over)[- ]year|\bannual|^when\b")
+CASES = r"\bcases\b|\b(?:most|fewest|more|fewer) (?:new |hiv )*(?:diagnoses|infections)|\bcounts?\b|\bhow many (?:people|persons|new|diagnos|infections)|\bnumbers? of (?!count|parish)"
+NATIONAL = r"\bnation|\bcountry\b|\bunited states\b|\bU\.?S\.?A?\b|\bamerica"
+STATUS_WORDS = {"suppressed": r"suppress|withh[eo]ld|hidden|masked", "zero": r"\bzero\b|\b(?:no|0|any) ",
+                "not_available": r"missing|not available|unavailable|no data|not report", "positive": r"publish|report"}
+NUMBERS = {w: i for i, w in enumerate(("one two three four five six seven eight nine ten eleven twelve thirteen "
+                                       "fourteen fifteen sixteen seventeen eighteen nineteen twenty").split(), 1)}
+_YEAR = r"((?:19|20)\d\d)"
+_NUM = r"(\d[\d,]*(?:\.\d+)?|" + "|".join(NUMBERS) + r")\b"
+_PLACE_WORD = r"(?:county|parish|borough|census area|municipality|planning region)"
+
+
+def _number(text: str) -> float:
+    return float(NUMBERS.get(text.lower()) or text.replace(",", ""))
+
+
+def measures_named(text: str) -> list[str]:
+    """The measures a question is about. "HIV" alone is new diagnoses; "living with HIV" is prevalence; "STIs" is all
+    three.
+    # R: names(patterns)[stringr::str_detect(text, patterns)]"""
+    t, out = text.lower(), []
+    prevalence = re.search(r"prevalen|living with|\bplwh|people with (?:diagnosed )?hiv", t)
+    hiv = re.search(r"\bhiv\b", t)
+    if hiv and (not prevalence or re.search(r"diagnoses|diagnosis|new(?:ly)? |\bhiv\b(?! prevalen).*\band\b.*prevalen", t)):
+        out.append("hiv_diagnoses")
+    if prevalence:
+        out.append("hiv_prevalence")
+    every = re.search(r"\bst[id]s?\b|sexually transmitted", t)
+    named = [m for m, p in (("chlamydia", "chlam"), ("gonorrhea", "gonor"), ("syphilis", "syph")) if p in t]
+    return out + (named or (list(STIS) if every else []))
+
+
+def years_named(text: str, first: int, last: int) -> tuple[list[int], bool, str]:
+    """The years in a question, whether they are a period (every year between them), and the text without them. `first`
+    and `last` are the published years, for "since 2015" and "the last five years"."""
+    def cut(m) -> str:
+        return text[:m.start()] + " " + text[m.end():]
+
+    m = re.search(rf"(?:from |between )?{_YEAR}\s*(?:-|–|—|to|through|thru|until|till|and)\s*{_YEAR}", text, re.I)
+    if m and (not re.search(r"\band\b", m.group(0), re.I) or m.group(0).lower().startswith(("between", "from"))):
+        a, b = sorted(map(int, m.groups()))
+        return list(range(a, b + 1)), True, cut(m)
+    m = re.search(rf"\b(since|after|before|until|through|up to|starting in|from) {_YEAR}(?: on(?:wards?)?)?", text, re.I)
+    if m:
+        word, y = m.group(1).lower(), int(m.group(2))
+        a, b = {"after": (y + 1, last), "before": (first, y - 1)}.get(
+            word, (y, last) if word in ("since", "starting in", "from") else (first, y))
+        return list(range(a, b + 1)) or [y], True, cut(m)
+    m = re.search(rf"\b(?:last|past|previous|recent|latest) {_NUM} years", text, re.I)
+    if m:
+        return list(range(last - int(_number(m.group(1))) + 1, last + 1)), True, cut(m)
+    years = sorted({int(y) for y in re.findall(rf"\b{_YEAR}\b", text)})
+    if years:
+        return years, False, re.sub(rf"\b{_YEAR}\b", " ", text)
+    m = re.search(r"\b(?:(?:in|for|during) )?(?:the )?(?:most recent|latest|last|current|this) (?:available )?(?:year|data)\b|"
+                  r"\bmost recent(?:ly)?\b|\blatest\b", text, re.I)
+    return [], False, cut(m) if m else text
+
+
+def limits_named(text: str) -> tuple[list[tuple[str | None, str, float, str]], str]:
+    """Conditions such as "at least 20 cases" or "10 or more", and the text without them. Each is (rate, cases or None
+    when the question does not say; the comparison; the number; the words)."""
+    words = {">=": r"at least|no (?:less|fewer|lower) than|minimum of|≥", "<=": r"at most|no (?:more|higher) than|up to|≤",
+             ">": r"more than|greater than|higher than|larger than|above|over|exceed(?:s|ed|ing)?|>",
+             "<": r"less than|fewer than|lower than|smaller than|below|under|<"}
+    tail = r"(\s*(?:%|percent))?(\s*per (?:100,?000|100k)(?: people| population)?)?(\s*(?:new |reported |hiv |chlamydia |" \
+           r"gonorrhea |syphilis )*(?:cases|diagnoses|infections|people))?"
+    out = []
+    if m := re.search(rf"\bbetween {_NUM} and {_NUM}{tail}", text, re.I):
+        on = "percent" if m.group(3) else "rate" if m.group(4) else "cases" if m.group(5) else None
+        out = [(on, op, _number(x), m.group(0).strip()) for op, x in ((">=", m.group(1)), ("<=", m.group(2)))]
+        text = text[:m.start()] + " " + text[m.end():]
+    patterns = [(op, rf"(?:{w})\s*(?:a rate of )?{_NUM}{tail}") for op, w in words.items()]
+    patterns += [(">=", rf"\b{_NUM}{tail} or (?:more|higher|greater|above)\b(\s+(?:cases|diagnoses))?"),
+                 ("<=", rf"\b{_NUM}{tail} or (?:fewer|less|lower|below)\b(\s+(?:cases|diagnoses))?")]
+    for op, pat in patterns:
+        while m := re.search(pat, text, re.I):
+            on = "percent" if m.group(2) else "rate" if m.group(3) else "cases" if any(m.groups()[3:]) else None
+            out.append((on, op, _number(m.group(1)), m.group(0).strip()))
+            text = text[:m.start()] + " " + text[m.end():]
+    return out, text
+
+
+def _lookup_counties(ans: Answer, s: dict, states: list[str], text: str) -> tuple[list[str], str]:
+    """FIPS codes of the counties a question names, and the text without their names. The names come from the question
+    itself (every county of the states named) and from the model, for spellings the first misses."""
+    found: list[str] = []
+    for st in states:
+        names = data.county_names(st)
+        for short in sorted({_short(n) for n in names.values()}, key=len, reverse=True):
+            m = re.search(rf"\b{re.escape(short)}\b(\s+{_PLACE_WORD}\b)?", text, re.I)
+            if m and (m.group(1) or m.group(0)[0].isupper()):
+                exact = [f for f, n in names.items() if n.lower() == re.sub(r"\s+", " ", m.group(0).lower())]
+                found += exact or match_county(short, st)
+                text = text[:m.start()] + " " + text[m.end():]
+    if not states:                               # "Milwaukee County" with no state: only if one state has it
+        for m in list(re.finditer(rf"\b((?:[A-Z][\w.'-]*\s+)+){_PLACE_WORD}\b", text, re.I)):
+            words = m.group(1).split()
+            for i in range(len(words)):          # "Did Dane County": try the longest name first
+                name = " ".join(words[i:])
+                if name[0].isupper() and any(match_county(name, st) for st in STATE_NAMES):
+                    s = {**s, "counties": [*s.get("counties", []), name]}
+                    break
+    for name in dict.fromkeys(s.get("counties", [])):
+        if _short(name) in ("county", "counties", "parish", "") or not re.search(rf"\b{re.escape(_short(name))}\b", text, re.I):
+            continue                             # taken above, or not a name
+        hits = {st: h for st in (states or STATE_NAMES) if (h := match_county(name, st))}
+        if len(hits) > 1:
+            ans.problems.append(f"\"{name}\" is in {len(hits)} states ({query._few([STATE_NAMES[c] for c in hits], 4)}). "
+                                "Which state?")
+        elif hits:
+            found += next(iter(hits.values()))
+        else:
+            near = [f"{n}, {st}" for st in (states or STATE_NAMES) for n in data.county_names(st).values()
+                    if _short(name) in n.lower()]
+            ans.problems.append(f"There is no county called \"{name}\""
+                                + (f" in {' or '.join(STATE_NAMES[c] for c in states)}" if states else "") + "."
+                                + (f" Did you mean {' or '.join(near[:3])}?" if near else ""))
+        text = re.sub(rf"\b{re.escape(_short(name))}\b(?:\s+{_PLACE_WORD}\b)?", " ", text, flags=re.I)
+    return list(dict.fromkeys(found)), text
+
+
+def _lookup(ans: Answer, s: dict) -> None:
+    """Fill ans.queries, or ans.problems, for a question about the published numbers. Where the question's words settle
+    a setting they win; the model's value is used where they do not, and the result's title says what was asked.
+    # R: panel |> filter(state == st, year == yr, disease == m) |> arrange(desc(rate))"""
+    text = re.sub(r"\brates? per (?:100,?000|100k)\b(?: people| population)?|\b(?:aged? )?13\+|\baged? 13 (?:and|or) (?:over|older|up)",
+                  " ", ans.question.replace("’", "'"))
+    states = states_named(text)
+    for c in sorted(states, key=lambda c: -len(STATE_NAMES[c])):
+        text = re.sub(rf"(?:{_state_pattern(STATE_NAMES[c])}|\b(?-i:{c})\b)(?:'s)?", " ", text, flags=re.I)
+    guess = [c for c in s.get("states", []) if c in STATE_NAMES]
+    # "Miami, Florida": the name before a state must be a county, or the answer would be about all of Florida
+    if m := re.search(rf"\b((?:[A-Z][\w.'-]+ ?)+),? (?:(?-i:{'|'.join(STATE_NAMES)})\b|(?i:{_ANY_STATE})\b)", ans.question):
+        name = re.sub(rf"\s+{_PLACE_WORD}$", "", m.group(1).strip(), flags=re.I)
+        if "," in m.group(0) and name not in STATE_NAMES.values() and not measures_named(name):
+            s = {**s, "counties": [*s.get("counties", []), name]}
+    counties, text = _lookup_counties(ans, s, states, text)
+    if guess and not states and not counties and not ans.problems:
+        ans.problems.append(f"The model read this as {STATE_NAMES[guess[0]]}, which your question does not name. Name the "
+                            "state, or say \"in the United States\".")
+    names = {f: n for st in STATE_NAMES for f, n in data.county_names(st).items()} if counties else {}
+    if len({_short(names[f]).removesuffix(" city") for f in counties}) < len(counties):
+        ans.notes.append("More than one county has that name; all are shown.")
+
+    nonzero = r"\bnon-?zero\b|\b(?:exclud\w*|without|ignor\w*|not counting|except|leaving out)(?: the)?(?: counties with)? zeros?\b"
+    above_zero = [query.Limit("cases", ">", 0)] if re.search(nonzero, text, re.I) else []
+    text = re.sub(nonzero, " ", text, flags=re.I)
+    for pattern, why in NOT_HELD.items():
+        if m := re.search(pattern, text, re.I):
+            ans.problems.append(why.format(m.group(0).lower()))
+    for m in re.finditer(r"([\w.'-]+) (?:counties|parishes|states)\b", " ".join(text.split()), re.I):
+        if not re.fullmatch(BEFORE_PLACES, m.group(1), re.I) and not ans.problems:
+            ans.problems.append(f"A query covers named counties, whole states or the country; it cannot select by "
+                                f"\"{m.group(1).lower()}\".")
+    measures = measures_named(text)
+    if not measures:
+        ans.problems.append(f"Which infection? Shiny-HIV has {', '.join(LABEL.values())}.")
+    if ans.problems:
+        return
+
+    # years, then limits and the number of places; any number left over is one this code did not understand
+    spans = {m: query.published_years(m, tuple(states)) for m in measures}
+    spans = {m: y for m, y in spans.items() if y}
+    if not spans:
+        ans.problems.append("There is no published data for that.")
+        return
+    first, last = max(y[0] for y in spans.values()), min(y[-1] for y in spans.values())
+    years, period, text = years_named(text, first, last)
+    limits, text = limits_named(text)
+    text = " ".join(text.split())                # names cut out leave gaps the patterns below would trip on
+    top = None
+    if m := re.search(rf"\b(?:top|bottom|first|highest|lowest|worst|best) {_NUM}|\b{_NUM}(?= (?:[\w-]+ ){{0,4}}?(?:"
+                      r"counties|parishes|states|highest|lowest|worst|best|largest|smallest)\b)", text, re.I):
+        top = int(_number(m.group(1) or m.group(2)))
+        text = text[:m.start()] + re.sub(_NUM, " ", m.group(0), flags=re.I) + text[m.end():]
+    elif (n := s.get("top")) and re.search(rf"\b(?:{n}|{dict(zip(NUMBERS.values(), NUMBERS)).get(n, n)})\b", text, re.I):
+        top = n
+        text = re.sub(rf"\b{n}\b", " ", text)
+    if left := re.search(r"\d[\d,.]*", re.sub(r"\bzero|\b0 ", " ", text)):
+        ans.problems.append(f"What is {left.group(0)} for? No setting of the query uses it.")
+
+    says = functools.partial(re.search, string=re.sub(r"\bat (?:least|most)\b|\bmost recent\w*", " ", text), flags=re.I)
+    changed, over_time = says(CHANGED), says(OVER_TIME)
+    if says(r"\blow\w*(?: |-)to(?: |-)high"):
+        orders = ["lowest"]
+    elif says(r"\bhigh\w*(?: |-)to(?: |-)low"):
+        orders = ["highest"]
+    else:
+        orders = [o for o, pat in (("highest", HIGH), ("lowest", LOW)) if says(pat)]
+    ordered = bool(orders)
+    if changed and says(LOW) and (says(UP) or says(DOWN)):
+        ans.problems.append("Ask for the largest increase or the largest decrease, not the smallest.")
+    if changed and says(DOWN) and not says(UP):
+        orders = ["lowest"]                      # the largest decrease is the lowest change
+    elif changed and says(UP) and not says(DOWN):
+        orders = ["highest"]
+    if not ordered and counties:
+        orders = ["highest"]                     # "did it fall in Dane County": the order of one row says nothing
+    orders = orders or [s.get("order", "highest")]
+    value = "rate" if says(r"\brates?\b") else "cases" if says(CASES) or any(
+        on == "cases" for on, *_ in limits) else "rate"
+    unit = value
+    status = s.get("status")
+    if status and not says(STATUS_WORDS[status]):
+        status = None
+    if status is None and says(r"\bsuppress|\bwithheld"):
+        status = "suppressed"
+    if status is None and not limits and says(r"\b(?:zero|no|0) (?:(?:new|reported|hiv|chlamydia|gonorrhea|syphilis) )*"
+                                              r"(?:cases|diagnoses|infections)\b"):
+        status = "zero"
+    how_many = bool(says(r"\b(?:how many|number of|share of|percent(?:age)? of|proportion of) (?:[\w-]+ ){0,3}?(?:count(?:y|ies)|parish)"))
+    how_many |= bool(s.get("count_counties")) and bool(says(r"\bhow many (?!cases|people|new|diagnos|infection)"))
+    if counties:
+        level = "county"
+    elif says(r"^(?:which|what|rank|list|compare)\W+(?:[\w-]+ ){0,3}?states?\b|\b(?:by|among|across) states?\b"):
+        level = "state"
+    elif says(r"\bcount(?:y|ies)\b|\bparish") or how_many or (ordered and len(states) == 1 and not over_time):
+        level = "county"
+    elif states or says(r"\bstates?\b"):
+        level = "state"
+    else:
+        level = s.get("level", "county" if ordered else "state")
+        if not ordered and not says(r"\bstates?\b"):
+            ans.problems.append("Which county or state? A query gives figures for counties and states, not one for the country.")
+    if len(states) == 1 and level == "state" and re.search(r"\bstates\b", text, re.I) and ordered:
+        states = []
+
+    # one table or several
+    if not years and not changed and not over_time:
+        ans.notes.append(f"No year in your question, so this is the latest published: {last}.")
+    if period and years and years[-1] == last and not re.search(rf"\b{last}\b", ans.question):
+        ans.notes.append(f"Published figures end in {last}.")
+    if changed:
+        if not years and (over_time or not ordered):
+            kind, groups = "trend", [tuple(range(first, last + 1))]
+        elif len(years) < 2:
+            kind, groups = "change", []
+            ans.problems.append("Change from which year to which? For example, from 2015 to 2020.")
+        else:
+            kind, groups = "change", [(years[0], years[-1])]
+    elif over_time or (period and not ordered and not says(r"\baverag|\bmean\b|\btotal|\boverall|\bcombined")):
+        kind, groups = "trend", [tuple(years or range(first, last + 1))]
+    elif period:
+        kind, groups = "rank", [tuple(years)]
+    elif len(years) > 1 and not ordered and (counties or level == "state"):
+        kind, groups = "trend", [tuple(years)]
+    else:
+        kind, groups = "rank", [(y,) for y in years or [last]]
+    if how_many or status:
+        if kind != "rank" or any(len(g) > 1 for g in groups):
+            ans.problems.append("Counties can be counted or listed by status one year at a time. Which year?")
+        elif how_many:
+            kind, value = "count", "rate"        # the table is the same for either; the limits say what they are on
+    if says(r"\baverag|\bmean\b") and kind == "rank" and level == "county" and not period:
+        ans.problems.append("An average of what? A query can give one rate for several years, or a whole state's rate.")
+    percent = kind == "change" and bool(says(r"percent|%|\bfastest|relative|proportion"))
+    if (limits or above_zero) and kind in ("change", "trend"):
+        ans.problems.append(f"\"{limits[0][3] if limits else 'non-zero'}\" cannot be combined with a comparison of years.")
+    if any(on == "percent" for on, *_ in limits):
+        ans.problems.append("A limit must be a rate or a number of cases, not a percentage.")
+    if says(r"\bthan\b") and len(counties) == 1 and kind == "rank":
+        ans.problems.append("A query cannot compare other counties with a named one. Ask for the ranking, or give the rate "
+                            "as a number.")
+    if says(r"%|\bpercent|\bshares?\b|\bproportion|\bfraction") and kind not in ("change", "count"):
+        ans.problems.append("A query does not work out shares or percentages, except of change between two years.")
+    limits = tuple([query.Limit(on or unit, op, x) for on, op, x, _ in limits if on != "percent"] + above_zero)
+    for m in measures:
+        have = spans.get(m, ())
+        gone = [y for g in groups for y in g if y not in have]
+        if gone:
+            where = f" in {' and '.join(STATE_NAMES[c] for c in states)}" if states else ""
+            ans.problems.append((f"{LABEL[m]} are published for {have[0]} to {have[-1]}{where}" if have else
+                                 f"{LABEL[m]} has no published data{where}") + f", not {query._span(tuple(gone))}."
+                                + (" For a later year, ask for a forecast." if have and gone[-1] > have[-1] else ""))
+    if ans.problems:
+        return
+    if level == "state":
+        universe, places = (), tuple(states)
+    else:
+        home = {st for st in STATE_NAMES for f in data.county_names(st) if f in counties} if counties else set()
+        # "all counties" means the country only when no state is named
+        wide = re.search(NATIONAL, text, re.I) or (not states and says(r"\b(?:all|every) count"))
+        universe = () if wide else tuple(states or sorted(home))
+        places = tuple(sorted(counties))
+    ans.queries = [query.Query(measure=m, years=g, kind=kind, value=value, level=level, states=universe, places=places,
+                               order=o, top=None if kind in ("trend", "count") else top, limits=limits,
+                               status=None if kind == "count" else status, percent=percent)
+                   for m in measures for g in groups for o in (orders if kind in ("rank", "change") else orders[:1])]
 
 
 def _row(plan: Plan, s: dict, key: str, text: str, source: str | None = None) -> None:
@@ -611,11 +994,21 @@ def command(plan: Plan) -> str:
     return shlex.join(str(x) for x in a)
 
 
-def describe(ans: Answer) -> str:
-    """The answer as plain text for the terminal."""
+def describe(ans: Answer, everything: bool = False, show_sql: bool = False) -> str:
+    """The answer as plain text for the terminal. A query is run here; an index or forecast is only described."""
     if ans.declined:
         return f"No plan. {DECLINE[ans.declined]}"
     out = []
+    if ans.reply.get("action") == "lookup":
+        for q in ans.queries if ans.ready else ():
+            res = query.run(q)
+            out += [query.text(res, everything), ""]
+            if show_sql:
+                out += [f"{query.view_sql()};", "", f"{res.sql};", ""]
+        out += [f"Note: {n}" for n in ans.notes] + [f"PROBLEM: {n}" for n in ans.problems]
+        out.append(f"Source: CDC AtlasPlus county data, {data.STORE.label()}." if ans.ready else
+                   "Not answered: settle the problems above and ask again.")
+        return "\n".join(out)
     for p in ans.plans:
         out += [f"{'STI Index' if p.kind == 'index' else 'Forecast'}: {STATE_NAMES[p.state]}", ""]
         w = max((len(r[1]) for r in p.rows), default=0)

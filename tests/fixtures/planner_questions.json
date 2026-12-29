@@ -1,5 +1,5 @@
 {
- "about": "Questions for the planner (stif/planner.py, D-88) and the settings each one states. No model had answered the `test` questions when the prompt and the checks were fixed; adjust them on `practice` only.",
+ "about": "Questions for the planner (stif/planner.py, D-88) and the settings each one states. No model had answered the `test` questions when the prompt and the checks were fixed; adjust them on `practice` only. The `lookup_` sets are questions about the published numbers (D-89), each with the queries that answer it, or `stop` when it must not be answered.",
  "test": [
   {
    "question": "Relate the chlamydia index to HIV prevalence in Louisiana.",
@@ -931,6 +931,1681 @@
     "action": "not_in_app",
     "states": []
    }
+  }
+ ],
+ "lookup_test": [
+  {
+   "question": "chlamydia ranking for Iowa counties, 2021 please",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2021
+     ],
+     "states": [
+      "IA"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Which 8 counties in Virginia had the highest rate of new HIV diagnoses in 2023?",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2023
+     ],
+     "states": [
+      "VA"
+     ],
+     "top": 8
+    }
+   ]
+  },
+  {
+   "question": "Tell me the number of gonorrhea infections in Marion County, Indiana in 2017.",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2017
+     ],
+     "states": [
+      "IN"
+     ],
+     "places": [
+      "18097"
+     ],
+     "value": "cases"
+    }
+   ]
+  },
+  {
+   "question": "Has syphilis gone up in Bexar County, Texas since 2014?",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2014,
+      2023
+     ],
+     "states": [
+      "TX"
+     ],
+     "kind": "change",
+     "places": [
+      "48029"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Who has the worst gonorrhea problem among Oklahoma counties?",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2023
+     ],
+     "states": [
+      "OK"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "What did HIV prevalence look like in Oregon counties in 2016, from lowest to highest?",
+   "queries": [
+    {
+     "measure": "hiv_prevalence",
+     "years": [
+      2016
+     ],
+     "states": [
+      "OR"
+     ],
+     "order": "lowest"
+    }
+   ]
+  },
+  {
+   "question": "Which states had the fewest syphilis cases in 2020?",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2020
+     ],
+     "level": "state",
+     "value": "cases",
+     "order": "lowest"
+    }
+   ]
+  },
+  {
+   "question": "Annual chlamydia cases in Pima County, Arizona, 2010-2015",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2010,
+      2011,
+      2012,
+      2013,
+      2014,
+      2015
+     ],
+     "states": [
+      "AZ"
+     ],
+     "kind": "trend",
+     "places": [
+      "04019"
+     ],
+     "value": "cases"
+    }
+   ]
+  },
+  {
+   "question": "How many counties in Arkansas have HIV diagnosis data suppressed for 2024?",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2024
+     ],
+     "states": [
+      "AR"
+     ],
+     "kind": "count"
+    }
+   ]
+  },
+  {
+   "question": "What county had the steepest decline in chlamydia in Michigan from 2019 to 2020?",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2019,
+      2020
+     ],
+     "states": [
+      "MI"
+     ],
+     "kind": "change",
+     "order": "lowest"
+    }
+   ]
+  },
+  {
+   "question": "In 2022, which Nevada counties had more than 50 syphilis cases?",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2022
+     ],
+     "states": [
+      "NV"
+     ],
+     "value": "cases",
+     "limits": [
+      [
+       "cases",
+       ">",
+       50
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "question": "How does St. Louis County, Missouri compare with Jackson County, Missouri on gonorrhea in 2019?",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2019
+     ],
+     "states": [
+      "MO"
+     ],
+     "places": [
+      "29189",
+      "29095"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "HIV diagnosis rate, District of Columbia, 2008 through 2024",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2008,
+      2009,
+      2010,
+      2011,
+      2012,
+      2013,
+      2014,
+      2015,
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023,
+      2024
+     ],
+     "level": "state",
+     "kind": "trend",
+     "places": [
+      "DC"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Let me see the bottom five Florida counties for HIV prevalence in 2023.",
+   "queries": [
+    {
+     "measure": "hiv_prevalence",
+     "years": [
+      2023
+     ],
+     "states": [
+      "FL"
+     ],
+     "order": "lowest",
+     "top": 5
+    }
+   ]
+  },
+  {
+   "question": "Which counties across the United States have the highest chlamydia rates in 2023?",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2023
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Which counties in New York have the highest HIV rates among people over 50?",
+   "stop": true
+  },
+  {
+   "question": "How many chlamydia tests were done in Cook County, Illinois in 2021?",
+   "stop": true
+  },
+  {
+   "question": "What was the gonorrhea rate in Tulsa and Dallas in 2020, and how many times higher was Tulsa?",
+   "stop": true
+  },
+  {
+   "question": "What was the syphilis rate in Portland, Oregon in 2022?",
+   "stop": true
+  },
+  {
+   "question": "Which counties in Alabama had above-average HIV rates in 2021?",
+   "stop": true
+  }
+ ],
+ "lookup_practice": [
+  {
+   "question": "What are the highest HIV diagnosis rate counties in Wisconsin in 2018?",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2018
+     ],
+     "states": [
+      "WI"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Rank Wisconsin counties by HIV diagnosis rate from highest to lowest for 2018.",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2018
+     ],
+     "states": [
+      "WI"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Which five counties in Georgia had the most chlamydia cases in 2021?",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2021
+     ],
+     "states": [
+      "GA"
+     ],
+     "value": "cases",
+     "top": 5
+    }
+   ]
+  },
+  {
+   "question": "Top 10 syphilis counties in the United States, 2022",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2022
+     ],
+     "top": 10
+    }
+   ]
+  },
+  {
+   "question": "What was the gonorrhea rate in Milwaukee County, Wisconsin in 2019?",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2019
+     ],
+     "states": [
+      "WI"
+     ],
+     "places": [
+      "55079"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "How many counties in Iowa have suppressed HIV diagnoses in 2020?",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2020
+     ],
+     "states": [
+      "IA"
+     ],
+     "kind": "count"
+    }
+   ]
+  },
+  {
+   "question": "Which Ohio counties had the largest increase in syphilis between 2010 and 2020?",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2010,
+      2020
+     ],
+     "states": [
+      "OH"
+     ],
+     "kind": "change"
+    }
+   ]
+  },
+  {
+   "question": "Show the chlamydia trend in Dane County, Wisconsin.",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2002,
+      2003,
+      2004,
+      2005,
+      2006,
+      2007,
+      2008,
+      2009,
+      2010,
+      2011,
+      2012,
+      2013,
+      2014,
+      2015,
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023
+     ],
+     "states": [
+      "WI"
+     ],
+     "kind": "trend",
+     "places": [
+      "55025"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Which states have the highest gonorrhea rates in 2023?",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2023
+     ],
+     "level": "state"
+    }
+   ]
+  },
+  {
+   "question": "What was Minnesota's chlamydia rate in 2015?",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2015
+     ],
+     "level": "state",
+     "places": [
+      "MN"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "How many HIV cases were diagnosed in Cook County, Illinois in 2022?",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2022
+     ],
+     "states": [
+      "IL"
+     ],
+     "places": [
+      "17031"
+     ],
+     "value": "cases"
+    }
+   ]
+  },
+  {
+   "question": "Lowest chlamydia rates in Vermont counties in 2023",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2023
+     ],
+     "states": [
+      "VT"
+     ],
+     "order": "lowest"
+    }
+   ]
+  },
+  {
+   "question": "How many Texas counties had a gonorrhea rate above 200 in 2022?",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2022
+     ],
+     "states": [
+      "TX"
+     ],
+     "kind": "count",
+     "limits": [
+      [
+       "rate",
+       ">",
+       200
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Which Florida counties had the highest HIV diagnosis rates from 2015 to 2019?",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2015,
+      2016,
+      2017,
+      2018,
+      2019
+     ],
+     "states": [
+      "FL"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Compare HIV prevalence in Dane and Milwaukee counties, Wisconsin, since 2018.",
+   "queries": [
+    {
+     "measure": "hiv_prevalence",
+     "years": [
+      2018,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023,
+      2024
+     ],
+     "states": [
+      "WI"
+     ],
+     "kind": "trend",
+     "places": [
+      "55025",
+      "55079"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "How many people are living with HIV in Fulton County, Georgia?",
+   "queries": [
+    {
+     "measure": "hiv_prevalence",
+     "years": [
+      2024
+     ],
+     "states": [
+      "GA"
+     ],
+     "places": [
+      "13121"
+     ],
+     "value": "cases"
+    }
+   ]
+  },
+  {
+   "question": "Which counties in Alabama had at least 100 syphilis cases in 2022?",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2022
+     ],
+     "states": [
+      "AL"
+     ],
+     "value": "cases",
+     "limits": [
+      [
+       "cases",
+       ">=",
+       100
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "question": "What year was syphilis highest in Milwaukee County?",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2000,
+      2001,
+      2002,
+      2003,
+      2004,
+      2005,
+      2006,
+      2007,
+      2008,
+      2009,
+      2010,
+      2011,
+      2012,
+      2013,
+      2014,
+      2015,
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023
+     ],
+     "states": [
+      "WI"
+     ],
+     "kind": "trend",
+     "places": [
+      "55079"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Which county in Kentucky saw the biggest drop in gonorrhea from 2015 to 2022?",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2015,
+      2022
+     ],
+     "states": [
+      "KY"
+     ],
+     "kind": "change",
+     "order": "lowest"
+    }
+   ]
+  },
+  {
+   "question": "Where does Milwaukee rank among Wisconsin counties for chlamydia in 2022?",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2022
+     ],
+     "states": [
+      "WI"
+     ],
+     "places": [
+      "55079"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "STI rates in Washington County, Oregon in 2021",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2021
+     ],
+     "states": [
+      "OR"
+     ],
+     "places": [
+      "41067"
+     ]
+    },
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2021
+     ],
+     "states": [
+      "OR"
+     ],
+     "places": [
+      "41067"
+     ]
+    },
+    {
+     "measure": "syphilis",
+     "years": [
+      2021
+     ],
+     "states": [
+      "OR"
+     ],
+     "places": [
+      "41067"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Which counties in Nebraska had zero HIV diagnoses in 2019?",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2019
+     ],
+     "states": [
+      "NE"
+     ],
+     "status": "zero"
+    }
+   ]
+  },
+  {
+   "question": "Rank the states by syphilis rate in 2021, lowest to highest.",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2021
+     ],
+     "level": "state",
+     "order": "lowest"
+    }
+   ]
+  },
+  {
+   "question": "What is the gonorrhea rate in Washington County?",
+   "stop": true
+  },
+  {
+   "question": "Highest HIV rates among Black men in Georgia in 2020",
+   "stop": true
+  },
+  {
+   "question": "Which cities in Texas have the most chlamydia?",
+   "stop": true
+  },
+  {
+   "question": "What was the HIV diagnosis rate in Miami, Florida in 2019?",
+   "stop": true
+  },
+  {
+   "question": "Median county chlamydia rate in Ohio in 2019",
+   "stop": true
+  },
+  {
+   "question": "Which Wisconsin counties had the highest chlamydia rate in 2031?",
+   "stop": true
+  },
+  {
+   "question": "Highest syphilis rates in Texas outside Harris County in 2022",
+   "stop": true
+  },
+  {
+   "question": "List the ten counties with the highest gonorrhea rates in Mississippi in 2020.",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2020
+     ],
+     "states": [
+      "MS"
+     ],
+     "top": 10
+    }
+   ]
+  },
+  {
+   "question": "Which county in Tennessee had the highest HIV prevalence in 2022?",
+   "queries": [
+    {
+     "measure": "hiv_prevalence",
+     "years": [
+      2022
+     ],
+     "states": [
+      "TN"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Rank Michigan's counties on syphilis in 2019.",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2019
+     ],
+     "states": [
+      "MI"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "What was the chlamydia rate for Maricopa County, Arizona, in 2010?",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2010
+     ],
+     "states": [
+      "AZ"
+     ],
+     "places": [
+      "04013"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "How many new HIV diagnoses did Harris County, Texas report in 2021?",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2021
+     ],
+     "states": [
+      "TX"
+     ],
+     "places": [
+      "48201"
+     ],
+     "value": "cases"
+    }
+   ]
+  },
+  {
+   "question": "Give me gonorrhea rates by year for Hennepin County, Minnesota from 2012 to 2018.",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2012,
+      2013,
+      2014,
+      2015,
+      2016,
+      2017,
+      2018
+     ],
+     "states": [
+      "MN"
+     ],
+     "kind": "trend",
+     "places": [
+      "27053"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "What are the 3 states with the lowest chlamydia rates in 2022?",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2022
+     ],
+     "level": "state",
+     "order": "lowest",
+     "top": 3
+    }
+   ]
+  },
+  {
+   "question": "How many counties in Kansas had their HIV prevalence suppressed in 2023?",
+   "queries": [
+    {
+     "measure": "hiv_prevalence",
+     "years": [
+      2023
+     ],
+     "states": [
+      "KS"
+     ],
+     "kind": "count"
+    }
+   ]
+  },
+  {
+   "question": "Which Louisiana parishes had the highest syphilis rates in 2023?",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2023
+     ],
+     "states": [
+      "LA"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Did chlamydia go down in King County, Washington between 2019 and 2021?",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2019,
+      2021
+     ],
+     "states": [
+      "WA"
+     ],
+     "kind": "change",
+     "places": [
+      "53033"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Which North Carolina counties saw the greatest percent increase in gonorrhea from 2014 to 2019?",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2014,
+      2019
+     ],
+     "states": [
+      "NC"
+     ],
+     "kind": "change",
+     "percent": true
+    }
+   ]
+  },
+  {
+   "question": "Counties in Indiana with more than 500 chlamydia cases in 2018",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2018
+     ],
+     "states": [
+      "IN"
+     ],
+     "value": "cases",
+     "limits": [
+      [
+       "cases",
+       ">",
+       500
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "question": "What was the syphilis rate in New Mexico in 2021?",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2021
+     ],
+     "level": "state",
+     "places": [
+      "NM"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "How does Nevada compare with Arizona on HIV diagnosis rates in 2023?",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2023
+     ],
+     "level": "state",
+     "places": [
+      "NV",
+      "AZ"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Which U.S. counties have the highest HIV prevalence?",
+   "queries": [
+    {
+     "measure": "hiv_prevalence",
+     "years": [
+      2024
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Show me every Colorado county where HIV diagnoses were suppressed in 2022.",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2022
+     ],
+     "states": [
+      "CO"
+     ],
+     "status": "suppressed"
+    }
+   ]
+  },
+  {
+   "question": "How many gonorrhea cases were there in Philadelphia, Pennsylvania in 2016?",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2016
+     ],
+     "states": [
+      "PA"
+     ],
+     "places": [
+      "42101"
+     ],
+     "value": "cases"
+    }
+   ]
+  },
+  {
+   "question": "Where in South Carolina was chlamydia worst in 2017?",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2017
+     ],
+     "states": [
+      "SC"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "How has HIV prevalence changed in Los Angeles County, California from 2010 to 2020?",
+   "queries": [
+    {
+     "measure": "hiv_prevalence",
+     "years": [
+      2010,
+      2020
+     ],
+     "states": [
+      "CA"
+     ],
+     "kind": "change",
+     "places": [
+      "06037"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Highest and lowest gonorrhea rates in Maine counties, 2022",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2022
+     ],
+     "states": [
+      "ME"
+     ]
+    },
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2022
+     ],
+     "states": [
+      "ME"
+     ],
+     "order": "lowest"
+    }
+   ]
+  },
+  {
+   "question": "Over the last five years, which Arkansas counties had the highest syphilis rates?",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2019,
+      2020,
+      2021,
+      2022,
+      2023
+     ],
+     "states": [
+      "AR"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Is the chlamydia rate higher in Polk County or Linn County, Iowa in 2020?",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2020
+     ],
+     "states": [
+      "IA"
+     ],
+     "places": [
+      "19153",
+      "19113"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "What's the trend in syphilis in Oregon since 2010?",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2010,
+      2011,
+      2012,
+      2013,
+      2014,
+      2015,
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023
+     ],
+     "level": "state",
+     "kind": "trend",
+     "places": [
+      "OR"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "How many counties in Montana had no syphilis cases in 2015?",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2015
+     ],
+     "states": [
+      "MT"
+     ],
+     "kind": "count"
+    }
+   ]
+  },
+  {
+   "question": "HIV diagnosis rates by race in Fulton County, Georgia",
+   "stop": true
+  },
+  {
+   "question": "Which rural counties in Kansas have the highest gonorrhea rates?",
+   "stop": true
+  },
+  {
+   "question": "What was the HIV rate in Springfield in 2020?",
+   "stop": true
+  },
+  {
+   "question": "How many people died of HIV in New York in 2019?",
+   "stop": true
+  },
+  {
+   "question": "Which counties in Utah are above the national average for chlamydia in 2021?",
+   "stop": true
+  },
+  {
+   "question": "Which Idaho counties had the highest hepatitis C rates in 2020?",
+   "stop": true
+  },
+  {
+   "question": "Which Virginia county had the highest syphilis rate in 2023?",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2023
+     ],
+     "states": [
+      "VA"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "I need the twenty Pennsylvania counties with the most gonorrhea cases, 2019.",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2019
+     ],
+     "states": [
+      "PA"
+     ],
+     "value": "cases",
+     "top": 20
+    }
+   ]
+  },
+  {
+   "question": "How bad was chlamydia in Shelby County, Tennessee in 2022?",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2022
+     ],
+     "states": [
+      "TN"
+     ],
+     "places": [
+      "47157"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Order the counties of New Jersey by HIV prevalence, lowest first, for 2021.",
+   "queries": [
+    {
+     "measure": "hiv_prevalence",
+     "years": [
+      2021
+     ],
+     "states": [
+      "NJ"
+     ],
+     "order": "lowest"
+    }
+   ]
+  },
+  {
+   "question": "What counties in Washington have the lowest gonorrhea rates in 2016?",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2016
+     ],
+     "states": [
+      "WA"
+     ],
+     "order": "lowest"
+    }
+   ]
+  },
+  {
+   "question": "Number of syphilis cases in Oklahoma County, Oklahoma, 2020",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2020
+     ],
+     "states": [
+      "OK"
+     ],
+     "places": [
+      "40109"
+     ],
+     "value": "cases"
+    }
+   ]
+  },
+  {
+   "question": "How many Missouri counties reported zero gonorrhea cases in 2012?",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2012
+     ],
+     "states": [
+      "MO"
+     ],
+     "kind": "count"
+    }
+   ]
+  },
+  {
+   "question": "Give me the HIV diagnosis rate in Suffolk County, Massachusetts for each year.",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2008,
+      2009,
+      2010,
+      2011,
+      2012,
+      2013,
+      2014,
+      2015,
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023,
+      2024
+     ],
+     "states": [
+      "MA"
+     ],
+     "kind": "trend",
+     "places": [
+      "25025"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Which South Dakota counties have the highest chlamydia rates?",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2023
+     ],
+     "states": [
+      "SD"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Which ten states had the highest rates of HIV diagnosis in 2022?",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2022
+     ],
+     "level": "state",
+     "top": 10
+    }
+   ]
+  },
+  {
+   "question": "By how much did syphilis rise in Clark County, Nevada from 2012 to 2022?",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2012,
+      2022
+     ],
+     "states": [
+      "NV"
+     ],
+     "kind": "change",
+     "places": [
+      "32003"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Where did gonorrhea fall the most in Louisiana between 2018 and 2023?",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2018,
+      2023
+     ],
+     "states": [
+      "LA"
+     ],
+     "kind": "change",
+     "order": "lowest"
+    }
+   ]
+  },
+  {
+   "question": "Is syphilis more common in Delaware or Maryland in 2023?",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2023
+     ],
+     "level": "state",
+     "places": [
+      "DE",
+      "MD"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Which Mississippi counties had a chlamydia rate of at least 1,000 in 2020?",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2020
+     ],
+     "states": [
+      "MS"
+     ],
+     "limits": [
+      [
+       "rate",
+       ">=",
+       1000
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Show HIV prevalence for Bronx, Kings and Queens counties, New York, in 2023.",
+   "queries": [
+    {
+     "measure": "hiv_prevalence",
+     "years": [
+      2023
+     ],
+     "states": [
+      "NY"
+     ],
+     "places": [
+      "36005",
+      "36047",
+      "36081"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Which California counties had their HIV diagnoses withheld in 2019?",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2019
+     ],
+     "states": [
+      "CA"
+     ],
+     "status": "suppressed"
+    }
+   ]
+  },
+  {
+   "question": "Combined 2018 to 2022 HIV diagnosis rate by county in South Carolina, highest first",
+   "queries": [
+    {
+     "measure": "hiv_diagnoses",
+     "years": [
+      2018,
+      2019,
+      2020,
+      2021,
+      2022
+     ],
+     "states": [
+      "SC"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "What's the worst county in the nation for syphilis in 2021?",
+   "queries": [
+    {
+     "measure": "syphilis",
+     "years": [
+      2021
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Chlamydia, gonorrhea and syphilis rates in Hinds County, Mississippi, 2023",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2023
+     ],
+     "states": [
+      "MS"
+     ],
+     "places": [
+      "28049"
+     ]
+    },
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2023
+     ],
+     "states": [
+      "MS"
+     ],
+     "places": [
+      "28049"
+     ]
+    },
+    {
+     "measure": "syphilis",
+     "years": [
+      2023
+     ],
+     "states": [
+      "MS"
+     ],
+     "places": [
+      "28049"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "How many counties in Alabama had fewer than 10 gonorrhea cases in 2021?",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2021
+     ],
+     "states": [
+      "AL"
+     ],
+     "kind": "count",
+     "limits": [
+      [
+       "cases",
+       "<",
+       10
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Plot out how chlamydia has trended in Honolulu County, Hawaii.",
+   "queries": [
+    {
+     "measure": "chlamydia",
+     "years": [
+      2000,
+      2001,
+      2002,
+      2003,
+      2004,
+      2005,
+      2006,
+      2007,
+      2008,
+      2009,
+      2010,
+      2011,
+      2012,
+      2013,
+      2014,
+      2015,
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023
+     ],
+     "states": [
+      "HI"
+     ],
+     "kind": "trend",
+     "places": [
+      "15003"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "How does Jefferson County, Kentucky rank nationally for gonorrhea in 2022?",
+   "queries": [
+    {
+     "measure": "gonorrhea",
+     "years": [
+      2022
+     ],
+     "places": [
+      "21111"
+     ]
+    }
+   ]
+  },
+  {
+   "question": "Which county in Arizona has the greatest number of people living with HIV in 2022?",
+   "queries": [
+    {
+     "measure": "hiv_prevalence",
+     "years": [
+      2022
+     ],
+     "states": [
+      "AZ"
+     ],
+     "value": "cases"
+    }
+   ]
+  },
+  {
+   "question": "HIV diagnoses in Orange County in 2020",
+   "stop": true
+  },
+  {
+   "question": "Which Texas counties near the Mexican border have the highest syphilis rates?",
+   "stop": true
+  },
+  {
+   "question": "What was the HIV death rate in Baltimore City, Maryland in 2018?",
+   "stop": true
+  },
+  {
+   "question": "Chlamydia among teenagers in Milwaukee County, Wisconsin",
+   "stop": true
+  },
+  {
+   "question": "Which month had the most gonorrhea in Ohio in 2019?",
+   "stop": true
+  },
+  {
+   "question": "What was the syphilis rate in Dane County, Wisconsin in 1995?",
+   "stop": true
+  },
+  {
+   "question": "Which counties in Georgia have more syphilis than Fulton County?",
+   "stop": true
   }
  ]
 }

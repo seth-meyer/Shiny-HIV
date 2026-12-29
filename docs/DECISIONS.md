@@ -1533,3 +1533,35 @@ planner").** `stif/planner.py`, `scripts/plan_analysis.py`; a command-line tool,
   asks once more after 20 seconds.
 - **No new dependency:** plain HTTP to localhost. smolagents was considered and left for multi-step requests, if ever.
 - No number, hash, report or app behaviour changes.
+
+**D-89 (2026-12-29) The planner answers questions about the published numbers with DuckDB (Seth: "build this infrastructure
+onto the planner branch").** `stif/query.py`; read by `planner._lookup`; same command, `scripts/plan_analysis.py`. It amends
+D-88 in one respect: such a question is answered at once, because reading a table changes nothing and takes a fraction of a
+second. An index or forecast is still only described.
+- **What it covers:** ranking counties or states, a value for a place, years side by side, change between two years (absolute
+  or percent), counts of suppressed / zero / published counties, and limits ("at least 20 cases"), on rates or cases of the
+  five measures.
+- **The model does not write SQL.** It picks from fixed options, and `query.sql` writes the statement from a checked `Query`
+  (fixed names, FIPS codes, numbers). A small model's SQL can be valid and wrong: `ORDER BY rate DESC` on this panel drops
+  every suppressed county without saying so. Where the question's own words settle a setting (years, limits, measure,
+  direction, places) code reads them and they win over the model.
+- **Rank ranges:** a suppressed HIV count is 1 to 4, so each county has an interval, and every ranking gives the best and
+  worst rank a county can have. Wisconsin 2018 HIV diagnoses: Milwaukee is first of the published rates (14.3) and between
+  1st and 6th in truth, because 21 counties are suppressed. Published values are never changed, and nothing is imputed.
+- **Not made up:** where CDC gives counts without rates (HIV in Connecticut before 2020; three South Dakota cells) no rate
+  is worked out. State figures are sums of the county data and say so; counties without data are named or counted.
+- **It stops** on conditions the data cannot honour (race, sex, age, cities, months, "near", "except", averages across
+  counties, shares), on a number in the question it cannot place, and on a county name it cannot find or that several
+  states have.
+- **Score** (`eval_planner.py --set lookup_test`; right = exactly the queries written by hand, or no answer where there
+  should be none). First unseen set: 26 of 30, with 3 WRONG RUNs, the worst reading
+  "every Colorado county" as Colorado County, Texas. Second, after fixes: 28 of 30, 2 WRONG RUNs (the right data, but not
+  cut to the 20 asked for, or one year instead of the trend). Third, after those fixes: 20 of 20. The first two sets are
+  now practice. The 84 D-88 questions were all right with the new routing. Claude wrote the questions, keys and code, so
+  expect less on other people's wording. One refusal in the third set (people over 50) was the model's alone; the code now
+  refuses it too, and any unrecognised adjective before "counties" ("wealthy counties"). Those two changes came after that
+  score; the saved replies to all 110 questions still give the right queries.
+- **DuckDB in local mode:** `stif/query.py` opens its own in-memory connection. `data_access.py` is unchanged (it must match
+  Shiny-TDA's copy), and the app still never loads DuckDB in local mode. Local files and data release v1.0.0 gave identical
+  results on the two queries compared.
+- No number, hash, report or app behaviour changes.

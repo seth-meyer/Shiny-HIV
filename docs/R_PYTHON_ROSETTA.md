@@ -287,4 +287,6 @@ Each row: what the Python in this project does, and the R you would write for th
 | Ask a local model for settings in a fixed shape | `planner.ask(question)`: two or three POSTs to Ollama's `/api/chat` with a JSON schema in `format` | `ellmer::chat_ollama(model = "qwen3.5")$chat_structured(question, type = settings_type)` |
 | Drop what the question does not say | `planner.grounded(question, reply)`: each value needs its own words in it (`planner.NAMED`) | `purrr::keep(reply, \(v) stringr::str_detect(question, cue))` |
 | Settings over the app's defaults | `planner.build(question, reply)`; `reply.get("base_year", DEFAULT_BASE_YEAR)` | `modifyList(default_config, reply)` |
+| Ask DuckDB about the published numbers (D-89) | `query.run(Query("hiv_diagnoses", (2018,), states=("WI",)))`; `query.sql(q)` is the statement | `DBI::dbGetQuery(DBI::dbConnect(duckdb::duckdb()), sql)` |
+| Rank with withheld counts (D-89) | `rank_best = 1 + (SELECT count(*) FROM m x WHERE x.id <> m.id AND x.lo > m.hi)`; `rank_worst` with `x.hi > m.lo` | `sapply(seq_along(lo), \(i) 1 + sum(lo[-i] > hi[i], na.rm = TRUE))`; `1 + sum(hi[-i] > lo[i], na.rm = TRUE)` |
 | Score a model on the question set | `scripts/eval_planner.py`: same configuration as the correct settings give | `mean(purrr::map2_lgl(plans, truth, identical))` |

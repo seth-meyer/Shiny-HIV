@@ -649,8 +649,13 @@
   `stif/planner.py`, `scripts/plan_analysis.py`, `scripts/eval_planner.py`, `tests/test_planner.py`,
   `tests/fixtures/planner_questions.json`. Committed on the branch `planner`, not pushed or merged; README, manual, website and version unchanged.
 
-**Next action:** Seth tries the planner on about ten questions in Seth's own words; any it gets wrong go into the practice
-set. (Still open from before: Seth names the last step of the 2.0.0 series.)
+- 2026-12-29: the planner answers questions about the published numbers with DuckDB (D-89): Seth's first own question, the
+  highest HIV diagnosis rates in Wisconsin in 2018, had been declined. New: `stif/query.py`, `tests/test_query.py`; changed:
+  `stif/planner.py`, the two planner scripts, the question file. `--sql` prints the statements, `--all` every row. Unseen
+  questions: 26 of 30, 28 of 30 after fixes, 20 of 20 after more. Full suite: 492 passed, 1 skipped. Committed on the branch `planner`, not pushed or merged.
+
+**Next action:** Seth asks the planner about ten more questions in Seth's own words, data questions included; any it gets wrong
+go into the practice set. (Still open from before: Seth names the last step of the 2.0.0 series.)
 
 ## Open questions for Seth
 

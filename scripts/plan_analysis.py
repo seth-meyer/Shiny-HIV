@@ -1,5 +1,7 @@
-"""Ask for an analysis in plain English and get the Shiny-HIV settings to approve (stif/planner.py, D-88). Runs nothing.
+"""Ask in plain English. A question about the published numbers is answered from the data with DuckDB (stif/query.py,
+D-89); a request for an analysis gets the Shiny-HIV settings to approve, and nothing is run (stif/planner.py, D-88).
 
+    uv run python scripts/plan_analysis.py "What are the highest HIV diagnosis rate counties in Wisconsin in 2018?"
     uv run python scripts/plan_analysis.py "Is chlamydia associated with HIV in Wisconsin, weighted by population?"
     uv run python scripts/plan_analysis.py --model gemma4 --reply "Forecast gonorrhea in Dane County, Wisconsin"
 
@@ -24,6 +26,8 @@ def main(argv=None) -> int:
     ap.add_argument("question")
     ap.add_argument("--model", default=planner.DEFAULT_MODEL, help=f"Ollama model (default {planner.DEFAULT_MODEL})")
     ap.add_argument("--reply", action="store_true", help="also print the model's own reply, before any check")
+    ap.add_argument("--all", action="store_true", help="show every row of a ranking, not the first 20")
+    ap.add_argument("--sql", action="store_true", help="also print the DuckDB statements, which run as they are")
     a = ap.parse_args(argv)
     try:
         reply = planner.ask(a.question, a.model)
@@ -33,7 +37,7 @@ def main(argv=None) -> int:
     if a.reply:
         print(f"{a.model} replied: {json.dumps(reply)}\n")
     ans = planner.build(a.question, reply)
-    print(planner.describe(ans))
+    print(planner.describe(ans, everything=a.all, show_sql=a.sql))
     return 0 if ans.ready or ans.declined else 1
 
 
