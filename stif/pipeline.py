@@ -184,6 +184,22 @@ def index_pdf(run: dict, author: str = "", archive: bool = True, appendix: bool 
     return pdf, rec
 
 
+def year_maps(run: dict, year: int) -> dict[str, bytes]:
+    """The report's two index maps for any year of a run, every year against the run's one base year: {"HIV": png, "STI":
+    png}. The report draws only the base year (D-57); 2024 STI values are forecasts and the title says so.
+    # R: purrr::map(years, ~ index_map(res, year = .x))"""
+    from . import pdf_figures
+    res = run["res"]
+    base = res["cfg"].base_year
+    sets = {"HIV": ("hiv_prevalence", "hiv_diagnoses"), "STI": ("gonorrhea", "chlamydia", "syphilis")}
+
+    def title(j: str, what: str) -> str:
+        tag = " (base year)" if year == base else " (forecast)" if year == 2024 and what == "STI" else ""
+        return f"{LABEL[j]}, {year}{tag}"
+    with BUILD_LOCK:
+        return {what: pdf_figures.index_map(res, [(j, year, title(j, what)) for j in js]) for what, js in sets.items()}
+
+
 def index_assets(run: dict, author: str = "", appendix: bool = True,
                  archive: bool = True, sections: list[str] | None = None, lasso: dict | None = None,
                  pooled=None) -> tuple[bytes, str]:

@@ -4,7 +4,9 @@
     uv run python scripts/extract_report.py --get map --hiv hiv_diagnoses "uv run python scripts/make_report.py index ..."
 
 The command is the one plan_analysis.py prints under "To run it", as it is or in quotes. The full report is kept in
-reports/ as always. Options go before the command:
+reports/ as always. For maps of several years give one command per base year, each in quotes: they are built at the same
+time, the maps are saved in reports/ as one image, and the reports are not kept (D-91). One command with `--map-years 2014
+2015 ...` maps those years from a single run and base year instead. Options go before the command:
 
     --get      slope (OLS slopes of the HIV index on the STI index), base_rate, map; forecast for a forecast report
     --region   R1,R2,...          --hiv   hiv_diagnoses,hiv_prevalence          --sti   chlamydia,gonorrhea,syphilis
@@ -43,7 +45,7 @@ def main(argv=None) -> int:
     if not a.command:
         ap.error("give the command printed under \"To run it\"")
     try:
-        kind = extract.parse_command(a.command)[0]
+        kind = extract.parse_commands(a.command)[0][0]
     except extract.ExtractError as exc:
         print(exc, file=sys.stderr)
         return 1

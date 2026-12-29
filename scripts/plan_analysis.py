@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -32,12 +33,38 @@ def _reply(prompt: str) -> str:
         return "n"
 
 
-def change_settings(plan: planner.Plan, question: str) -> planner.Plan:
-    """Go through the settings one by one. Enter keeps the value shown; "default" puts the app's own back."""
+def change_settings(plans: list[planner.Plan], question: str) -> list[planner.Plan]:
+    """Go through the settings of one state's run, or of its runs for several map years, one by one. Enter keeps the value
+    shown; "default" puts the app's own back. Maps are asked for their years, then for one base year or each its own."""
+    plan = plans[0]
+    maps = bool(re.search(planner.MAP, question, re.I)) and plan.kind == "index"
+    years = plan.settings.get("map_years") or [p.settings.get("base_year", planner.DEFAULT_BASE_YEAR) for p in plans]
+    base = plan.settings["base_year"] if "map_years" in plan.settings else None       # None: each map its own year
+    typed_for_maps: set = set()
     print(f"\n{planner.STATE_NAMES[plan.state]}. Enter keeps a setting; \"default\" restores the app's.")
     new: dict = {}
     for key in planner.CHOICES[plan.kind]:
         now = {a: b for a, b, _ in planner.change(plan, new, question).rows}
+        if maps and key == "base_year":
+            print(f"\nYears mapped: {', '.join(map(str, years))}")
+            while typed := _reply("  new value (one or more years, such as 2014-2017): "):
+                if got := planner.years_named(typed, *planner.MAP_YEARS)[0]:
+                    years = got
+                    typed_for_maps.add("map_years")
+                    break
+                print("  Give one or more four-digit years.")
+            print(f"\nIndex base year: {base or 'each map its own year'}")
+            while typed := _reply("  new value (one year for every map, or each): "):
+                try:
+                    base = None if typed.lower() == "each" else planner.DEFAULT_BASE_YEAR if typed.lower() == "default" \
+                        else planner.read_choice(plan.kind, key, typed)
+                    typed_for_maps.add("base_year")
+                    break
+                except ValueError as exc:
+                    print(f"  {exc}")
+            if base is None and "map_years" in typed_for_maps:
+                typed_for_maps.add("base_year")          # the base years follow the years mapped
+            continue
         label = planner.FIELD_LABEL[key]
         if key.startswith("regions_") and key != "regions_from" and not {**plan.settings, **new}.get("regions_from"):
             continue                             # years to draw regions from, when none are drawn
@@ -55,7 +82,9 @@ def change_settings(plan: planner.Plan, question: str) -> planner.Plan:
                 break
             except ValueError as exc:
                 print(f"  {exc}")
-    return planner.change(plan, new, question)
+    if maps:
+        return [planner.change(plan, {**new, **m}, question, {*new, *typed_for_maps}) for m in planner.map_settings(years, base)]
+    return [planner.change(plan, new, question)]
 
 
 def offer(ans: planner.Answer) -> int:
@@ -64,11 +93,12 @@ def offer(ans: planner.Answer) -> int:
         got = _reply(ASK if ans.ready else "Change the settings? c/n ").lower()[:1]
         if got == "y" and ans.ready:
             print()
-            return max(extract.answer([planner.command(p)], p.figures) for p in ans.plans)
+            return max(extract.answer([planner.command(p) for p in run], run[0].figures) for run in ans.runs)
         if got == "n":
             return 0
         if got == "c":
-            ans.plans = [change_settings(p, ans.question) for p in ans.plans]
+            ans.plans = [p for run in ans.runs for p in change_settings(run, ans.question)]
+            ans.notes = [n for n in ans.notes if not n.startswith("The report maps the index base year")]
             print("\n" + planner.describe(ans))
 
 

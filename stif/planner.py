@@ -40,6 +40,7 @@ from .config import (DEFAULT_BASE_YEAR, DEFAULT_INFERENCE, DEFAULT_MODE, DEFAULT
 
 OLLAMA = "http://localhost:11434"
 DEFAULT_MODEL = "qwen3.5"
+MAP_YEARS = (2008, 2024)                 # years with an index; 2024 STI values are forecasts
 BASE_YEARS = (2008, 2023)                # the limits of the app's "Index base year" control
 SMALLEST_FOR_INTERVAL = rs.SMALLEST_REGION       # fewer counties: no cluster-robust interval (D-31)
 FORECAST_COUNTIES = 10                   # the Forecasts tab opens on the 10 most populous counties (D-87)
@@ -164,7 +165,7 @@ MUST = {
     "pool": r"out-of-state",
 }
 FIELD_LABEL = {
-    "base_year": "Index base year", "weighted": "Population-weighted", "pop_source": "Population source",
+    "map_years": "Years mapped", "base_year": "Index base year", "weighted": "Population-weighted", "pop_source": "Population source",
     "pop_year": "Population base year", "suppression": "Suppressed counts", "inference": "Inference",
     "sti_2024": "2024 STI values", "regions_from": "Regions", "regions_first_year": "First year for regions",
     "regions_last_year": "Last year for regions", "target": "Infection to forecast", "forecast_year": "Year forecast",
@@ -358,6 +359,11 @@ class Answer:
     def ready(self) -> bool:
         return bool(self.plans or self.queries) and not self.problems and all(p.ready for p in self.plans)
 
+    @property
+    def runs(self) -> list[list[Plan]]:
+        """The plans by state. A state has more than one only when maps of several years are asked for (D-91)."""
+        return [[p for p in self.plans if p.state == st] for st in dict.fromkeys(p.state for p in self.plans)]
+
 
 _ANY_STATE = "|".join(sorted(STATE_NAMES.values(), key=len, reverse=True))
 
@@ -483,24 +489,47 @@ def build(question: str, reply: dict) -> Answer:
         ans.problems.append(f"Your question names {', '.join(left_out)}, but the model left it out. Ask about it again.")
     if not states and not left_out:
         ans.problems.append("Which state? Shiny-HIV runs one state at a time.")
-    if action == "index" and re.search(MAP, question, re.I) and "base_year" not in s:
-        years = sorted(set(re.findall(r"\b(?:19|20)\d\d\b", question)))
-        if len(years) > 1:
-            ans.problems.append(f"The report maps one year, the index base year. Which of {', '.join(years)}?")
-        elif years:
-            s["base_year"] = int(years[0])
-            ans.notes = [n for n in ans.notes if f"mentions {years[0]}," not in n]
-            ans.notes.append(f"The report maps the index base year, so {years[0]} is the base year of this run.")
-    ans.plans = [make_plan(action, st, s, question) for st in states]
+    each = [s]
+    if action == "index" and re.search(MAP, question, re.I):
+        years, fixed = map_years(question, s)
+        if years or fixed:
+            each = [{**s, **m} for m in map_settings(years or [fixed], fixed)]
+            ans.notes = [n for n in ans.notes if not re.search(r"mentions (?:19|20)\d\d, but", n)]
+            if len(years) == 1 and not fixed:
+                ans.notes.append(f"The report maps the index base year, so {years[0]} is the base year of this run.")
+    ans.plans = [make_plan(action, st, one, question) for st in states for one in each]
     if len(states) > 1:
         ans.notes.append("Each state is a separate run with its own regions and base; no test compares the states.")
     return ans
 
 
+def map_years(question: str, s: dict) -> tuple[list[int], int | None]:
+    """The years a map question asks for, and the base year if it sets one apart ("base year 2010", "relative to 2010").
+    Years given for the population or for drawing regions are not map years."""
+    m = re.search(rf"\b(?:(?:base|reference) year|relative to|indexed to|base)(?: of| is| =|:|=)?\s*{_YEAR}\b"
+                  rf"(?!\s*(?:,|and|or|to|through|-|–)\s*(?:and )?(?:19|20)\d\d)|"
+                  rf"\b{_YEAR} (?:as (?:the |a )?)?(?:single )?(?:base|reference)(?: year)?\b", question, re.I)
+    fixed = int(m.group(1) or m.group(2)) if m else None
+    text = question[:m.start()] + " " + question[m.end():] if m else question
+    used = {s[k] for k in ("pop_year", "regions_first_year", "regions_last_year") if k in s}
+    years = years_named(text, *MAP_YEARS)[0] if not used else sorted(
+        {int(y) for y in re.findall(rf"\b{_YEAR}\b", text)} - used)
+    return years, fixed
+
+
+def map_settings(years: list[int], base: int | None) -> list[dict]:
+    """The runs that map `years`: one run with one base year, or with base=None one run per year, each its own base (D-91).
+    # R: if (is.null(base)) lapply(years, \\(y) list(base_year = y)) else list(list(base_year = base, map_years = years))"""
+    if base is None:
+        return [{"base_year": y, "map_years": None} for y in years]
+    return [{"base_year": base, "map_years": None if years == [base] else list(years)}]
+
+
 def make_plan(kind: str, state: str, settings: dict, question: str) -> Plan:
     """One state's plan from checked settings, with the figures the question asks to see."""
+    settings = {k: v for k, v in settings.items() if v is not None}
     plan = (_index_plan if kind == "index" else _forecast_plan)(state, settings)
-    plan.settings = dict(settings)
+    plan.settings = settings
     figures_named(question, plan)
     return plan
 
@@ -559,9 +588,28 @@ def figures_named(question: str, plan: Plan) -> None:
         plan.notes = [n for n in plan.notes if not n.startswith("The run estimates")]
         plan.notes.append("The report's map shows each county's index (its rate over its region's base-year mean), shaded "
                           "within each region; it is not a map of the rates themselves.")
+        _check_map_years(plan, hiv, stis)
     if get == "slope" and says(r"\bp-?values?\b"):
         plan.notes.append("The report gives each slope with its 95% interval, not a p-value.")
     plan.figures = extract.Target(get, tuple(regions), hiv, stis)
+
+
+def _check_map_years(plan: Plan, hiv: tuple, stis: tuple) -> None:
+    """Years mapped from one run need a value to map; the base year has been checked already."""
+    years = plan.settings.get("map_years", [])
+    shown = [*(hiv or (() if stis else HIV_MEASURES)), *(stis or (() if hiv else STIS))]
+    d = data.state_frame(plan.state, "exclude")
+    have = set(d.loc[d["disease"].isin(shown) & d["rate"].notna(), "year"])
+    if 2024 in years and any(m in STIS for m in shown):
+        if plan.config.forecast_2024:
+            plan.notes.append("STI maps of 2024 show forecasts, not published figures.")
+            have.add(2024)
+        else:
+            plan.problems.append("There are no 2024 STI values to map without the 2024 forecast.")
+    gone = [y for y in years if not MAP_YEARS[0] <= y <= MAP_YEARS[1] or y not in have]
+    if gone:
+        plan.problems.append(f"There is nothing to map in {', '.join(map(str, gone))}; the index covers {MAP_YEARS[0]} to "
+                             f"{MAP_YEARS[1]}, where rates are published.")
 
 
 CHOICES = {"index": INDEX_FIELDS, "forecast": FORECAST_FIELDS}
@@ -608,11 +656,12 @@ def read_choice(kind: str, key: str, text: str):
     return list(dict.fromkeys(out)) if many else out[0]
 
 
-def change(plan: Plan, new: dict, question: str) -> Plan:
-    """The plan again with settings changed by hand; None puts a setting back to its default. Every check runs again."""
+def change(plan: Plan, new: dict, question: str, typed: set | None = None) -> Plan:
+    """The plan again with settings changed by hand; None puts a setting back to its default. Every check runs again.
+    `typed` names the settings to mark as changed, when `new` holds others too."""
     s = {k: v for k, v in {**plan.settings, **new}.items() if v is not None}
     out = make_plan(plan.kind, plan.state, s, question)
-    mine = {FIELD_LABEL[k] for k, v in new.items() if v is not None}
+    mine = {FIELD_LABEL[k] for k, v in new.items() if v is not None and (typed is None or k in typed)}
     out.rows = [(a, b, "your change" if a in mine else c) for a, b, c in out.rows]
     return out
 
@@ -1004,6 +1053,8 @@ def _index_plan(state: str, s: dict) -> Plan:
     except rs.SuggestError as exc:
         p.problems.append(str(exc))
         cfg = None
+    if "map_years" in s:
+        _row(p, s, "map_years", ", ".join(map(str, s["map_years"])))
     _row(p, s, "base_year", str(base))
     _row(p, s, "weighted", "yes" if weighted else "no", None if "weighted" in s else IMPLIED if about_pop else DEFAULT)
     if weighted:
@@ -1127,6 +1178,7 @@ def command(plan: Plan) -> str:
         a += [] if c.forecast_2024 else ["--no-forecast-2024"]
         if c.region_source is not None:
             a += ["--suggest", c.region_source.metric, "--suggest-window", *c.region_source.years]
+        a += ["--map-years", *plan.settings["map_years"]] if plan.settings.get("map_years") else []
     else:
         sp = c.spec
         a += ["--mode", sp.mode, "--target", sp.target, "--models", *c.models, "--covariates", *sp.covariates,
@@ -1151,12 +1203,26 @@ def describe(ans: Answer, everything: bool = False, show_sql: bool = False) -> s
         out.append(f"Source: CDC AtlasPlus county data, {data.STORE.label()}." if ans.ready else
                    "Not answered: settle the problems above and ask again.")
         return "\n".join(out)
-    for p in ans.plans:
+    for run in ans.runs:
+        p, ok = run[0], all(x.ready for x in run) and not ans.problems
         out += [f"{'STI Index' if p.kind == 'index' else 'Forecast'}: {STATE_NAMES[p.state]}", ""]
-        w = max((len(r[1]) for r in p.rows), default=0)
-        out += [f"  {a:<23} {b:<{min(w, 70)}}  [{c}]" for a, b, c in p.rows]
-        out += [f"  Note: {n}" for n in p.notes] + [f"  PROBLEM: {n}" for n in p.problems]
-        if p.ready and not ans.problems:
+        rows = [(a, ", ".join(dict.fromkeys(b for x in run for k, b, _ in x.rows if k == a)), c) for a, _, c in p.rows]
+        w = max((len(r[1]) for r in rows), default=0)
+        out += [f"  {a:<23} {b:<{min(w, 70)}}  [{c}]" for a, b, c in rows]
+        out += [f"  {tag}: {n}" for tag, k in (("Note", "notes"), ("PROBLEM", "problems"))
+                for n in dict.fromkeys(n for x in run for n in getattr(x, k))]
+        if len(run) > 1:
+            out.append(f"  Note: The report maps only its base year, so this is {len(run)} reports, one per year, each with that "
+                       f"year as its base; {extract.AT_ONCE} are built at a time. The maps are saved as one image and the reports "
+                       "are not kept. To map every year against one base year, in one run, add for example \"base year "
+                       f"{run[0].settings['base_year']}\", or answer c.")
+        elif "map_years" in p.settings:
+            out.append("  Note: Every year is mapped from one run with one base year. The maps are saved as one image and the "
+                       "report is not kept.")
+        if ok and (len(run) > 1 or "map_years" in p.settings):
+            out += ["", "  To run them:" if len(run) > 1 else "  To run it:", f"  queryextract {shlex.join(p.figures.flags())} \\",
+                    " \\\n".join(f"    {shlex.quote(command(x))}" for x in run)]
+        elif ok:
             out += ["", "  To run it:", f"  {command(p)}"]
             if p.figures:
                 out += ["", "  To run it and see only what you asked for:",
