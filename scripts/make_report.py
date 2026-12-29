@@ -38,6 +38,9 @@ from stif.config import (FORECAST_TARGETS, MODELS, POOLS, POP_SOURCES, STIS, SUP
 
 def _index_args(ix):
     ix.add_argument("--base-year", type=int, default=2019)
+    ix.add_argument("--map-years", nargs="+", type=int, default=[], metavar="YEAR",
+                    help="with --assets: also draw this run's index maps for these years, into DIR/maps (D-91); the report "
+                         "itself maps only the base year")
     ix.add_argument("--weighted", action="store_true")
     ix.add_argument("--pop-source", default="atlas_total", choices=list(POP_SOURCES))
     ix.add_argument("--pop-year", type=int)
@@ -84,6 +87,8 @@ def main(argv=None) -> int:
         p.add_argument("--no-appendix", action="store_true", help="leave the mathematical appendix out")
         p.add_argument("--assets", type=Path, metavar="DIR",
                        help="also write the Report Assets zip (report.qmd, figures, tables) into DIR")
+        p.add_argument("--assets-only-there", action="store_true",
+                       help="with --assets: keep no second copy of that zip under reports/ (scripts/extract_report.py)")
     _index_args(sub.choices["index"])
     fp = sub.choices["forecast"]
     fp.add_argument("--target", default="hiv_diagnoses", choices=list(FORECAST_TARGETS))
@@ -103,6 +108,8 @@ def main(argv=None) -> int:
     fp.add_argument("--sections", nargs="*", default=list(reports.ML_SECTION_LABELS),
                     choices=list(reports.ML_SECTION_LABELS))
     a = ap.parse_args(argv)
+    if getattr(a, "map_years", None) and not a.assets:
+        ap.error("--map-years draws maps into the --assets folder; give one")
     st = a.state.upper()
 
     if a.kind == "index":
@@ -132,7 +139,7 @@ def main(argv=None) -> int:
         pooled = po.PooledConfig(tuple(a.pooled_years)) if a.pooled_years else None
         kw = dict(author=a.author, appendix=not a.no_appendix, sections=a.sections, lasso=lasso, pooled=pooled)
         pdf, rec = pipeline.index_pdf(run, **kw)
-        assets = (lambda: pipeline.index_assets(run, **kw))
+        assets = (lambda: pipeline.index_assets(run, **kw, archive=not a.assets_only_there))
         code = (lambda langs: pipeline.index_code(
             run, langs, lasso=lasso["cfg"] if lasso else None,
             pooled=(pooled or po.PooledConfig(po.main_years(run["res"]))) if "pooled_ols" in secs else None,
@@ -152,7 +159,8 @@ def main(argv=None) -> int:
         basket = a.basket or run["pool"][:8]
         ctx = pipeline.ml_context(run, year_t, a.county or basket[0], basket)
         pdf, rec = pipeline.ml_pdf(ctx, a.sections, author=a.author, appendix=not a.no_appendix)
-        assets = (lambda: pipeline.ml_assets(ctx, a.sections, author=a.author, appendix=not a.no_appendix))
+        assets = (lambda: pipeline.ml_assets(ctx, a.sections, author=a.author, appendix=not a.no_appendix,
+                                             archive=not a.assets_only_there))
         code = (lambda langs: pipeline.ml_code(ctx, a.sections, None, langs)) if a.code is not None else None
     print(f"{rec['report_type']} {st}: configuration {rec['config_hash']}, archived under reports/")
     if a.out:
@@ -162,7 +170,11 @@ def main(argv=None) -> int:
         zbytes, name = assets()
         a.assets.mkdir(parents=True, exist_ok=True)
         (a.assets / name).write_bytes(zbytes)
-        print(f"report assets {a.assets / name} (also archived under reports/)")
+        print(f"report assets {a.assets / name}{'' if a.assets_only_there else ' (also archived under reports/)'}")
+        for y in getattr(a, "map_years", []):
+            (a.assets / "maps").mkdir(exist_ok=True)
+            for what, png in pipeline.year_maps(run, y).items():
+                (a.assets / "maps" / f"{what}_{y}.png").write_bytes(png)
     if code:
         zbytes, name = code(a.code or ["python", "r"])
         print(f"reproduction code {name} archived under reports/")

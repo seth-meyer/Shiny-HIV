@@ -267,6 +267,14 @@
 - [x] Merged (PR 22, 0721659) and released 2026-12-19 on Seth's instruction; app, all 17 manual pages and website read back live
 - [x] Archived on Zenodo: 10.5281/zenodo.25435989 (tag `shiny-hiv-2.0.0`), with an abstract of what the app does
 
+## v2.1.0 (2026-12-29): questions in plain English, for local use (D-88 to D-92)
+
+- [x] A local model (Ollama, `qwen3.5`) reads a question; code checks it and gives settings and a command (D-88)
+- [x] Questions about the published numbers answered with DuckDB (D-89)
+- [x] `queryextract`: the report built in the background, only the figures asked for printed (D-90); maps of several years (D-91)
+- [x] README section with the requirements; not in the live app (D-92), so app and manual stay at 2.0.0
+- [x] No number or configuration hash changes
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -644,7 +652,24 @@
   where it applies (STI Index; Forecasts then uses published values). README screenshot retaken. Text only: version stays
   2.0.0, no number or hash changes. Manual runs refreshed; app and manual redeployed.
 
-**Next action:** Seth names the last step of this series (2.0.0 was "next to last").
+- 2026-12-28: planner built (D-88): `uv run python scripts/plan_analysis.py "question"` gives checked settings and the command
+  to run them, using a local Ollama model (`qwen3.5`). 29 of 30 unseen questions right, none wrong and ready to run. New files:
+  `stif/planner.py`, `scripts/plan_analysis.py`, `scripts/eval_planner.py`, `tests/test_planner.py`,
+  `tests/fixtures/planner_questions.json`.
+
+- 2026-12-29: the planner answers questions about the published numbers with DuckDB (D-89): Seth's first own question, the
+  highest HIV diagnosis rates in Wisconsin in 2018, had been declined. New: `stif/query.py`, `tests/test_query.py`; changed:
+  `stif/planner.py`, the two planner scripts, the question file. `--sql` prints the statements, `--all` every row. Unseen
+  questions: 26 of 30, 28 of 30 after fixes, 20 of 20 after more. Full suite: 492 passed, 1 skipped.
+- 2026-12-29: `queryextract` (D-90): after a question that asks for a figure or a map, `queryshiny` asks y/n/c, builds the report
+  and prints only what was asked, read from the report's own tables. "Suppressed" alone means HIV diagnoses. New:
+  `stif/extract.py`, `scripts/extract_report.py`, `tests/test_extract.py`; `~/.zshrc` has the function. Full suite: 523 passed, 1 skipped.
+- 2026-12-29: maps of several years in one image (D-91): one report per year at the same time, or one run when the question names a
+  base year. Only the combined PNG is kept. Both ways run live on Seth's Minnesota question, 2014 to 2017. Full suite: 538 passed, 1 skipped.
+- 2026-12-29: released as 2.1.0 on GitHub at Seth's instruction (D-92). The live app and the manual are not redeployed.
+
+**Next action:** Seth asks the planner about ten more questions in Seth's own words, data questions included; any it gets wrong
+go into the practice set. (Still open from before: Seth names the last step of the 2.0.0 series.)
 
 ## Open questions for Seth
 
@@ -761,3 +786,6 @@
     neighbours greedily ends in one region. Accept (the app suggests a smaller minimum), or add a search that can undo a join?
 39. [Closed 2026-12-19, D-86: STI rates stay the default; the cost is explained.] (2026-12-19, D-86) STI-drawn regions are unbiased but their standard errors were 1.6 to 1.8 times those of geographic
     regions. Keep "Suggested from STI rates" as the selected source?
+40. (2026-12-28, D-88) `scripts/make_report.py` treats suppressed counts as `exclude` unless told otherwise; the app's default is
+    `impute` (D-44). The same state gives different numbers from the two. Change the script's default to `impute` for index
+    reports, or keep it (old commands keep their results) and say so in its help?

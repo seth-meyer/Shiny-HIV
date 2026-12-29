@@ -100,6 +100,9 @@ The same settings, if you ever switch to the GitHub integration instead (Publish
 Long fits already run in ExtendedTasks (rule 5); their threads use their session's connection through their own
 cursors.
 
+**Not on the hosted app:** questions in plain English (`stif/planner.py`, `query.py`, `extract.py`, D-88 to D-92) need Ollama and
+`qwen3.5` on the same computer. The app does not import these files, so 2.1.0 needs no redeploy and the hosted app stays at 2.0.0.
+
 ## Making a data release
 
 ```bash

@@ -279,3 +279,17 @@ Each row: what the Python in this project does, and the R you would write for th
 | Lower the minimum when 5 leaves one region | `region_suggest.suggest()`: `partition(v, nbr, k, 5)`, then `partition(v, nbr, k, 3)` | `lab <- suggestion_merge(L, N, 5, 4); if (length(unique(lab)) < 2) lab <- suggestion_merge(L, N, 3, 4)` |
 | Share of variance between regions | `region_suggest.between_share(L, lab)` | `summary(lm(L ~ factor(region)))$r.squared` |
 | Suggest, then compute | `pipeline.suggested_index_config(state, RegionSource("chlamydia", (2008, 2023)))` | `suggest_regions()` then `assignment <- split(fips, region)` |
+
+## Planner (2026-12-28, D-88)
+
+| Step | Python (this project) | R |
+|---|---|---|
+| Ask a local model for settings in a fixed shape | `planner.ask(question)`: two or three POSTs to Ollama's `/api/chat` with a JSON schema in `format` | `ellmer::chat_ollama(model = "qwen3.5")$chat_structured(question, type = settings_type)` |
+| Drop what the question does not say | `planner.grounded(question, reply)`: each value needs its own words in it (`planner.NAMED`) | `purrr::keep(reply, \(v) stringr::str_detect(question, cue))` |
+| Settings over the app's defaults | `planner.build(question, reply)`; `reply.get("base_year", DEFAULT_BASE_YEAR)` | `modifyList(default_config, reply)` |
+| Ask DuckDB about the published numbers (D-89) | `query.run(Query("hiv_diagnoses", (2018,), states=("WI",)))`; `query.sql(q)` is the statement | `DBI::dbGetQuery(DBI::dbConnect(duckdb::duckdb()), sql)` |
+| Rank with withheld counts (D-89) | `rank_best = 1 + (SELECT count(*) FROM m x WHERE x.id <> m.id AND x.lo > m.hi)`; `rank_worst` with `x.hi > m.lo` | `sapply(seq_along(lo), \(i) 1 + sum(lo[-i] > hi[i], na.rm = TRUE))`; `1 + sum(hi[-i] > lo[i], na.rm = TRUE)` |
+| Run a report and read figures from it (D-90) | `extract.answer([command], Target("slope", ("R2",)))`: `subprocess` with a list, then `pd.read_csv` on the report's tables | `system2("Rscript", args)`; `readr::read_csv("tables/tab03-....csv")` |
+| Build several reports at once (D-91) | `asyncio.gather` over `asyncio.create_subprocess_exec`, with `asyncio.Semaphore(4)` | `future::plan(multisession, workers = 4)`; `future.apply::future_lapply(jobs, build_report)` |
+| Join map images (D-91) | `PIL.Image.new(...)`, `page.paste(map, (x, y))` | `magick::image_append(magick::image_read(files), stack = TRUE)` |
+| Score a model on the question set | `scripts/eval_planner.py`: same configuration as the correct settings give | `mean(purrr::map2_lgl(plans, truth, identical))` |

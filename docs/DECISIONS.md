@@ -1508,3 +1508,99 @@ prompt is verbatim in `Changelog/2026-12-19-suggest-regions-prompt.md`. Core: `s
 - **Not changed:** data release v1.0.0 (immutable; it still holds the files), `data_release.json`, the Data Reconstruction Kit and
   the data build scripts, which must be able to rebuild that release; `docs/` history and provenance.
 - `tests/test_retired_terms.py` checks the sources for the terms and the hashes for equality.
+
+**D-88 (2026-12-28) A local language model can fill in the settings, and nothing else: the planner (Seth: "Build the
+planner").** `stif/planner.py`, `scripts/plan_analysis.py`; a command-line tool, not part of the app and not in a release.
+- **What it does:** a question in plain English gives the STI Index or Forecast settings, each marked *your question*, *app
+  default* or *implied*, with the problems and warnings, and the `make_report.py` command that runs exactly that. It runs
+  nothing. The model (Ollama, on this computer; `qwen3.5` by default) only says which settings the question states.
+- **Why the checks:** asked for "the Wisconsin index, population weighted", Qwen 3.5 added a base year of 2010. So every
+  value needs its own words in the question (`planner.NAMED`); one without them is dropped and reported, and words with no
+  setting to match them stop the plan (`planner.MUST`). A forecast needs its infection named: asked for HIV prevalence or
+  hepatitis C, the model answered HIV diagnoses.
+- **Suppression:** the printed command always states `--mode`, because `make_report.py` defaults to `exclude` and the app to
+  `impute` (D-44). That difference is unchanged here (open question 40).
+- **It declines** causal questions, choosing settings by their result, and data the app lacks. An index plan says how many
+  slopes the run estimates and that all are to be reported.
+- **Score** (`scripts/eval_planner.py`; right = the same configurations and problems as the correct settings give). First
+  set of unseen questions: 19 of 30, with 3 plans that were ready to run but wrong. After the checks above were made
+  specific to each value, on 30 new unseen questions: 29 of 30, none of them wrong and ready to run (the miss declined
+  "Predict gonorrhea in St. Louis, Missouri" instead of asking city or county). One model, one run at temperature 0, and
+  Claude wrote the questions, the prompt and the checks, so expect less on other people's wording. The first set's
+  questions are now practice questions (54, all right after the changes made on them).
+- **Ollama 0.40.26 with `qwen3.5`** sometimes stops replying until the model is unloaded, for a reason not found
+  ("thinking" or an `anyOf` shape seemed to bring it on; it also happened without either). `planner._chat` unloads it and
+  asks once more after 20 seconds.
+- **No new dependency:** plain HTTP to localhost. smolagents was considered and left for multi-step requests, if ever.
+- No number, hash, report or app behaviour changes.
+
+**D-89 (2026-12-29) The planner answers questions about the published numbers with DuckDB (Seth: "build this infrastructure
+onto the planner branch").** `stif/query.py`; read by `planner._lookup`; same command, `scripts/plan_analysis.py`. It amends
+D-88 in one respect: such a question is answered at once, because reading a table changes nothing and takes a fraction of a
+second. An index or forecast is still only described.
+- **What it covers:** ranking counties or states, a value for a place, years side by side, change between two years (absolute
+  or percent), counts of suppressed / zero / published counties, and limits ("at least 20 cases"), on rates or cases of the
+  five measures.
+- **The model does not write SQL.** It picks from fixed options, and `query.sql` writes the statement from a checked `Query`
+  (fixed names, FIPS codes, numbers). A small model's SQL can be valid and wrong: `ORDER BY rate DESC` on this panel drops
+  every suppressed county without saying so. Where the question's own words settle a setting (years, limits, measure,
+  direction, places) code reads them and they win over the model.
+- **Rank ranges:** a suppressed HIV count is 1 to 4, so each county has an interval, and every ranking gives the best and
+  worst rank a county can have. Wisconsin 2018 HIV diagnoses: Milwaukee is first of the published rates (14.3) and between
+  1st and 6th in truth, because 21 counties are suppressed. Published values are never changed, and nothing is imputed.
+- **Not made up:** where CDC gives counts without rates (HIV in Connecticut before 2020; three South Dakota cells) no rate
+  is worked out. State figures are sums of the county data and say so; counties without data are named or counted.
+- **It stops** on conditions the data cannot honour (race, sex, age, cities, months, "near", "except", averages across
+  counties, shares), on a number in the question it cannot place, and on a county name it cannot find or that several
+  states have.
+- **Score** (`eval_planner.py --set lookup_test`; right = exactly the queries written by hand, or no answer where there
+  should be none). First unseen set: 26 of 30, with 3 WRONG RUNs, the worst reading
+  "every Colorado county" as Colorado County, Texas. Second, after fixes: 28 of 30, 2 WRONG RUNs (the right data, but not
+  cut to the 20 asked for, or one year instead of the trend). Third, after those fixes: 20 of 20. The first two sets are
+  now practice. The 84 D-88 questions were all right with the new routing. Claude wrote the questions, keys and code, so
+  expect less on other people's wording. One refusal in the third set (people over 50) was the model's alone; the code now
+  refuses it too, and any unrecognised adjective before "counties" ("wealthy counties"). Those two changes came after that
+  score; the saved replies to all 110 questions still give the right queries.
+- **DuckDB in local mode:** `stif/query.py` opens its own in-memory connection. `data_access.py` is unchanged (it must match
+  Shiny-TDA's copy), and the app still never loads DuckDB in local mode. Local files and data release v1.0.0 gave identical
+  results on the two queries compared.
+- No number, hash, report or app behaviour changes.
+
+**D-90 (2026-12-29) `queryextract`: build the report and print only the figures asked for (Seth: "extracts the requested
+information from the resulting report in the background, before reporting it in the terminal").** `stif/extract.py`,
+`scripts/extract_report.py`, and a y/n/c prompt in `scripts/plan_analysis.py`. Not connected to the app.
+- **When it is offered:** the question asks for a slope, coefficient, interval, base-year rate, a numbered or named region, a
+  map, or a forecast for a named county. The question's words decide this, not the model. y runs it, n stops, c goes through
+  every setting (Enter keeps it) and asks again; a plan with a problem cannot be approved.
+- **Where the numbers come from:** the printed `make_report.py` command is run as it is, and the answer is read from that
+  report's own tables and figures (Report Assets), with the table number. Nothing is worked out again. The PDF is kept in
+  `reports/` as always. Only this project's `make_report.py` can be run, from a list of arguments, never through a shell.
+- **Slopes:** if the question does not name the HIV measure or the STI, every matching slope is shown (Region 2 of California
+  has six), each with its interval, degrees of freedom, partial R² and the slope with county effects too, and how many of the
+  report's slopes these are. Picking one would be picking a result.
+- **Maps** are the report's base-year index maps, so a year in a map question becomes the base year, and the output says the
+  map shows the index within each region, not the rate. HIV diagnoses and prevalence share one figure. A map of rates does
+  not exist in the reports; it would be new work.
+- **"Suppressed" without an infection means HIV diagnoses** (Seth), and the answer says so. Asking to list suppressed and zero
+  counties together stops; asking how many answers both.
+- **Fixed on the way:** "OLS coefficient" no longer sets the 2024 STI method to OLS; that now needs "2024" in the question.
+- `make_report.py --assets-only-there` keeps no second zip in `reports/`. No number, hash, report or app behaviour changes.
+
+**D-91 (2026-12-29) Maps of several years in one image (Seth: "run four reports using asyncio, pull the images, delete the
+residual report, combine the files"; then: "check across multiple years using a single defined base year").**
+- **No base year in the question:** one report per year, each with that year as its base, up to four at a time (`asyncio`
+  subprocesses; about 0.7 GB and one core each). If one fails, the others are stopped and nothing is saved.
+- **A base year set apart** ("2014 to 2017, base year 2015", "relative to 2015"): one run, and `make_report.py --map-years`
+  draws every year from it with the report's own map function (`pipeline.year_maps`). 2024 STI maps are labelled forecasts.
+- **What is kept:** one PNG in `reports/`, with the configuration hashes printed on it and the full records in its metadata.
+  The reports are never written there (`SHINY_HIV_REPORT_ARCHIVE=off` for those runs), so nothing has to be deleted. A map of
+  one year still keeps its report, as in D-90.
+- **The two ways give nearly the same shades,** because each region is shaded within its own 2008-2024 range, which cancels the
+  base. In Minnesota, base 2014 against 2017, no county-year moved by more than 5% of its region's range; the rest is
+  imputation, which averages rate over base within each imputation. What the base changes is the index's scale.
+- `c` asks for the years mapped, then for one base year or "each". No number, hash, report or app behaviour changes.
+
+**D-92 (2026-12-29) Questions in plain English are released in 2.1.0 for local use only (Seth).** They need Ollama and `qwen3.5`
+on the same computer. On Posit Connect Cloud they would need a language model running somewhere else, so they do not go into the
+live app; the code is in the repository for anyone who runs it locally. The app and its results are the same as in 2.0.0, so the
+hosted app and the manual are not redeployed.
