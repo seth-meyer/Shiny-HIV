@@ -274,6 +274,8 @@
 - [x] `queryextract`: the report built in the background, only the figures asked for printed (D-90); maps of several years (D-91)
 - [x] README section with the requirements; not in the live app (D-92), so app and manual stay at 2.0.0
 - [x] No number or configuration hash changes
+- [x] Merged (PR 26, d939bdc) and released on GitHub 2026-12-29 on Seth's instruction; archived on Zenodo as
+      10.5281/zenodo.25769436 (tag `shiny-hiv-2.1.0`), Seth as the only creator
 
 ## Where we left off
 
