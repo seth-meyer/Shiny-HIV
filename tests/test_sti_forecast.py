@@ -219,3 +219,17 @@ def test_scatter_year_filter_hides_points_but_keeps_the_slope(nh_ml):
     line = slope_lines[regs.index(reg)]                                     # chlamydia row: one line per region
     slope_drawn = (line.y[1] - line.y[0]) / (line.x[1] - line.x[0])
     assert slope_drawn == pytest.approx(s, rel=1e-9)                           # still the full-sample slope
+
+
+def test_trends_build_without_2024_forecasts():
+    """With the 2024 STI forecasts off there are no bands: the empty table must still hold numbers, or np.isfinite
+    stops the trends figure of the PDF and Report Assets with a TypeError (2027-01-02)."""
+    from stif import pipeline, sti_forecast as sf
+    run = pipeline.run_index(pipeline.default_index_config("NH", mode="exclude", inference="CR2",
+                                                           forecast_2024=False))
+    bd = sf.bands(run["res"])
+    assert bd.empty and not (np.isfinite(bd["lo"]) & np.isfinite(bd["hi"])).any()
+    pdf, _ = pipeline.index_pdf(run, archive=False, appendix=False, sections=["trends"])
+    assert pdf[:5] == b"%PDF-"
+    zbytes, _ = pipeline.index_assets(run, archive=False, appendix=False, sections=["trends"])
+    assert zbytes[:2] == b"PK"

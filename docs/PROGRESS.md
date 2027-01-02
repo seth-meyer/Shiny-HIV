@@ -672,6 +672,11 @@
 - 2026-12-29: released as 2.1.0 on GitHub at Seth's instruction (D-92), then on the live app, the manual (new part of
   page 2) and the website the same day: every release now goes everywhere at once (D-93).
 
+- 2027-01-02: fixed the STI Index PDF and Report Assets stopping with a `TypeError` in the trends figure when "Include
+  forecast 2024 STI values" is off: `sti_forecast.bands` now returns numeric columns when it is empty. No number or hash
+  changes; version stays 2.1.0, not yet released or deployed. New test in `tests/test_sti_forecast.py`. Full suite: 539
+  passed, 1 skipped.
+
 **Next action:** Seth asks the planner about ten more questions in Seth's own words, data questions included; any it gets wrong
 go into the practice set. (Still open from before: Seth names the last step of the 2.0.0 series.)
 
