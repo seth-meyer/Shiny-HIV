@@ -164,12 +164,14 @@ def bands(res: dict) -> pd.DataFrame:
     mean_i(upr_i) / ybar_R,b], with the run's population weights when it is weighted; the same for the statewide base.
     # R: dplyr::summarise(w = weighted.mean(rate / base, pw), lo = weighted.mean(rate_lwr / base, pw), ...)"""
     cols = ["region", "disease", "year", "w_bar", "lo", "hi", "w_state_bar", "lo_state", "hi_state", "n", "model"]
+    # No 2024 forecasts: empty, but with float columns; np.isfinite refuses the object dtype pandas gives by default.
+    none = pd.DataFrame(columns=cols).astype({c: float for c in cols if c not in ("region", "disease", "model")})
     ci = res["county_index"]
     if "is_estimate" not in ci:
-        return pd.DataFrame(columns=cols)
+        return none
     d = ci[ci["is_estimate"].astype(bool) & ci["disease"].isin(STIS) & ci["w"].notna()]
     if d.empty:
-        return pd.DataFrame(columns=cols)
+        return none
     cfg = res["cfg"]
     sf = res.get("sti_forecast") or {}
     win = sf.get("winners")
