@@ -283,6 +283,10 @@
 - [x] The STI Index PDF and Report Assets no longer stop with a `TypeError` in the trends figure when "Include forecast 2024
       STI values" is off (`sti_forecast.bands`); new test in tests/test_sti_forecast.py
 - [x] No number or configuration hash changes
+- [x] Merged (PR 31, 0d7fb52) and released on GitHub 2027-01-02 on Seth's instruction; archived on Zenodo as
+      10.5281/zenodo.25905970 (tag `shiny-hiv-2.1.1`), Seth as the only creator
+- [x] Live app, manual and website all at 2.1.1 the same day (D-93); each read back live, and the PDF that had failed
+      (2024 STI forecasts off) built on the live app
 
 ## Where we left off
 
