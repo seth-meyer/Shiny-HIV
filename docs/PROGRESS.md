@@ -278,6 +278,12 @@
       10.5281/zenodo.25769436 (tag `shiny-hiv-2.1.0`), Seth as the only creator
 - [x] Live app, manual and website all at 2.1.0 the same day (D-93); each read back live
 
+## v2.1.1 (2027-01-02): PDF export with the 2024 STI forecasts off
+
+- [x] The STI Index PDF and Report Assets no longer stop with a `TypeError` in the trends figure when "Include forecast 2024
+      STI values" is off (`sti_forecast.bands`); new test in tests/test_sti_forecast.py
+- [x] No number or configuration hash changes
+
 ## Where we left off
 
 - 2026-11-20: trend lines follow D-42 everywhere; checked in rendered app figures (Minnesota, exclude and midpoint
@@ -674,7 +680,7 @@
 
 - 2027-01-02: fixed the STI Index PDF and Report Assets stopping with a `TypeError` in the trends figure when "Include
   forecast 2024 STI values" is off: `sti_forecast.bands` now returns numeric columns when it is empty. No number or hash
-  changes; version stays 2.1.0, not yet released or deployed. New test in `tests/test_sti_forecast.py`. Full suite: 539
+  changes; released as 2.1.1 at Seth's instruction after Seth checked the export. New test in `tests/test_sti_forecast.py`. Full suite: 539
   passed, 1 skipped.
 
 **Next action:** Seth asks the planner about ten more questions in Seth's own words, data questions included; any it gets wrong
